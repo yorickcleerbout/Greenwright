@@ -12,17 +12,20 @@ const COMMAND_LINE = /^ {0,3}\/wright(?=[ \t]|$)/;
  * Never throws: every outcome is a ParseResult.
  */
 export function parseCommand(body: string): ParseResult {
-  const line = body.split("\n").find((candidate) => COMMAND_LINE.test(candidate));
-  if (line === undefined) {
-    return fail({ reason: "no-command" });
-  }
+    const line = body.split("\n").find((candidate) => COMMAND_LINE.test(candidate));
+    if (line === undefined) {
+        return fail({ reason: "no-command" });
+    }
 
-  const { name } = splitCommandLine(line);
-  if (name === "retry" || name === "cancel" || name === "status") {
-    return ok({ name });
-  }
+    const { name, args } = splitCommandLine(line);
+    if (name === "retry" || name === "cancel" || name === "status") {
+        if (args !== "") {
+        return fail({ reason: "invalid-arguments", name, detail: `/wright ${name} takes no arguments` });
+        }
+        return ok({ name });
+    } 
 
-  return fail({ reason: "unknown-command", name });
+    return fail({ reason: "unknown-command", name });
 }
 
 /** Splits "/wright approve abc123" into { name: "approve", args: "abc123" }. */
