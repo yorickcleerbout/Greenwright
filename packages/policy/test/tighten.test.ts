@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tightenGate, tightenMaximum } from "../src/index.js";
+import { tightenAllowlist, tightenGate, tightenMaximum } from "../src/index.js";
 
 describe("tightenMaximum", () => {
   it("keeps the current limit when the layer asks for the same value", () => {
@@ -26,5 +26,24 @@ describe("tightenGate", () => {
 
   it.each([true, false])("keeps a gate that is already %s", (state) => {
     expect(tightenGate(state, state)).toEqual({ value: state });
+  });
+});
+
+describe("tightenAllowlist", () => {
+  const providers = ["anthropic", "openai", "gemini"] as const;
+
+  it("accepts a smaller list", () => {
+    expect(tightenAllowlist(providers, ["anthropic"])).toEqual({ value: ["anthropic"] });
+  });
+
+  it("drops entries the current list does not allow, and reports them", () => {
+    expect(tightenAllowlist(providers, ["openai", "mistral"])).toEqual({
+      value: ["openai"],
+      ignored: ["mistral"],
+    });
+  });
+
+  it("accepts an empty list, which allows nothing", () => {
+    expect(tightenAllowlist(providers, [])).toEqual({ value: [] });
   });
 });

@@ -26,3 +26,17 @@ export function tightenGate(current: boolean, requested: boolean): Tightened<boo
   }
   return { value: current || requested };
 }
+
+
+/**
+ * Applies a requested allowlist (providers, models, domains) on top of the
+ * current one. A layer may remove entries, never add them.
+ *
+ * Stub: keeps the current value and ignores every request.
+ */
+export function tightenAllowlist(
+  current: readonly string[],
+  _requested: readonly string[],
+): Tightened<readonly string[]> {
+  return { value: current };
+}
