@@ -18,7 +18,7 @@ const MAX_NOTES_LENGTH = 4_000;
  * Never throws: every outcome is a ParseResult.
  */
 export function parseCommand(body: string): ParseResult {
-  const lines = body.split("\n");
+  const lines = body.replace(/\r\n?/g, "\n").split("\n");
   const index = lines.findIndex((candidate) => COMMAND_LINE.test(candidate));
   // findIndex returns -1 when nothing matches, and lines[-1] is undefined.
   const line = lines[index];
