@@ -51,8 +51,21 @@ export type RepoConfig = z.infer<typeof RepoConfigSchema>;
  * Never throws: every outcome is a ConfigResult.
  */
 export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
-  const parsed = RepoConfigSchema.safeParse(parseDocument(text).toJS());
-    if (!parsed.success) {
+  const document = parseDocument(text);
+
+  // The YAML parser recovers from mistakes and guesses what was meant. For
+  // security settings a guess is not good enough: any YAML error rejects the file.
+  if (document.errors.length > 0) {
+    const errors = document.errors.map((error) => ({
+      path: "",
+      // Keep the first line ("... at line 2, column 1:"); the rest is a code excerpt.
+      message: (error.message.split("\n")[0] ?? error.message).replace(/:$/, ""),
+    }));
+    return { ok: false, errors };
+  }
+
+  const parsed = RepoConfigSchema.safeParse(document.toJS());
+  if (!parsed.success) {
     const errors = parsed.error.issues.map((issue) => ({
       // A path like ["policy", "protected_paths", 0] becomes "policy.protected_paths.0".
       path: issue.path.map(String).join("."),
