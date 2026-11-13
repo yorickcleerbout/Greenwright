@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -33,7 +34,9 @@ export async function readPrivateKey(
 
    let handle: FileHandle;
   try {
-    handle = await open(path, "r");
+        // O_NOFOLLOW: refuse to open the file at all if it is a symbolic link.
+    // A link could point anywhere, and could be re-pointed after we checked it.
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error) {
     return fail(describeOpenError(path, error));
   }
@@ -44,6 +47,9 @@ export async function readPrivateKey(
     // which the file could be swapped for another one (a "TOCTOU" race:
     // time of check, time of use). A handle always refers to the file we checked.
     const stats = await handle.stat();
+    if (!stats.isFile()) {
+      return fail(`${path} is not a regular file`);
+    }
 
     if ((stats.mode & 0o077) !== 0) {
       const mode = (stats.mode & 0o777).toString(8);
@@ -84,6 +90,9 @@ function describeOpenError(path: string, error: unknown): string {
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   if (code === "ENOENT") {
     return `${path} does not exist`;
+  }
+  if (code === "ELOOP") {
+    return `${path} is a symbolic link; point github.private_key_path at the key file itself`;
   }
   return `cannot open ${path}: ${error instanceof Error ? error.message : String(error)}`;
 }
