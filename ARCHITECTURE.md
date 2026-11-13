@@ -54,7 +54,7 @@ Greenwright runs **fully locally** as a single Node.js process on the user's mac
 | Approvals | Spec approval bound to a spec hash; builder inputs frozen at approval | [0005](docs/adr/0005-approval-binding-and-frozen-inputs.md) |
 | Repo onboarding | `repo add` + onboarding PR; versioned config schema with pinned `extends` presets | [0006](docs/adr/0006-onboarding-and-config-versioning.md) |
 | State | GitHub as source of truth; idempotency markers on every write; SQLite as rebuildable cache | [0007](docs/adr/0007-idempotent-github-writes.md) |
-| Development method | Red-green-refactor, enforced by a verifier that reads JUnit XML reports; baseline check first | [0008](docs/adr/0008-tdd-verification-with-junit-reports.md) |
+| Development method | Red-green-refactor, enforced by a verifier that reads JUnit XML reports; baseline check first; red commits may add declaration stubs | [0008](docs/adr/0008-tdd-verification-with-junit-reports.md), [0011](docs/adr/0011-red-commits-may-add-declaration-stubs.md) |
 | Builder | Native agent loop by default; Claude Code, Codex CLI and Gemini CLI as optional engines after v1 | — |
 | Skills | Provider-neutral Markdown skills, overridable per repo; `AGENTS.md` read as repo context | — |
 | License and contributions | Apache-2.0 with DCO sign-off | [0009](docs/adr/0009-license-apache-2-and-dco.md) |
@@ -255,7 +255,7 @@ For each test-list item, the builder produces up to three commits. Each is verif
 
 | Phase | Commit prefix | Builder does | Verifier checks |
 |---|---|---|---|
-| Red | `test(red):` | Writes only the test for the next item | Only test files changed; the new test **fails with an assertion failure** (not an error); all pre-existing tests still pass |
+| Red | `test(red):` | Writes the test for the next item, plus declaration-only stubs when the test needs a new function or type | Test files changed; production changes are additions only, within `tdd.max_stub_lines` ([ADR-0011](docs/adr/0011-red-commits-may-add-declaration-stubs.md)); the new test **fails with an assertion failure** (not an error); all pre-existing tests still pass |
 | Green | `feat(green):` / `fix(green):` | Writes the minimum production code to pass | Test files from the red commit unchanged; full suite passes |
 | Refactor | `refactor:` | Improves structure without changing behavior (optional) | No test files added or changed; full suite and lint pass |
 
@@ -423,6 +423,8 @@ Subscribed events (used in webhook mode): `issues`, `issue_comment`, `pull_reque
 - Does not list the Greenwright App as a bypass actor.
 - Optionally requires signed commits (Greenwright's API-created commits satisfy this).
 
+Rulesets are not enforced on **private repositories on GitHub's free plans** (they are on public repositories, and on private repositories with a paid plan). On such repos the `greenwright / …` checks still run and report, and Greenwright itself still never merges in `human` mode, but nothing stops a person with write access from merging without them. `doctor` detects this and reports the gates as **advisory**, the onboarding PR says so explicitly, and `gates.pr_approval: auto` is refused on such repos.
+
 ## 10. Model providers
 
 All agents call models through a single provider interface (messages, tool calls, streaming, usage reporting). Models are referenced as `provider/model`.
@@ -509,6 +511,7 @@ tdd:
   test_paths: ["**/*.test.ts", "**/*.spec.ts", "tests/**"]
   quarantine: []
   allow_exemptions: true
+  max_stub_lines: 30           # production lines a red commit may add as stubs (ADR-0011)
   missing_framework: bootstrap # bootstrap | park | advisory
   bootstrap:
     framework: auto            # auto | vitest | jest | pytest | ...
@@ -588,7 +591,7 @@ Greenwright ignores the repo until a maintainer merges the onboarding PR. Mergin
 
 ### 13.3 `greenwright doctor`
 
-Checks a repo and prints exact fix instructions: App installation and permissions, labels, ruleset (required Greenwright checks with the App as source, no bypass, approval count), merge settings (merge commit or rebase allowed), the CI-secrets audit (Section 8.8), config validity, baseline status, container runtime and image signatures. `doctor` only reads; it never changes repository settings, because the App deliberately has no administration write access.
+Checks a repo and prints exact fix instructions: App installation and permissions, labels, ruleset (required Greenwright checks with the App as source, no bypass, approval count, or that rulesets are unavailable on this plan, in which case the gates are reported as advisory), merge settings (merge commit or rebase allowed), the CI-secrets audit (Section 8.8), config validity, baseline status, container runtime and image signatures. `doctor` only reads; it never changes repository settings, because the App deliberately has no administration write access.
 
 ### 13.4 Sandbox images and devcontainers
 
