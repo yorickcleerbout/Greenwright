@@ -100,4 +100,32 @@ describe("readPrivateKey", () => {
       });
     });
   });
+
+    describe("only accepts something that looks like a private key", () => {
+    it("refuses a file larger than 16 KB without reading it", async () => {
+      const path = await keyFile("app.pem", PEM + "x".repeat(16_384), 0o600);
+      expect(await readPrivateKey(path)).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining("too large") }],
+      });
+    });
+
+    it.each([
+      ["a public key", "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"],
+      ["a certificate", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"],
+      ["an empty file", ""],
+    ])("refuses %s", async (_description, content) => {
+      const path = await keyFile("app.pem", content, 0o600);
+      expect(await readPrivateKey(path)).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining("does not contain a PEM private key") }],
+      });
+    });
+
+    it("accepts a key in PKCS#8 form", async () => {
+      const pkcs8 = "-----BEGIN PRIVATE KEY-----\nTEST-ONLY\n-----END PRIVATE KEY-----\n";
+      const path = await keyFile("app.pem", pkcs8, 0o600);
+      expect(await readPrivateKey(path)).toEqual({ ok: true, value: pkcs8 });
+    });
+  });
 });
