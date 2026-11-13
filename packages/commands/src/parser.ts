@@ -39,6 +39,10 @@ export function parseCommand(body: string): ParseResult {
       return ok({ name, specHash: args });
     }
 
+    if (name === "revise") {
+      return ok({ name, notes: args });
+    }
+
     return fail({ reason: "unknown-command", name });
 }
 
