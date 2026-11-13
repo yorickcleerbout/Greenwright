@@ -55,6 +55,6 @@ export type HostConfig = z.infer<typeof HostConfigSchema>;
  *
  * Stub: refuses every file.
  */
-export function parseHostConfig(_text: string): ConfigResult<HostConfig> {
-  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+export function parseHostConfig(text: string): ConfigResult<HostConfig> {
+  return parseYamlWith(HostConfigSchema, text);
 }
