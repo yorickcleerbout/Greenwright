@@ -7,6 +7,9 @@ import type { Command, CommandName, ParseError, ParseResult } from "./types.js";
  */
 const COMMAND_LINE = /^ {0,3}\/wright(?=[ \t]|$)/;
 
+/** GitHub's own limit for a comment body. Anything longer did not come from GitHub. */
+const MAX_BODY_LENGTH = 65_536;
+
 /** A spec hash: 12 to 64 lowercase hex characters (a prefix of a SHA-256, or all of it). */
 const SPEC_HASH = /^[0-9a-f]{12,64}$/;
 
@@ -24,6 +27,11 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
  * Never throws: every outcome is a ParseResult.
  */
 export function parseCommand(body: string): ParseResult {
+   // Check the size before doing any work on the text.
+  if (body.length > MAX_BODY_LENGTH) {
+    return fail({ reason: "too-long" });
+  }
+  
   // Normalise Windows (\r\n) and old Mac (\r) line endings to \n first.
   const lines = body.replace(/\r\n?/g, "\n").split("\n");
 
