@@ -52,8 +52,13 @@ export type RepoConfig = z.infer<typeof RepoConfigSchema>;
  */
 export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
   const parsed = RepoConfigSchema.safeParse(parseDocument(text).toJS());
-  if (!parsed.success) {
-    return { ok: false, errors: [{ path: "", message: "invalid configuration" }] };
+    if (!parsed.success) {
+    const errors = parsed.error.issues.map((issue) => ({
+      // A path like ["policy", "protected_paths", 0] becomes "policy.protected_paths.0".
+      path: issue.path.map(String).join("."),
+      message: issue.message,
+    }));
+    return { ok: false, errors };
   }
   return { ok: true, value: parsed.data };
 }
