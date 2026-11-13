@@ -7,6 +7,12 @@ import type { ConfigResult } from "./result.js";
 /** The host config key that names the file; every error is reported against it. */
 const KEY_PATH = "github.private_key_path";
 
+/** A GitHub App private key is under 2 KB; anything over 16 KB is not one, and is not read. */
+const MAX_KEY_FILE_SIZE = 16_384;
+
+/** The first line of a PEM private key, in the PKCS#1 form GitHub issues or the PKCS#8 form. */
+const PEM_PRIVATE_KEY = /^-----BEGIN (RSA )?PRIVATE KEY-----$/m;
+
 /** Lets tests (and callers) say who "~" and "the owner" are; the defaults are the current user. */
 export interface KeyFileOptions {
   /** The directory "~" stands for. Defaults to the current user's home directory. */
@@ -62,7 +68,15 @@ export async function readPrivateKey(
       return fail(`${path} belongs to another user (uid ${stats.uid}), not to the user running Greenwright`);
     }
 
-    return { ok: true, value: await handle.readFile({ encoding: "utf8" }) };
+        if (stats.size > MAX_KEY_FILE_SIZE) {
+      return fail(`${path} is larger than ${MAX_KEY_FILE_SIZE} bytes, too large to be a private key`);
+    }
+
+    const text = await handle.readFile({ encoding: "utf8" });
+    if (!PEM_PRIVATE_KEY.test(text)) {
+      return fail(`${path} does not contain a PEM private key (a public key or certificate is not enough)`);
+    }
+    return { ok: true, value: text };
   } finally {
     // Runs whether we return early or not, so the file is always closed.
     await handle.close();
