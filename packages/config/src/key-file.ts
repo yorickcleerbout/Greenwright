@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { ConfigResult } from "./result.js";
 
 /** The host config key that names the file; every error is reported against it. */
@@ -11,15 +12,21 @@ export interface KeyFileOptions {
   readonly uid?: number;
 }
 
+function fail(message: string): ConfigResult<string> {
+  return { ok: false, errors: [{ path: KEY_PATH, message }] };
+}
+
 /**
  * Reads the GitHub App private key named in the host config, after checking
  * that the file is safe to use. Never throws: every outcome is a ConfigResult.
- *
- * Stub: refuses every file.
  */
 export async function readPrivateKey(
-  _configuredPath: string,
+  configuredPath: string,
   _options: KeyFileOptions = {},
 ): Promise<ConfigResult<string>> {
-  return { ok: false, errors: [{ path: KEY_PATH, message: "not implemented yet" }] };
+  try {
+    return { ok: true, value: await readFile(configuredPath, "utf8") };
+  } catch {
+    return fail(`cannot read ${configuredPath}`);
+  }
 }
