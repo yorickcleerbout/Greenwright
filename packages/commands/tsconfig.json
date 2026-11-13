@@ -1,0 +1,9 @@
+{
+  // Inherit every rule from the root; only package-specific settings here
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true          // type-check only for now; building comes later
+  },
+  "include": ["src", "test"]
+}

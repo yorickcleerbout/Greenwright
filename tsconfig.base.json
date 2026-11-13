@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    // Language level: modern JavaScript that Node 24 runs natively
+    "target": "ES2024",
+    "lib": ["ES2024"],
+
+    // Node's real ES-module rules. This is why imports end in ".js"
+    // even when the source file is ".ts" (Node resolves the compiled file).
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+
+    // Strictness: catch mistakes at compile time, not in production
+    "strict": true,                       // all core strict checks (null safety, no implicit any, ...)
+    "noUncheckedIndexedAccess": true,     // arr[i] and obj[key] may be undefined; forces a check
+    "exactOptionalPropertyTypes": true,   // "x?: string" means absent, not "string | undefined"
+    "noImplicitOverride": true,           // overriding a method needs the "override" keyword
+    "noFallthroughCasesInSwitch": true,   // no accidental fall-through between switch cases
+
+    // Module hygiene: type-only imports must say "import type",
+    // so they're erased cleanly and never cause runtime side effects
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+
+    // Practical settings
+    "skipLibCheck": true,                 // don't type-check third-party .d.ts files (faster)
+    "declaration": true,                  // emit .d.ts types when we build packages later
+    "sourceMap": true,                    // map stack traces back to .ts lines
+    "types": ["node"]                     // only load Node's global types, nothing else
+  }
+}

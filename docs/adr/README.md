@@ -1,0 +1,30 @@
+# Architecture decision records
+
+Each ADR records one significant decision: the context, the decision, its consequences and the alternatives considered. ADRs are immutable once accepted; a later decision that changes one adds a new ADR that supersedes it.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-github-app-identity.md) | Self-hosted GitHub App as Greenwright's identity | Accepted |
+| [0002](0002-host-orchestrator-and-commit-manifests.md) | Host orchestrator that never touches untrusted git trees | Accepted |
+| [0003](0003-network-split-and-dependency-phase.md) | Model access XOR egress, with a dedicated dependency-install phase | Accepted |
+| [0004](0004-check-runs-for-review-gates.md) | Check runs pinned to the App as review gates | Accepted |
+| [0005](0005-approval-binding-and-frozen-inputs.md) | Spec approval bound to a hash; frozen builder inputs | Accepted |
+| [0006](0006-onboarding-and-config-versioning.md) | Onboarding PR, double opt-in, versioned config and pinned presets | Accepted |
+| [0007](0007-idempotent-github-writes.md) | GitHub as source of truth with idempotent, marked writes | Accepted |
+| [0008](0008-tdd-verification-with-junit-reports.md) | TDD verification with a baseline check and JUnit reports | Accepted |
+| [0009](0009-license-apache-2-and-dco.md) | Apache-2.0 license and DCO sign-off | Accepted |
+| [0010](0010-project-name-greenwright.md) | Project name: Greenwright | Accepted |
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+
+## Context
+## Decision
+## Consequences
+## Alternatives considered
+```

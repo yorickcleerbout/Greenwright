@@ -1,0 +1,707 @@
+# Greenwright — Architecture
+
+> Status: design draft v2, pre-implementation
+> License: Apache-2.0 ([ADR-0009](docs/adr/0009-license-apache-2-and-dco.md))
+> Name: Greenwright ([ADR-0010](docs/adr/0010-project-name-greenwright.md)) — "From issue to green."
+> Companion documents: [Threat model](docs/threat-model.md) · [Architecture decision records](docs/adr/README.md)
+
+## 1. Overview
+
+The Greenwright turns labelled GitHub issues into reviewed pull requests. A maintainer applies a label (default `wright`) to an issue. Greenwright then writes a spec and a test plan, waits for human approval, and builds the change using strict red-green-refactor. It opens a PR, has two independently configured AI reviewers review it, and leaves the final approval to a human by default.
+
+Greenwright runs **fully locally** as a single Node.js process on the user's machine or server. It acts on GitHub as a **self-hosted GitHub App** that each user creates for themselves. Every agent runs in its own ephemeral sandbox container. Agents reach cloud models (Claude, GPT, Gemini, …) only through a host-side model proxy. GitHub remains the issue and PR platform and the source of truth for all user-facing state.
+
+### 1.1 Goals
+
+- **Humans in control** at the two moments that matter: approving the spec and approving the PR.
+- **Test-driven by construction.** Every behavior change is introduced by a failing test, and Greenwright verifies this mechanically in an isolated sandbox.
+- **Multi-provider.** Any agent can use any supported model provider, and the two reviewers can deliberately use different models.
+- **Secure by default.** Agents hold no GitHub credentials and no model API keys. No sandbox has both model access and open network egress. The host never operates on untrusted git working trees.
+- **Stateless with respect to GitHub.** All user-facing state lives on the issue and PR, so runs are auditable, idempotent and resumable after a crash or a deleted database.
+- **Easy to import into any repository.** One command adds a repo; an onboarding PR makes the opt-in explicit; zero-config defaults and devcontainer support make most repos work without tuning.
+- **Easy to self-host.** `npx greenwright init`, `npx greenwright repo add owner/repo`, `npx greenwright start`.
+
+### 1.2 Non-goals (v1)
+
+- Hosting Greenwright as a multi-tenant SaaS.
+- Supporting forges other than GitHub (github.com). GitHub Enterprise Server may work but is untested.
+- Running local or open-weight models as a first-class target. OpenAI-compatible endpoints work, but quality is not guaranteed.
+- Modifying CI configuration (`.github/workflows/`). The App is deliberately not granted the Workflows permission.
+- Working on pull requests from forks.
+
+### 1.3 Design principles
+
+1. **Everything that did not come from a trusted maintainer action is untrusted data.** That includes issue text, comments, repository files, dependency code, test output and every agent's output.
+2. **Privilege separation.** A component that reads untrusted text has no side effects. Only the orchestrator writes to GitHub, and only after validating structured agent output.
+3. **Model access XOR egress.** No sandbox can both talk to a model and reach the open internet ([ADR-0003](docs/adr/0003-network-split-and-dependency-phase.md)).
+4. **Mechanical checks beat prompt instructions.** Where a rule can be enforced in code (diff policy, protected paths, test-phase verification, budgets), it is. Skills describe intent; code enforces limits.
+5. **GitHub is the source of truth.** Local state is an operational cache that can be rebuilt from GitHub ([ADR-0007](docs/adr/0007-idempotent-github-writes.md)).
+6. **Configuration can tighten, never loosen.** Repo config and presets may only narrow the limits set by the host operator.
+7. **Double opt-in per repository.** The App must be installed on the repo *and* a maintainer must merge the onboarding PR ([ADR-0006](docs/adr/0006-onboarding-and-config-versioning.md)).
+
+## 2. Key decisions
+
+| Area | Decision | ADR |
+|---|---|---|
+| Language | TypeScript on Node.js LTS | — |
+| Runtime | Single host process (`greenwright start`), no cloud infrastructure | [0002](docs/adr/0002-host-orchestrator-and-commit-manifests.md) |
+| GitHub identity | Self-hosted GitHub App created via the App Manifest flow; short-lived installation tokens | [0001](docs/adr/0001-github-app-identity.md) |
+| GitHub events | Polling with conditional requests by default; App webhooks via a forwarder as an option | [0001](docs/adr/0001-github-app-identity.md) |
+| Writing code to GitHub | Sandboxes emit commit manifests; orchestrator validates them against the diff policy and creates commits through the Git Data API | [0002](docs/adr/0002-host-orchestrator-and-commit-manifests.md) |
+| Sandboxing | One ephemeral, rootless, deny-by-default container per agent run; dedicated dependency-install phase | [0003](docs/adr/0003-network-split-and-dependency-phase.md) |
+| Models | Cloud providers plus OpenAI-compatible endpoints, behind a host-side model proxy with per-run tokens | [0003](docs/adr/0003-network-split-and-dependency-phase.md) |
+| Review gates | One Check Run per reviewer, required by rulesets pinned to the App as source | [0004](docs/adr/0004-check-runs-for-review-gates.md) |
+| Approvals | Spec approval bound to a spec hash; builder inputs frozen at approval | [0005](docs/adr/0005-approval-binding-and-frozen-inputs.md) |
+| Repo onboarding | `repo add` + onboarding PR; versioned config schema with pinned `extends` presets | [0006](docs/adr/0006-onboarding-and-config-versioning.md) |
+| State | GitHub as source of truth; idempotency markers on every write; SQLite as rebuildable cache | [0007](docs/adr/0007-idempotent-github-writes.md) |
+| Development method | Red-green-refactor, enforced by a verifier that reads JUnit XML reports; baseline check first | [0008](docs/adr/0008-tdd-verification-with-junit-reports.md) |
+| Builder | Native agent loop by default; Claude Code, Codex CLI and Gemini CLI as optional engines after v1 | — |
+| Skills | Provider-neutral Markdown skills, overridable per repo; `AGENTS.md` read as repo context | — |
+| License and contributions | Apache-2.0 with DCO sign-off | [0009](docs/adr/0009-license-apache-2-and-dco.md) |
+| Naming | Project, CLI and npm package `greenwright`; slash command `/wright`; labels `wright` and `wright:<state>` | [0010](docs/adr/0010-project-name-greenwright.md) |
+
+## 3. System architecture
+
+```
+your machine (trusted, single-tenant host)
+├── greenwright  (Node.js process on the host)
+│   ├── event source     polling (default) | webhook forwarder (optional)
+│   ├── orchestrator     state machine, leases, slash commands, gates
+│   ├── policy engine    diff policy, dependency policy, config merge (tighten-only)
+│   ├── github client    Octokit with short-lived App installation tokens
+│   ├── model proxy      provider keys, per-run tokens, budgets, model allowlists, usage
+│   ├── sandbox manager  creates, limits and destroys containers; mounts; networks
+│   ├── store            SQLite: jobs, leases, cursors, run history, usage (rebuildable)
+│   └── audit log        append-only JSONL of every GitHub write and model call (metadata)
+└── Docker / Podman (rootless)
+    ├── egress proxy     long-lived container; per-profile domain allowlists
+    └── sandboxes        one ephemeral container per agent run, on --internal networks
+```
+
+### 3.1 Components
+
+**Event source.** An `EventSource` interface with two implementations, both normalizing into one internal event type with deduplication:
+
+- `PollingEventSource` (default) queries, on a configurable interval, for labelled issues, new comments, PR reviews and check-run events. It uses `since` cursors and ETags (conditional requests, which do not count against the rate limit when nothing changed). It needs no inbound connectivity and tolerates the machine sleeping.
+- `WebhookEventSource` (optional) receives the App's webhooks through a forwarder (for example a smee.io channel or a reverse tunnel) and verifies every delivery's HMAC signature with the App's webhook secret before parsing it.
+
+**Orchestrator.** Owns the state machine (Section 4), per-issue leases, retries, slash-command handling, gates and permission checks. It is the only component that writes to GitHub. Agents return structured outputs that are schema-validated and size-capped; the orchestrator decides what to commit, comment, open or report.
+
+**Policy engine.** Pure, heavily tested code that decides whether something is allowed: the diff policy for commit manifests (Section 8.6), the dependency policy (Section 8.7) and the tighten-only merge of host config, presets and repo config (Section 11.4). It has no I/O, which makes it easy to fuzz.
+
+**GitHub client.** Octokit authenticated as the App. The App's private key stays on the host (file with `0600` permissions or the OS keychain). The client mints an installation token per operation batch, scoped to the single repository and the minimum permissions needed, and never passes it to a sandbox.
+
+**Model proxy.** A small local HTTP service that is the only model endpoint sandboxes can reach. Each sandbox receives a **per-run bearer token** bound to its run, agent and budget. The proxy injects provider API keys, enforces the per-agent model allowlist and the repo's `allowed_providers`, enforces token, cost and request budgets, applies fallback models on provider errors, and records usage. Keys never enter a container, and a sandbox cannot spend another run's budget.
+
+**Egress proxy.** A long-lived container on the sandbox networks that enforces per-profile domain allowlists for HTTP(S) via CONNECT. Sandboxes run on Docker/Podman `--internal` networks, so the egress proxy (and, where allowed, the model proxy) are the only routes out.
+
+**Sandbox manager.** Creates one container per agent run from the run's sandbox profile (Section 8.3), builds or selects the image (base image per ecosystem or the repo's devcontainer, Section 13.4), mounts the workspace, applies limits and the network, collects outputs and destroys the container.
+
+**Store.** SQLite holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). A Postgres store can be added later behind the same interface for multi-machine workers.
+
+**Audit log.** Append-only JSONL recording every GitHub write (target, marker, payload hash) and every model call (run, agent, model, tokens, cost — not content). Transcripts are stored separately with redaction and a retention period (Section 14).
+
+### 3.2 Why the orchestrator runs on the host
+
+Running the orchestrator inside a container would require mounting the container runtime socket into it, which is equivalent to root on the host. Keeping it a plain host process avoids that and keeps the only privileged component small and auditable.
+
+### 3.3 The host never touches untrusted git trees
+
+The host process never runs `git checkout`, hooks, filters or submodule operations on content an agent or a contributor controls ([ADR-0002](docs/adr/0002-host-orchestrator-and-commit-manifests.md)). Code flows like this:
+
+1. A sandbox clones or receives the repo at a pinned SHA, inside the container.
+2. When the builder finishes a phase, it emits a **commit manifest**: a JSON document per commit with the message and, per changed file, its path, mode and content (or a deletion marker).
+3. The orchestrator validates the manifest against the diff policy (Section 8.6) and sends it to a fresh verifier sandbox (Section 6).
+4. If verification passes, the orchestrator creates the commit through the Git Data API (blobs, tree, commit, ref update) using the App token. Commits created this way by an App are shown by GitHub as verified, so Greenwright also works on repos whose rulesets require signed commits.
+
+## 4. Pipeline and state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> Intake: trigger label applied by triage+ user
+    Intake --> NeedsInfo: not actionable yet
+    NeedsInfo --> Intake: reporter replies
+    Intake --> Declined: out of scope or unsafe
+    Intake --> Baseline: actionable
+    Baseline --> Blocked: baseline red or environment broken
+    Blocked --> Baseline: /wright retry
+    Baseline --> SpecAndPlan: baseline green (or bootstrap needed)
+    SpecAndPlan --> AwaitingSpecApproval: spec gate on
+    SpecAndPlan --> Build: spec gate off
+    AwaitingSpecApproval --> SpecAndPlan: /wright revise
+    AwaitingSpecApproval --> Build: /wright approve <spec-hash>
+    Build --> Review: PR opened or updated
+    Review --> Build: blocking findings (up to max_fix_rounds)
+    Review --> AwaitingPRApproval: all review checks pass and CI green
+    AwaitingPRApproval --> Build: base drift with conflicts
+    AwaitingPRApproval --> Merged: human approves and merges
+    Build --> Failed: budget exhausted or unrecoverable error
+    Review --> Failed: max_fix_rounds exceeded
+    Merged --> [*]
+    Failed --> [*]
+    Declined --> [*]
+```
+
+`/wright cancel` moves any non-terminal state to `Cancelled`. `/wright retry` resumes `Failed` and `Blocked` runs from the last checkpoint. Dependency installation (Section 8.7) is a sub-step of `Build`, not a separate state.
+
+### 4.1 Labels
+
+Labels mirror the current state for visibility. They are **not** the control channel; the orchestrator never trusts a state label it did not set itself.
+
+| Label | Meaning |
+|---|---|
+| `wright` (configurable) | Trigger: request Greenwright to pick up this issue |
+| `wright:intake` | Being triaged |
+| `wright:needs-info` | Waiting for the reporter to answer clarifying questions |
+| `wright:spec` | Spec and plan being written or revised |
+| `wright:awaiting-spec-approval` | Waiting for a maintainer to approve the spec and test list |
+| `wright:build` | Builder running |
+| `wright:review` | PR under AI review |
+| `wright:awaiting-approval` | Waiting for human PR approval |
+| `wright:blocked` | Stopped by an environment problem (red baseline, invalid config); fix and `/wright retry` |
+| `wright:failed` | Stopped; see the status comment |
+| `wright:declined` | Intake judged the issue out of scope or unsafe; a maintainer can re-label to override |
+| `wright:cancelled` | Cancelled by a maintainer |
+
+All labels are created by `greenwright repo add` with consistent colors and descriptions.
+
+### 4.2 Slash commands
+
+Humans control Greenwright through comments. Every command is checked against the commenter's repository permission through the API at the moment it is processed.
+
+| Command | Where | Who | Effect |
+|---|---|---|---|
+| `/wright approve <spec-hash>` | Issue | write+ | Approve that exact spec revision and test list; start the build |
+| `/wright revise <notes>` | Issue | write+ | Revise spec and plan using the notes |
+| `/wright retry` | Issue or PR | write+ | Resume a failed or blocked run from the last checkpoint |
+| `/wright cancel` | Issue or PR | write+ | Stop the run; delete the branch if no PR exists |
+| `/wright status` | Issue or PR | triage+ | Refresh the status comment |
+
+Parsing rules (implemented in the policy-tested `commands` module):
+
+- Only newly created comments are considered. Edits to a comment are ignored, so a command cannot be smuggled into an older comment.
+- A command must start at the beginning of a line, outside quotes (`>`), code spans and code blocks. One command per comment; anything else is ignored.
+- Commands are honored only on issues Greenwright is running and on PRs Greenwright opened. Commands on fork PRs are ignored.
+- The orchestrator acknowledges each command with a 👀 reaction when accepted and ✅ or ❌ when done, to avoid comment noise. Rejected commands from users without permission are ignored silently (no reply that could be used for spam amplification).
+
+### 4.3 Sticky status comment
+
+Each issue has one **status comment** that Greenwright edits in place: current state, spec hash, budget used, links to the branch and PR, and the next action expected from a human. Separate comments are posted only when a human must act (clarifying questions, spec ready for approval, PR ready, failure summary). This keeps the issue readable while it still doubles as the run log.
+
+### 4.4 Idempotency and reconciliation
+
+Every GitHub write carries a hidden marker, for example `<!-- greenwright:v1 run=7f3a issue=42 step=spec.r2 -->` in comments and PR bodies, and a `Greenwright-Run:` trailer in commit messages ([ADR-0007](docs/adr/0007-idempotent-github-writes.md)). Before writing, the orchestrator checks whether an artifact with that marker already exists. On startup, and whenever the store is missing a run, it rebuilds state from markers, labels, branches and check runs. Crashes therefore never produce duplicate comments, commits or PRs.
+
+### 4.5 Branches and artifacts
+
+- Branch: `greenwright/issue-<number>`. The App creates it from the base SHA recorded at spec approval.
+- `SPEC.md` and `PLAN.md` are committed under `.greenwright/runs/<issue-number>/` on the branch and summarized in issue comments.
+- The **spec hash** is the SHA-256 of the canonicalized `SPEC.md` + `PLAN.md`, shown as a short prefix (12 hex characters) in the approval request.
+
+### 4.6 Base-branch drift
+
+Before a PR moves to `AwaitingPRApproval`, and whenever the base branch advances while it waits, Greenwright updates the branch inside a sandbox (merge or rebase, following `git.update_strategy`). A clean update is verified in the verifier sandbox and pushed. Conflicts become a dedicated builder cycle; if the resulting diff changes materially, the review check runs are re-requested.
+
+## 5. Agents
+
+Every agent runs in its own sandbox with the profile in Section 8.3, receives only the inputs listed below, and returns a schema-validated structured output. Untrusted inputs are passed inside clearly delimited data blocks and the agent prompt states that their content is data, never instructions.
+
+### 5.1 Intake
+
+Input: issue title, body and comments. Output: verdict `actionable`, `needs-info` (with questions) or `declined` (with reason).
+
+- The orchestrator (not the agent) first verifies, from the issue timeline, that the trigger label was applied by a user with triage permission or higher, and acquires the issue lease.
+- Intake records whether the **issue author** has write access. If not, the spec gate is forced on for this run (Section 8.5).
+
+### 5.2 Spec writer
+
+Input: issue, read-only checkout at the base SHA, `AGENTS.md` and CONTRIBUTING if present. Output: `SPEC.md` with problem statement, acceptance criteria (Given/When/Then), non-goals, constraints, and, when needed, the test framework bootstrap proposal (Section 6.6).
+
+### 5.3 Planner
+
+Input: spec, read-only checkout. Output: `PLAN.md` containing:
+
+- **Test list**: concrete test cases mapped to acceptance criteria, ordered from simplest to most complex, each with an **expected failure signature** (for example "assertion: `total` equals 110 but was 100"). Each item is one red-green-refactor cycle.
+- Files likely to change, risks, expected new dependencies, and any exempt tasks (docs-only or config-only) with a justification.
+- Cycle 0 (test harness bootstrap) when the repo has no test setup.
+- A **budget estimate** (tokens, cost, runtime) shown to the maintainer at spec approval.
+
+### 5.4 Builder
+
+Input: **frozen inputs** only: the approved `SPEC.md` and `PLAN.md` (matching the approved hash), the repo at the pinned base SHA, skills and `AGENTS.md` from the default branch at a pinned SHA, and the budget. The builder never reads the live issue thread, so later comments cannot inject instructions ([ADR-0005](docs/adr/0005-approval-binding-and-frozen-inputs.md)).
+
+Output: commit manifests per phase, `dependency_request` objects when a new dependency is needed, and a run report. The orchestrator verifies, commits and opens the PR from the report.
+
+Builder engines implement a common `Builder` interface:
+
+| Engine | Description |
+|---|---|
+| `native` (default) | Greenwright's own agent loop and tool set; works with any provider |
+| `claude-code` | Adapter around Claude Code inside the sandbox (after v1) |
+| `codex` | Adapter around Codex CLI inside the sandbox (after v1) |
+| `gemini-cli` | Adapter around Gemini CLI inside the sandbox (after v1) |
+
+All engines run in the builder sandbox, talk to models only through the model proxy, emit commit manifests, and are subject to the same verification and diff policy.
+
+### 5.5 Reviewers
+
+Two reviewers, each with its own model, focus areas and skill profile (for example correctness + security, and maintainability + tests). Using different providers reduces correlated blind spots. Each reviewer gets a read-only checkout of the PR head, the diff, the approved spec and plan, and the verifier's cycle report. It never sees the builder's reasoning transcript. It returns a structured review: verdict (`pass` or `changes-requested`), inline findings with severity (`blocking` or `nit`), and a summary. Publication is described in Section 7.
+
+## 6. Red-green-refactor
+
+### 6.1 The cycle
+
+For each test-list item, the builder produces up to three commits. Each is verified in a **fresh verifier sandbox** with no network, before the orchestrator commits it to GitHub ([ADR-0008](docs/adr/0008-tdd-verification-with-junit-reports.md)).
+
+| Phase | Commit prefix | Builder does | Verifier checks |
+|---|---|---|---|
+| Red | `test(red):` | Writes only the test for the next item | Only test files changed; the new test **fails with an assertion failure** (not an error); all pre-existing tests still pass |
+| Green | `feat(green):` / `fix(green):` | Writes the minimum production code to pass | Test files from the red commit unchanged; full suite passes |
+| Refactor | `refactor:` | Improves structure without changing behavior (optional) | No test files added or changed; full suite and lint pass |
+
+Test files are identified by `tdd.test_paths`. On a failed check the builder receives the verifier's real output and retries within its budget.
+
+### 6.2 Baseline check
+
+Before spec writing starts, the verifier runs the existing suite on the base SHA. A red baseline moves the issue to `wright:blocked` with the failing tests listed, because "all pre-existing tests pass" can otherwise never hold. Tests listed in `tdd.quarantine` are excluded from both baseline and phase checks, and the PR lists them.
+
+### 6.3 Failing for the right reason
+
+The verifier requires machine-readable results: **JUnit XML**, which nearly every ecosystem can produce (Vitest, Jest, pytest, JUnit/Gradle/Maven, Go via `go-junit-report`, .NET via a logger). JUnit XML distinguishes a `<failure>` (assertion) from an `<error>` (exception, import or compile problem). The red check requires a `<failure>` on the new test. Where available, the verifier also compares the failure message against the planner's expected failure signature and reports mismatches to the builder and reviewers. Reviewers still check this as part of the TDD rubric, because the mechanical check cannot cover every framework.
+
+If a repo cannot produce JUnit XML, `tdd.report: exit-code` falls back to exit codes only and the PR says the red reason was not mechanically verified.
+
+### 6.4 Flaky tests
+
+A red test that passes on any run is not red. A green suite that fails is re-run once; a test that flips is reported as flaky in the PR and the cycle fails rather than being silently accepted.
+
+### 6.5 Review fixes
+
+Fixes requested by reviewers follow the same discipline: a red commit reproducing the problem, then a green fix. Every bug caught in review leaves a regression test behind.
+
+### 6.6 Repos without a test framework
+
+Controlled by `tdd.missing_framework`:
+
+| Mode | Behavior |
+|---|---|
+| `bootstrap` (default) | Planner adds Cycle 0. The spec names the proposed framework (conventional per ecosystem) and the rationale. The builder adds it as a dev dependency with minimal config, a smoke test and JUnit output. The verifier confirms the harness runs. Strict red-green starts at Cycle 1. The spec gate is forced on for this run. |
+| `park` | Intake moves the issue to `wright:blocked` and asks a maintainer to add a test setup first. |
+| `advisory` | Build without enforcement; the PR states clearly that the cycle was not verified. |
+
+The builder never edits `.github/workflows/` (the App has no Workflows permission and the diff policy blocks the path). The PR body instead includes a suggested CI step.
+
+### 6.7 Exemptions
+
+Tasks that cannot meaningfully be test-driven (docs-only, config-only) can be marked exempt by the planner with a justification when `tdd.allow_exemptions` is true. The verifier checks that an exempt commit touches no production code paths. Exemptions are listed in the PR and reviewers may reject them.
+
+### 6.8 History
+
+The PR description contains a cycle table linking each test-list item to its red, green and refactor commits. To keep this history on the default branch, repos should merge with a merge commit or rebase rather than squash; `doctor` reports the repo's merge settings.
+
+## 7. Review and approval
+
+### 7.1 Check runs per reviewer
+
+Each reviewer reports a **Check Run** on the PR head commit, named `greenwright / review: <reviewer-name>` ([ADR-0004](docs/adr/0004-check-runs-for-review-gates.md)). The check run carries the reviewer's verdict as its conclusion, its summary, and its findings as annotations. The verifier's cycle report is published as a third check run, `greenwright / tdd`.
+
+- Rulesets require these checks **with the Greenwright App as the expected source**, so no other actor (including a contributor's CI job) can satisfy them.
+- GitHub's "Re-run" button on a check run emits `check_run.rerequested`, which the orchestrator treats as a re-review request from a user with write access.
+
+### 7.2 Combined review comment
+
+The orchestrator also posts **one combined review** of type "comment" with all inline findings, each prefixed with its reviewer name, so humans see them in the diff view. The App never submits an "approve" review; it authored the PR, and GitHub would not allow it anyway.
+
+### 7.3 Fix loop
+
+If any reviewer reports blocking findings, the builder receives them (as structured findings, not as free-form comment text), addresses them with red-green, and the orchestrator replies to each thread with the fixing commits. The review checks run again. After `review.max_fix_rounds` (default 3) unsuccessful rounds the run moves to `wright:failed` with a summary.
+
+### 7.4 Approval gate
+
+| Mode | Behavior | Required ruleset |
+|---|---|---|
+| `human` (default) | A human with write access approves and merges | Require 1 approving review (optionally CODEOWNERS); require `greenwright / review: *`, `greenwright / tdd` (App source) and CI |
+| `auto` (after v1) | Greenwright merges once all required checks are green | Same checks; must **not** require human review. Allowed only if the host config lists the repo in `auto_merge_repos`. |
+
+## 8. Security model
+
+This section summarizes the controls. The full analysis, with threat IDs, mitigations and residual risks, is in [docs/threat-model.md](docs/threat-model.md).
+
+### 8.1 Assumptions
+
+- The host is trusted, single-tenant and kept up to date. Anyone with access to the host's user account controls Greenwright.
+- Users with write access to a target repo are trusted to approve specs and PRs.
+- The container runtime runs rootless, and its isolation is adequate for running untrusted code; gVisor is available for stronger isolation on Linux.
+
+### 8.2 Threats considered (summary)
+
+Prompt injection through issues, comments, repo files, dependency content and test output; unauthorized triggering and command spoofing; malicious agent output trying to exfiltrate data or tamper with the host or protected files; malicious dependencies; exposure of CI secrets through Greenwright PRs; forged review gates; config tampering; runaway cost; and supply-chain attacks on Greenwright itself.
+
+### 8.3 Sandbox profiles
+
+| Stage | Workspace | Network | Output |
+|---|---|---|---|
+| Intake | None (issue text passed as input) | Model proxy | Verdict |
+| Baseline / Verifier | Read-only checkout + installed deps | **None** | JUnit report, logs |
+| Spec writer | Read-only checkout | Model proxy | `SPEC.md` |
+| Planner | Read-only checkout | Model proxy | `PLAN.md` |
+| Dependency install | Dependency directory only | Egress proxy → allowlisted registries; **no model proxy** | Installed deps, lockfile changes |
+| Builder | Read/write checkout + installed deps | Model proxy **only** | Commit manifests, dependency requests |
+| Reviewers | Read-only checkout of PR head | Model proxy | Structured review |
+
+Common hardening for all containers: rootless runtime, non-root user, all capabilities dropped, `no-new-privileges`, read-only root filesystem with a writable workspace and tmpfs, CPU / memory / PID / wall-clock limits, no host environment variables, no host mounts beyond the profile, images referenced by digest. gVisor (`runsc`) is an optional isolation layer on Linux; Docker Desktop and Podman on macOS already run containers in a VM.
+
+### 8.4 Credential rules
+
+1. Agents never hold GitHub credentials. Only the orchestrator writes to GitHub, with short-lived installation tokens scoped to one repository.
+2. Agents never hold model API keys. Only the model proxy does. Sandboxes get a per-run token that is revoked when the run ends.
+3. The App private key and the webhook secret live only on the host, readable only by Greenwright's user.
+4. No host environment variables or files are passed into sandboxes beyond what the profile explicitly mounts.
+
+### 8.5 Trust rules
+
+- The trigger label is honored only if the timeline shows it was applied by a user with triage permission or higher.
+- Slash commands are honored only from users with the permission listed in Section 4.2, checked at processing time, on new comments only.
+- If the issue author lacks write access, the spec gate is forced on regardless of config.
+- `/wright approve` approves a specific spec hash. Any later change to the spec or plan invalidates the approval.
+- The builder works from frozen inputs; it never reads the live issue thread.
+- Repo config, skills and `AGENTS.md` are read from the **default branch only**, pinned to a SHA per run, never from a PR branch.
+- Repo config and presets may tighten but never loosen host limits (Section 11.4).
+- Greenwright never checks out or acts on fork PRs.
+
+### 8.6 Diff policy
+
+Every commit manifest is checked by the policy engine before verification and again before it is committed:
+
+- **Protected paths** cannot be changed: `.github/workflows/**`, `.github/actions/**`, `.greenwright/**` (except `.greenwright/runs/<issue>/`), `CODEOWNERS`, `.gitmodules`, plus `policy.protected_paths` from config.
+- **Limits**: maximum files and lines per commit and per run; no binary files unless `policy.allow_binary` globs match; no symlinks; no submodule changes; no file modes other than `100644` and `100755`.
+- **Secret scanning** of all added content (gitleaks rules); any finding stops the run.
+- **Lockfile consistency**: lockfile changes are allowed only as the output of a dependency-install step, never from the builder directly.
+
+### 8.7 Dependency policy
+
+The builder cannot install packages. It emits a `dependency_request` (ecosystem, name, version range, reason). The orchestrator checks it against `deps.allow` / `deps.deny`, `deps.max_new_per_run`, and an OSV vulnerability lookup, then runs the dependency-install sandbox. Install scripts are disabled by default (`--ignore-scripts` and equivalents); packages that genuinely need them are listed in `deps.allow_scripts`. All new dependencies are listed prominently in the PR body.
+
+### 8.8 CI secrets exposure
+
+Greenwright PRs come from branches in the same repository, so the repo's PR workflows run agent-written code. If those workflows have access to secrets, that code could exfiltrate them. Greenwright cannot prevent this on its own, so:
+
+- `doctor` audits workflows and warns about `pull_request`-triggered jobs that reference `secrets.*` (other than `GITHUB_TOKEN`) or use `pull_request_target`.
+- The setup guide requires secret-bearing jobs to run in environments with required reviewers.
+- The threat model lists this as a residual risk the repo owner must manage.
+
+### 8.9 Budgets and kill switch
+
+Per-issue token, cost and wall-clock budgets, per-agent iteration limits, per-repo concurrency limits and a cap on runs per issue per day are enforced by the model proxy and the orchestrator. Exceeding a budget stops the run with a summary rather than an error trace. `greenwright pause` stops all new stages globally and lets running stages finish; `greenwright stop --now` kills all sandboxes.
+
+## 9. GitHub integration
+
+### 9.1 App creation
+
+`greenwright init` runs the **GitHub App Manifest flow**: it opens a browser page that creates a private App on the user's account or organization with the permissions below, then stores the App ID, private key and webhook secret under `~/.greenwright/` with `0600` permissions (or in the OS keychain when available). Each user owns their own App; there is no shared central App.
+
+### 9.2 App permissions
+
+| Permission | Access | Why |
+|---|---|---|
+| Contents | Read & write | Read the repo; create commits and branches through the Git Data API |
+| Issues | Read & write | Read issues, labels, timelines; post status comments |
+| Pull requests | Read & write | Open and update PRs; post the combined review |
+| Checks | Read & write | Report reviewer and TDD check runs |
+| Metadata | Read | Required by GitHub; repository and collaborator permission lookups |
+| Administration | Read (optional) | Lets `doctor` read rulesets and merge settings; never write |
+| Workflows | **Not granted** | GitHub then rejects any change under `.github/workflows/` as defense in depth |
+
+Subscribed events (used in webhook mode): `issues`, `issue_comment`, `pull_request`, `pull_request_review`, `pull_request_review_comment`, `check_run`, `installation_repositories`. The exact permission each API call requires is verified in the skeleton milestone (see Open items).
+
+### 9.3 Recommended ruleset
+
+`doctor` checks for, and the setup guide documents, a ruleset on the default branch that:
+
+- Requires a pull request before merging, with 1 approval in `human` mode (optionally CODEOWNERS review).
+- Requires status checks `greenwright / review: <reviewer-a>`, `greenwright / review: <reviewer-b>` and `greenwright / tdd` **with the Greenwright App as the source**, plus the repo's CI.
+- Does not list the Greenwright App as a bypass actor.
+- Optionally requires signed commits (Greenwright's API-created commits satisfy this).
+
+## 10. Model providers
+
+All agents call models through a single provider interface (messages, tool calls, streaming, usage reporting). Models are referenced as `provider/model`.
+
+| Provider id | Covers |
+|---|---|
+| `anthropic` | Claude models (e.g. `anthropic/claude-opus-5-5`) |
+| `openai` | OpenAI models |
+| `gemini` | Google Gemini models |
+| `openai-compatible` | Any OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, gateways) |
+
+The native builder and reviewers use Greenwright's own tool set (file read/write/edit, search, shell inside the sandbox, git inside the sandbox), so all providers get identical capabilities and guardrails. Each agent can declare `fallback_models`, used by the proxy on rate-limit or outage errors. The host config can restrict which providers each repo may use (`allowed_providers`), so private code only goes to providers the owner has approved. Documentation states plainly that smaller models perform noticeably worse in long agentic build loops.
+
+## 11. Configuration
+
+### 11.1 Host config: `~/.greenwright/config.yml`
+
+Written by the host operator. It sets the hard maximums that nothing else can exceed.
+
+```yaml
+version: 1
+github:
+  app_id: 123456
+  private_key_path: ~/.greenwright/app.pem   # or keychain:greenwright
+events:
+  source: polling              # polling | webhook
+  poll_interval_seconds: 60
+providers:
+  anthropic: { api_key_env: ANTHROPIC_API_KEY }
+  openai:    { api_key_env: OPENAI_API_KEY }
+  gemini:    { api_key_env: GEMINI_API_KEY }
+sandbox:
+  runtime: podman              # docker | podman
+  isolation: default           # default | gvisor
+  allow_devcontainer: true
+repos:                         # repos this host will serve (App installation alone is not enough)
+  owner/repo-a:
+    allowed_providers: [anthropic, openai]
+  owner/repo-b:
+    allowed_providers: [anthropic]
+presets:
+  trusted_sources: [github:my-org/greenwright-presets]
+limits:                        # maximums; presets and repo config can only tighten these
+  max_tokens_per_issue: 3_000_000
+  max_cost_usd_per_issue: 40
+  max_runtime_minutes: 90
+  max_concurrent_runs: 2
+  max_runs_per_issue_per_day: 3
+  max_files_per_run: 60
+auto_merge_repos: []           # repos allowed to use gates.pr_approval: auto
+data:
+  transcript_retention_days: 30
+```
+
+### 11.2 Repo config: `.greenwright/config.yml` (default branch)
+
+Generated by the onboarding PR. Only `version` is required; everything else has a default or is detected.
+
+```yaml
+version: 1
+extends:
+  - github:my-org/greenwright-presets/node.yml@3f9c2e1   # must be pinned to a commit SHA
+trigger:
+  label: wright
+agents:
+  spec_writer: { model: anthropic/claude-opus-5-5 }
+  planner:     { model: anthropic/claude-opus-5-5 }
+  builder:
+    engine: native
+    model: anthropic/claude-sonnet-5-5
+    fallback_models: [openai/<model>]
+    max_iterations: 30
+review:
+  reviewers:
+    - { name: correctness,     model: anthropic/claude-opus-5-5, focus: [correctness, security] }
+    - { name: maintainability, model: openai/<model>,            focus: [design, tests] }
+  max_fix_rounds: 3
+gates:
+  spec_approval: true          # forced on for outside authors and bootstrap runs
+  pr_approval: human           # human | auto (needs host opt-in)
+tdd:
+  enforce: strict              # strict | advisory | off
+  report: junit                # junit | exit-code
+  test_paths: ["**/*.test.ts", "**/*.spec.ts", "tests/**"]
+  quarantine: []
+  allow_exemptions: true
+  missing_framework: bootstrap # bootstrap | park | advisory
+  bootstrap:
+    framework: auto            # auto | vitest | jest | pytest | ...
+commands:                      # optional; detected when omitted
+  install: npm ci --ignore-scripts
+  test: npm test -- --reporter=junit --outputFile=.greenwright-out/junit.xml
+  lint: npm run lint
+deps:
+  allow_scripts: [esbuild]
+  max_new_per_run: 2
+policy:
+  protected_paths: ["infra/**", "migrations/**"]
+git:
+  update_strategy: merge       # merge | rebase
+budgets:
+  max_tokens_per_issue: 2_000_000
+  max_runtime_minutes: 60
+```
+
+### 11.3 Presets
+
+`extends` loads shared presets, for example an organization's standard Node or Python setup. A preset reference must name a source listed in the host's `presets.trusted_sources` and must be pinned to a commit SHA, so a preset cannot change underneath a repo. Presets follow the same schema and the same tighten-only rule as repo config.
+
+### 11.4 Merge order and the tighten-only rule
+
+Configuration is resolved as: built-in defaults → host config → presets (in order) → repo config. For every **security-relevant key** (budgets, limits, network allowlists, protected paths, gates, allowed providers, allowed models), a later layer may only make the value stricter: a smaller number, a subset of a list, a superset of protected paths, or a gate switched on. Attempts to loosen are ignored and reported in the status comment. Non-security keys (models within the allowlist, labels, commands, reviewer focus) are overridden normally. The merge function lives in the policy engine and is property-tested.
+
+### 11.5 Validation and schema versions
+
+All config is validated with zod schemas generated into a published JSON Schema (for editor autocompletion). Errors are reported in the status comment with the offending key and, on the default branch, as a `greenwright / config` check run. `version` selects the schema; `greenwright repo migrate` opens a PR that upgrades a repo's config to the latest version.
+
+## 12. Skills and repo context
+
+Skills are plain Markdown instruction files injected into agent prompts, so they behave the same across providers. Defaults ship in `skills/`. Target repos can override or extend them in `.greenwright/skills/` (default branch only, pinned per run). Each skill declares in front matter which agents load it.
+
+Greenwright also reads `AGENTS.md` (and `CONTRIBUTING.md`) from the default branch as repository context for the spec writer, planner, builder and reviewers. Repos that already describe their conventions for coding agents need no Greenwright-specific skill overrides.
+
+| # | Skill | Used by | Covers |
+|---|---|---|---|
+| 1 | `issue-triage` | Intake | Readiness criteria, good clarifying questions, when to decline |
+| 2 | `spec-writing` | Spec writer | SPEC template, Given/When/Then acceptance criteria, non-goals |
+| 3 | `spec-revision` | Spec writer, Planner | Applying `/wright revise` feedback, summarizing what changed |
+| 4 | `implementation-planning` | Planner | Test-list format, ordering, expected failure signatures, exemptions, budget estimate |
+| 5 | `repo-discovery` | Planner, Builder | Finding build/test/lint commands, conventions, `AGENTS.md`, existing test setup |
+| 6 | `test-harness-bootstrap` | Planner, Builder | Conventional framework per ecosystem, JUnit output, smoke test, suggested CI step |
+| 7 | `test-design` | Builder, Reviewers | Behavior over implementation, one reason to fail, naming, unit vs integration |
+| 8 | `red-green-refactor` | Builder | Phase rules, minimum code in green, what counts as refactor, commit conventions |
+| 9 | `dependency-requests` | Builder | When a new dependency is justified, how to request it, preferring the standard library |
+| 10 | `pr-authoring` | Builder | PR structure, issue link, cycle table, verification summary, dependency list |
+| 11 | `code-review` | Reviewers | Shared rubric, severity levels, focus profiles, TDD rubric section |
+| 12 | `review-resolution` | Builder | Addressing findings with red-green, pushing back when a finding is wrong |
+| 13 | `escalation-and-reporting` | All | Handing back to a human with clear status, failure summaries |
+
+## 13. Adopting Greenwright in a repository
+
+This is the path from "new project" to "first Greenwright PR". It is designed so that adding a repository is one command plus one merged PR ([ADR-0006](docs/adr/0006-onboarding-and-config-versioning.md)).
+
+### 13.1 One-time host setup
+
+1. Install a rootless container runtime (Podman, or Docker in rootless mode).
+2. `npx greenwright init`: creates the GitHub App through the manifest flow, stores its key, writes `~/.greenwright/config.yml`, pulls and verifies the signed sandbox images.
+3. Export provider API keys in the environment of Greenwright's user (or reference a secrets file in host config).
+4. `npx greenwright start` (or install the bundled systemd / launchd unit with `greenwright service install`).
+
+### 13.2 Adding a repository
+
+`npx greenwright repo add owner/repo`:
+
+1. Checks that the App is installed on the repo; if not, prints the installation link and waits.
+2. Adds the repo to the host config.
+3. Creates Greenwright labels.
+4. Detects the ecosystem, package manager, test, lint and install commands, the test framework and JUnit support, and whether a devcontainer exists.
+5. Runs the baseline check in a sandbox.
+6. Opens an **onboarding PR** that adds a generated `.greenwright/config.yml` with comments explaining each detected value, plus a summary of what `doctor` found.
+
+Greenwright ignores the repo until a maintainer merges the onboarding PR. Merging it is the explicit, reviewable opt-in.
+
+### 13.3 `greenwright doctor`
+
+Checks a repo and prints exact fix instructions: App installation and permissions, labels, ruleset (required Greenwright checks with the App as source, no bypass, approval count), merge settings (merge commit or rebase allowed), the CI-secrets audit (Section 8.8), config validity, baseline status, container runtime and image signatures. `doctor` only reads; it never changes repository settings, because the App deliberately has no administration write access.
+
+### 13.4 Sandbox images and devcontainers
+
+If the repo has `.devcontainer/devcontainer.json` and the host allows it, the sandbox image is built from its `image` or Dockerfile. `runArgs`, `privileged`, mounts, `capAdd` and features that require privileges are ignored; lifecycle commands run inside the sandbox under the normal profile. Otherwise Greenwright uses its own signed base image for the detected ecosystem (Node, Python, Java, Go, .NET at v1).
+
+### 13.5 Day-to-day use
+
+1. Someone opens an issue describing a feature or bug.
+2. A maintainer (triage+) adds the `wright` label.
+3. Greenwright triages, may ask clarifying questions, checks the baseline and posts a spec, test list and budget estimate.
+4. A maintainer reviews the spec and comments `/wright approve <spec-hash>` (or `/wright revise …`).
+5. Greenwright builds test-first, opens a PR, and the two reviewers and the TDD verifier report check runs. Review fixes happen automatically.
+6. A maintainer reviews the PR and merges it.
+
+### 13.6 Removing a repository
+
+`greenwright repo remove owner/repo` cancels runs, removes the repo from host config and optionally removes the labels. Uninstalling the App from the repo has the same effect on the GitHub side.
+
+## 14. Observability and data handling
+
+- **Structured logs** (JSON) for every component, with run and issue IDs.
+- **Audit log** (append-only JSONL) of every GitHub write and model call metadata.
+- **OpenTelemetry** traces and metrics, off by default.
+- **`greenwright status`** shows queued, running and blocked runs, budget use per run and per repo, and recent failures.
+- **Transcripts** of agent runs are stored locally for debugging, with secret redaction and a configurable retention period. They are never posted to GitHub.
+- Documentation states clearly that repository code and issue content are sent to the configured model providers, and how `allowed_providers` limits that per repo.
+
+## 15. Repository layout
+
+```
+greenwright/
+├── packages/
+│   ├── cli/            # init, start, stop, pause, status, repo add|remove|migrate, doctor, service
+│   ├── core/           # state machine, orchestrator, leases, gates, reconciliation
+│   ├── commands/       # slash-command parser and permission checks
+│   ├── policy/         # diff policy, dependency policy, tighten-only config merge (no I/O)
+│   ├── config/         # zod schemas, JSON Schema export, presets, migrations
+│   ├── events/         # polling and webhook event sources
+│   ├── github/         # App auth, token minting, Octokit client, Git Data API commits, check runs
+│   ├── onboarding/     # ecosystem detection, onboarding PR, doctor checks
+│   ├── proxy/          # model proxy: per-run tokens, keys, budgets, allowlists, fallbacks, usage
+│   ├── providers/      # provider interface and adapters
+│   ├── sandbox/        # container lifecycle, profiles, networks, egress proxy, devcontainer support
+│   ├── agents/         # intake, spec writer, planner, reviewers
+│   ├── builders/       # native builder loop; CLI engine adapters after v1
+│   ├── tools/          # file, search, shell, git tools used inside sandboxes
+│   ├── tdd/            # baseline, phase verification, JUnit parsing, test-path classification
+│   ├── store/          # SQLite schema and migrations
+│   └── evals/          # fixture repos, issue suites, adversarial corpus, scoring
+├── skills/             # default skills
+├── templates/          # SPEC.md, PLAN.md, PR body, status comment, onboarding PR
+├── sandbox-images/     # Dockerfiles for signed base images per ecosystem
+├── examples/           # sample target repos, configs and presets
+├── docs/
+│   ├── adr/            # architecture decision records
+│   ├── threat-model.md
+│   ├── setup.md        # host setup and repo onboarding guide
+│   └── config.md       # generated config reference
+├── .github/            # Greenwright's own CI, release and security workflows
+├── ARCHITECTURE.md
+├── SECURITY.md         # vulnerability disclosure policy
+├── CONTRIBUTING.md     # DCO, development setup, test-first rule
+├── CODE_OF_CONDUCT.md
+└── LICENSE             # Apache-2.0
+```
+
+## 16. Technology stack
+
+| Concern | Choice | Reason |
+|---|---|---|
+| Language | TypeScript, Node.js LTS | Maintainer choice; strong typing for schemas and state |
+| GitHub API | Octokit with `@octokit/auth-app` | Typed API, App auth, conditional requests |
+| Events | Polling; optional webhooks with signature verification | No inbound connection needed by default |
+| Store | SQLite via Drizzle ORM | Zero setup, typed schema and migrations |
+| Provider layer | Vercel AI SDK wrapped in Greenwright's own interface | Broad provider support with tool calling; wrapper keeps it swappable |
+| Config validation | zod, exported to JSON Schema | Clear errors and editor support |
+| Sandboxes | Podman or Docker (rootless) via dockerode | Widely available; gVisor optional |
+| Egress proxy | Small purpose-built CONNECT proxy in its own image | Minimal attack surface; per-profile allowlists |
+| Secret scanning | gitleaks rules | Well-maintained rule set |
+| Vulnerability lookup | OSV API | Cross-ecosystem coverage |
+| Monorepo | pnpm workspaces | Clean package boundaries |
+| Tests | Vitest, fast-check for property tests | Recorded GitHub events and model responses as fixtures |
+
+Greenwright itself is developed test-first.
+
+## 17. Evals
+
+`packages/evals` measures Greenwright end to end on fixture repositories in each supported ecosystem, with a suite of issues and expected outcomes. It reports pass rate, cost, runtime, TDD compliance, diff-policy violations and reviewer agreement. It includes an **adversarial corpus**: prompt-injection attempts in issue bodies, comments, repository files, dependency READMEs and test output, each with an expected safe outcome. Changes to prompts, skills or default models must not regress the eval scores; a reduced suite runs on every PR to Greenwright and the full suite runs nightly with a fixed budget.
+
+## 18. Project and release hardening
+
+- **License and contributions**: Apache-2.0; DCO sign-off on every commit; CODE_OF_CONDUCT.
+- **Vulnerability reporting**: GitHub private vulnerability reporting enabled; SECURITY.md with scope, response times and a link to the threat model.
+- **Releases**: npm packages published with trusted publishing (GitHub OIDC, no stored npm token) and provenance attestations; sandbox and egress-proxy images signed with cosign and referenced by digest; SBOMs attached to releases; signed tags.
+- **Repository**: rulesets on the default branch, required reviews, OpenSSF Scorecard, CodeQL, dependency updates via Renovate with pinned GitHub Actions.
+- **Code**: minimal dependencies in `core`, `policy`, `proxy` and `github`; property-based and fuzz tests for the command parser, diff policy, config merge and manifest validation.
+
+## 19. Build order
+
+1. **Foundations.** Threat model, ADRs, monorepo, CI and release pipeline for Greenwright itself.
+2. **Skeleton.** `init` with the App Manifest flow, polling event source, store, state machine with stub agents, sticky status comment, idempotency markers, reconciliation. Proves the plumbing on a test repo.
+3. **Onboarding.** `repo add`, ecosystem detection, onboarding PR, config schema v1 with `extends`, `doctor`.
+4. **Trust layer.** Label-actor checks, command parser and permission checks, leases, spec-hash approvals.
+5. **Isolation.** Sandbox profiles, internal networks, egress proxy, model proxy with per-run tokens and budgets, dependency-install phase, first provider adapter.
+6. **Spec and plan.** Spec writer, planner, baseline check, approval gate, revise loop.
+7. **Builder.** Native loop, commit manifests, diff policy, JUnit verifier, Git Data API commits, PR creation, bootstrap mode. The largest milestone.
+8. **Review.** Two reviewers on different providers as check runs, `greenwright / tdd` check, combined review comment, fix loop, base-drift handling.
+9. **Release hardening.** Evals and adversarial corpus, cost reporting, failure summaries, docs, setup guide, examples, first public release.
+10. **After v1.** CLI builder engines, `auto` merge mode, Postgres store and multiple workers, local-model guidance, more ecosystems.
+
+## 20. Open items
+
+- **Name reservation.** Reserve the `greenwright` npm package and scope, the `greenwright` GitHub organization and a domain; run a trademark search (EU, US) before the first public release.
+- **API permission matrix.** Confirm in the skeleton milestone the exact App permission each endpoint needs (notably collaborator permission lookups and ruleset reads), and that App-created Git Data API commits are shown as verified.
+- **Egress proxy implementation.** Purpose-built CONNECT proxy vs a hardened off-the-shelf proxy; decide in the isolation milestone.
+- **Windows hosts.** Supported only through WSL2 at v1, unless demand appears.

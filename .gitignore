@@ -1,0 +1,16 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Greenwright's own runtime output (test reports, scratch files)
+.greenwright-out/
+
+# Never commit secrets: env files and private keys (the GitHub App key is a .pem)
+.env
+.env.*
+*.pem
+
+# Logs and OS noise
+*.log
+.DS_Store

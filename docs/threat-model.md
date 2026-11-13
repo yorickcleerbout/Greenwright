@@ -1,0 +1,109 @@
+# Threat model
+
+> Status: draft v1, pre-implementation
+> Scope: the `greenwright` host process, its sandboxes, its GitHub App, and the target repositories it operates on.
+> Related: [ARCHITECTURE.md](../ARCHITECTURE.md) Section 8 · [ADRs](adr/README.md)
+
+This document lists what Greenwright protects, who might attack it, where the trust boundaries are, and how each threat is mitigated. Every mitigation names the component that enforces it, so the list can be turned into tests. Threats are numbered (`T1` …) so issues, PRs and eval cases can reference them.
+
+## 1. Assets
+
+| Asset | Where it lives | Why it matters |
+|---|---|---|
+| GitHub App private key | Host, `~/.greenwright/` (`0600`) or OS keychain | Mints tokens for every repo the App is installed on |
+| Installation tokens | Orchestrator memory only | Write access to code, issues, PRs and checks |
+| Model provider API keys | Model proxy (host) | Direct financial cost; access to provider accounts |
+| Target repository code and history | GitHub; sandbox workspaces | Integrity of the user's software; confidentiality for private repos |
+| CI secrets of target repos | GitHub Actions | Deploy credentials, cloud access |
+| Review and approval gates | Check runs, rulesets | The guarantee that a human and two reviewers saw the change |
+| Host machine | User's machine or server | Everything above, plus the user's other data |
+| Budget | Model proxy accounting | Runaway cost is a direct harm |
+
+## 2. Actors
+
+| Actor | Trust | Capabilities |
+|---|---|---|
+| Host operator | Trusted | Controls the host, host config and App |
+| Maintainer (write+) | Trusted | Approves specs and PRs, issues commands, changes default-branch config |
+| Triager (triage) | Partially trusted | Can apply the trigger label |
+| Outside contributor / public user | Untrusted | Opens issues, comments, opens fork PRs |
+| Agent (any model) | Untrusted | Produces text, tool calls and code that may be adversarial due to injection or model error |
+| Dependency authors | Untrusted | Ship code that runs at install and test time |
+| Model providers | Trusted for availability, limited trust for confidentiality | Receive prompts containing repo code and issue content |
+
+## 3. Trust boundaries
+
+```
+ [GitHub: issues, comments, repo files]  ──untrusted data──▶  orchestrator (host, trusted)
+                                                              │  validates structured output
+                                                              │  enforces policy, writes to GitHub
+                                                              ▼
+ [sandbox: agent / verifier / installer]  ◀──frozen inputs──  sandbox manager
+        │                    │
+        └─▶ model proxy      └─▶ egress proxy (install sandbox only)
+            (per-run token)      (registry allowlist)
+```
+
+- **B1** GitHub content → orchestrator: everything except permission-checked maintainer actions is data.
+- **B2** Orchestrator → sandbox: sandboxes receive copies of inputs, never credentials.
+- **B3** Sandbox → orchestrator: outputs are schema-validated, size-capped and policy-checked.
+- **B4** Sandbox → network: only the model proxy or the egress proxy, never both.
+- **B5** Greenwright PR → target repo CI: agent-written code runs in the repo's CI.
+
+## 4. Threats and mitigations
+
+### Injection and authorization
+
+| ID | Threat | Mitigations (enforced by) | Residual risk |
+|---|---|---|---|
+| T1 | Prompt injection in issue body or comments steers an agent | Untrusted text passed as delimited data (agents); intake output is a fixed schema (orchestrator); spec gate forced on when the author lacks write access (orchestrator); builder works from frozen approved inputs only (ADR-0005); agents have no side effects (architecture) | A maintainer may approve a spec that hides malicious intent; the spec is short and human-readable to reduce this |
+| T2 | Prompt injection through repo files, dependency content or test output | Same output validation and diff policy apply regardless of source (policy engine); builder cannot install packages or reach the internet (sandbox profile); adversarial eval corpus (evals) | Injected instructions may still degrade output quality; reviewers and human review are the backstop |
+| T3 | Unauthorized user triggers Greenwright | Label honored only if the timeline shows a triage+ actor (orchestrator); repo must be in host config and onboarding PR merged (double opt-in) | A compromised triager account can start runs, bounded by budgets |
+| T4 | Command spoofing (edited comments, quoted commands, commands on fork PRs) | Only new comments parsed; strict line-start parsing outside quotes and code; permission checked at processing time; fork PRs ignored (commands module) | None known |
+| T5 | Spec changed after approval (TOCTOU) | Approval names a spec hash; any change invalidates it; builder receives the hashed artifacts (orchestrator, ADR-0005) | None known |
+| T6 | Approval or review gate forged by another actor | Check runs required with the App as source via rulesets (ADR-0004); `doctor` verifies the ruleset | Repos that skip the ruleset are unprotected; `doctor` warns loudly |
+
+### Sandbox, host and exfiltration
+
+| ID | Threat | Mitigations (enforced by) | Residual risk |
+|---|---|---|---|
+| T7 | Agent-written code exfiltrates data over the network | Builder and reviewers reach only the model proxy; verifier has no network; install sandbox has registry egress but no model access and no agent in the loop (ADR-0003) | Data can still flow to the configured model provider, which is by design; `allowed_providers` limits which |
+| T8 | Malicious or typosquatted dependency | Builder cannot install; dependency requests checked against allow/deny lists, a per-run cap and OSV (policy engine); install scripts off by default; new deps listed in the PR | A legitimate-looking malicious package can pass checks; human PR review is the backstop |
+| T9 | Host compromise through git (hooks, filters, submodules, symlinks) | Host never checks out or runs git on untrusted trees; sandboxes emit commit manifests; commits created through the API (ADR-0002) | None known |
+| T10 | Container escape | Rootless runtime, non-root user, no capabilities, `no-new-privileges`, read-only root, resource limits, images by digest; optional gVisor (sandbox manager) | Kernel or runtime vulnerabilities; mitigated by keeping the host patched and using gVisor |
+| T11 | Credential theft from inside a sandbox | No GitHub tokens or provider keys in sandboxes; no host env vars; per-run proxy token revoked at end of run (sandbox manager, proxy) | A per-run proxy token can be misused during its own run, within that run's budget |
+| T12 | One run interferes with another (budget theft, shared workspace) | Per-run tokens and budgets; one container and workspace per run; separate networks per run (proxy, sandbox manager) | None known |
+| T13 | Builder fakes test results | Verification happens in a separate, fresh, offline sandbox that the builder cannot influence; JUnit report parsed by the verifier (ADR-0008) | Tests that assert nothing meaningful; reviewers check test quality |
+
+### Repository integrity
+
+| ID | Threat | Mitigations (enforced by) | Residual risk |
+|---|---|---|---|
+| T14 | Agent modifies workflows, Greenwright config, CODEOWNERS or other protected files | Diff policy protected paths (policy engine); App lacks Workflows permission (GitHub) | Repo-specific sensitive paths must be added to `policy.protected_paths` |
+| T15 | Agent commits secrets | Secret scanning on all manifests before commit (policy engine) | Secrets that do not match any rule |
+| T16 | Config tampering via a PR or a preset to loosen limits | Config and skills read from the default branch only, pinned per run; presets must be SHA-pinned and from trusted sources; tighten-only merge (policy engine, ADR-0006) | A maintainer can loosen repo config within host maximums, by design |
+| T17 | Exposure of target-repo CI secrets through agent-written code in Greenwright PRs | `doctor` audits workflows for secrets on PR triggers and `pull_request_target`; setup guide requires environments with required reviewers for secret-bearing jobs | **Owned by the repo owner.** Greenwright cannot fully prevent this; it is the most important item in the setup guide |
+| T18 | Reviewer agents manipulated by injected content in the PR diff | Reviewers return a fixed schema; they never see builder reasoning; mechanical TDD check is independent; human approval required by default | A reviewer may be fooled; the default `human` gate is the backstop, which is why `auto` requires host opt-in |
+| T19 | Acting on fork PRs | Greenwright never checks out fork PRs and ignores commands on them | None known |
+
+### Cost, availability and supply chain
+
+| ID | Threat | Mitigations (enforced by) | Residual risk |
+|---|---|---|---|
+| T20 | Runaway cost or issue spam | Token, cost and runtime budgets per issue; iteration limits; concurrency limits; runs per issue per day; kill switch (proxy, orchestrator) | Spend up to the configured limits |
+| T21 | GitHub API rate-limit exhaustion | Conditional requests, backoff, cursors (event source) | Degraded latency |
+| T22 | Theft of the App private key from the host | `0600` file or OS keychain; key never leaves the orchestrator; documented key rotation | Full host compromise exposes the key; rotate and revoke via GitHub |
+| T23 | Supply-chain compromise of Greenwright itself | Trusted publishing with provenance, cosign-signed images by digest, SBOMs, pinned Actions, Scorecard, CodeQL, minimal dependencies in critical packages | Compromise of an upstream dependency before detection |
+| T24 | Confidential code sent to an unapproved provider | `allowed_providers` per repo in host config; proxy enforces it; documentation on data flows | Provider-side data handling is governed by the provider's terms |
+
+## 5. Out of scope
+
+- A malicious host operator or a compromised host account.
+- Malicious maintainers with write access acting within their permissions.
+- Vulnerabilities in GitHub, the model providers or the container runtime themselves (mitigated only by defense in depth).
+
+## 6. Keeping this document current
+
+- Every new feature PR to Greenwright states which threats it affects and adds or updates eval cases in the adversarial corpus for injection-related threats.
+- Residual risks are reviewed before each minor release.
+- Security reports received through private vulnerability reporting are mapped to a threat ID, or a new one is added.
