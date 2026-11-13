@@ -15,35 +15,40 @@ const SPEC_HASH = /^[0-9a-f]{12,64}$/;
  * Never throws: every outcome is a ParseResult.
  */
 export function parseCommand(body: string): ParseResult {
-    const line = body.split("\n").find((candidate) => COMMAND_LINE.test(candidate));
-    if (line === undefined) {
-        return fail({ reason: "no-command" });
-    }
+  const lines = body.split("\n");
+  const index = lines.findIndex((candidate) => COMMAND_LINE.test(candidate));
+  // findIndex returns -1 when nothing matches, and lines[-1] is undefined.
+  const line = lines[index];
+  if (line === undefined) {
+    return fail({ reason: "no-command" });
+  }
 
-    const { name, args } = splitCommandLine(line);
-    if (name === "retry" || name === "cancel" || name === "status") {
-        if (args !== "") {
-        return fail({ reason: "invalid-arguments", name, detail: `/wright ${name} takes no arguments` });
-        }
-        return ok({ name });
-    } 
-
-    if (name === "approve") {
-      if (!SPEC_HASH.test(args)) {
-        return fail({
-          reason: "invalid-arguments",
-          name,
-          detail: "expected the spec hash from the approval request (12 to 64 lowercase hex characters)",
-        });
+  const { name, args } = splitCommandLine(line);
+  if (name === "retry" || name === "cancel" || name === "status") {
+      if (args !== "") {
+      return fail({ reason: "invalid-arguments", name, detail: `/wright ${name} takes no arguments` });
       }
-      return ok({ name, specHash: args });
-    }
+      return ok({ name });
+  } 
 
-    if (name === "revise") {
-      return ok({ name, notes: args });
+  if (name === "approve") {
+    if (!SPEC_HASH.test(args)) {
+      return fail({
+        reason: "invalid-arguments",
+        name,
+        detail: "expected the spec hash from the approval request (12 to 64 lowercase hex characters)",
+      });
     }
+    return ok({ name, specHash: args });
+  }
 
-    return fail({ reason: "unknown-command", name });
+  if (name === "revise") {
+    // Notes are the rest of the command line plus every line after it.
+    const notes = [args, ...lines.slice(index + 1)].join("\n").trim();
+    return ok({ name, notes });
+  }
+
+  return fail({ reason: "unknown-command", name });
 }
 
 /** Splits "/wright approve abc123" into { name: "approve", args: "abc123" }. */
