@@ -1,0 +1,44 @@
+import type { Tightened } from "./types.js";
+
+/**
+ * Applies a requested maximum (a budget, a limit) on top of the current one.
+ * A layer may lower a maximum, never raise it.
+ *
+ * Stub: keeps the current value and ignores every request. Never changing
+ * anything is the safest possible default for a security limit.
+ */
+export function tightenMaximum(current: number, requested: number): Tightened<number> {
+  if (requested > current) {
+    return { value: current, ignored: requested };
+  }
+  return { value: requested };
+}
+
+/**
+ * Applies a requested gate (an approval or check that can be on or off) on
+ * top of the current one. A layer may switch a gate on, never off.
+ *
+ * Stub: keeps the current value and ignores every request.
+ */
+export function tightenGate(current: boolean, requested: boolean): Tightened<boolean> {
+  if (current && !requested) {
+    return { value: true, ignored: false };
+  }
+  return { value: current || requested };
+}
+
+
+/**
+ * Applies a requested allowlist (providers, models, domains) on top of the
+ * current one. A layer may remove entries, never add them.
+ *
+ * Stub: keeps the current value and ignores every request.
+ */
+export function tightenAllowlist(
+  current: readonly string[],
+  requested: readonly string[],
+): Tightened<readonly string[]> {
+  const value = requested.filter((entry) => current.includes(entry));
+  const ignored = requested.filter((entry) => !current.includes(entry));
+  return ignored.length > 0 ? { value, ignored } : { value };
+}
