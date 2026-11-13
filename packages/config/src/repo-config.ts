@@ -3,6 +3,9 @@ import { parseDocument } from "yaml";
 import { z } from "zod";
 import type { ConfigResult } from "./result.js";
 
+/** Config files are small; anything bigger is a mistake or an attack, and is not parsed at all. */
+export const MAX_CONFIG_LENGTH = 65_536;
+
 /** A whole, positive number, e.g. a token budget or a number of minutes. */
 const positiveInteger = z.number().int().positive();
 
@@ -51,6 +54,14 @@ export type RepoConfig = z.infer<typeof RepoConfigSchema>;
  * Never throws: every outcome is a ConfigResult.
  */
 export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
+  // Check the size before doing any work on the text.
+  if (text.length > MAX_CONFIG_LENGTH) {
+    return {
+      ok: false,
+      errors: [{ path: "", message: `the file is larger than ${MAX_CONFIG_LENGTH} characters` }],
+    };
+  }
+
   const document = parseDocument(text);
 
   // The YAML parser recovers from mistakes and guesses what was meant. For
