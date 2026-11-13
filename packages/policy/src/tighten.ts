@@ -8,5 +8,8 @@ import type { Tightened } from "./types.js";
  * anything is the safest possible default for a security limit.
  */
 export function tightenMaximum(current: number, requested: number): Tightened<number> {
-  return { value: Math.min(current, requested) };
+  if (requested > current) {
+    return { value: current, ignored: requested };
+  }
+  return { value: requested };
 }
