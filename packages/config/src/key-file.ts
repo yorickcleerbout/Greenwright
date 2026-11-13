@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import type { ConfigResult } from "./result.js";
 
 /** The host config key that names the file; every error is reported against it. */
@@ -22,11 +24,31 @@ function fail(message: string): ConfigResult<string> {
  */
 export async function readPrivateKey(
   configuredPath: string,
-  _options: KeyFileOptions = {},
+  options: KeyFileOptions = {},
 ): Promise<ConfigResult<string>> {
-  try {
-    return { ok: true, value: await readFile(configuredPath, "utf8") };
-  } catch {
-    return fail(`cannot read ${configuredPath}`);
+  const path = resolveKeyPath(configuredPath, options.home ?? homedir());
+  if (path === undefined) {
+    return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
   }
+
+  try {
+    return { ok: true, value: await readFile(path, "utf8") };
+  } catch {
+    return fail(`cannot read ${path}`);
+  }
+}
+
+/**
+ * Turns the configured path into an absolute one. "~/" means the home
+ * directory. Relative paths are refused: they would depend on the directory
+ * Greenwright happens to be started from (a shell, or a system service).
+ */
+function resolveKeyPath(configured: string, home: string): string | undefined {
+  if (configured.startsWith("~/")) {
+    return join(home, configured.slice(2));
+  }
+  if (isAbsolute(configured)) {
+    return configured;
+  }
+  return undefined;
 }
