@@ -35,7 +35,11 @@ export function mergeLimits(host: Limits, layers: readonly Layer[]): MergeResult
 
   for (const layer of layers) {
     for (const key of KEYS) {
-      limits = applyLayerToKey(limits, layer, key).limits;
+      const step = applyLayerToKey(limits, layer, key);
+      limits = step.limits;
+      if (step.ignored !== undefined) {
+        ignored.push(step.ignored);
+      }
     }
   }
 
