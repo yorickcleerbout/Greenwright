@@ -52,7 +52,9 @@ export function tightenAllowlist(
  */
 export function tightenProtectedList(
   current: readonly string[],
-  _requested: readonly string[],
+  requested: readonly string[],
 ): Tightened<readonly string[]> {
-  return { value: current };
+  // A Set keeps the first occurrence of each entry, in insertion order:
+  // all current entries first, then the new ones, without duplicates.
+  return { value: [...new Set([...current, ...requested])] };
 }
