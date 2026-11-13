@@ -31,7 +31,7 @@ export function parseCommand(body: string): ParseResult {
   if (body.length > MAX_BODY_LENGTH) {
     return fail({ reason: "too-long" });
   }
-  
+
   // Normalise Windows (\r\n) and old Mac (\r) line endings to \n first.
   const lines = body.replace(/\r\n?/g, "\n").split("\n");
 
@@ -134,7 +134,7 @@ function buildCommand(name: string, args: string, followingLines: readonly strin
 /** Splits "/wright approve abc123" into { name: "approve", args: "abc123" }. */
 function splitCommandLine(line: string): { name: string; args: string } {
   const rest = line.replace(COMMAND_LINE, "").trim();
-  const match = /^(\S*)\s*(.*)$/.exec(rest);
+  const match = /^(\S*)\s*(.*)$/s.exec(rest);
   return { name: match?.[1] ?? "", args: match?.[2] ?? "" };
 }
 
