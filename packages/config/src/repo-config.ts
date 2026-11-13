@@ -1,0 +1,51 @@
+import { TDD_ENFORCEMENT } from "@greenwright/policy";
+import { parseDocument } from "yaml";
+import { z } from "zod";
+import type { ConfigResult } from "./result.js";
+
+/** A whole, positive number, e.g. a token budget or a number of minutes. */
+const positiveInteger = z.number().int().positive();
+
+/**
+ * Version 1 of .greenwright/config.yml, as far as security settings go.
+ * Every object is strict: an unknown key is an error, so a typo can never
+ * silently drop a setting. More sections are added as packages need them.
+ */
+export const RepoConfigSchema = z.strictObject({
+  version: z.literal(1),
+  budgets: z
+    .strictObject({
+      max_tokens_per_issue: positiveInteger.optional(),
+      max_cost_usd_per_issue: z.number().positive().optional(),
+      max_runtime_minutes: positiveInteger.optional(),
+    })
+    .optional(),
+  gates: z
+    .strictObject({
+      spec_approval: z.boolean().optional(),
+    })
+    .optional(),
+  tdd: z
+    .strictObject({
+      enforce: z.enum(TDD_ENFORCEMENT).optional(),
+    })
+    .optional(),
+  policy: z
+    .strictObject({
+      protected_paths: z.array(z.string().min(1)).optional(),
+    })
+    .optional(),
+});
+
+/** The TypeScript type of a valid repo config, derived from the schema. */
+export type RepoConfig = z.infer<typeof RepoConfigSchema>;
+
+/**
+ * Reads the text of .greenwright/config.yml and validates it.
+ * Never throws: every outcome is a ConfigResult.
+ *
+ * Stub: refuses every file.
+ */
+export function parseRepoConfig(_text: string): ConfigResult<RepoConfig> {
+  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+}
