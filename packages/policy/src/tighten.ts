@@ -7,6 +7,6 @@ import type { Tightened } from "./types.js";
  * Stub: keeps the current value and ignores every request. Never changing
  * anything is the safest possible default for a security limit.
  */
-export function tightenMaximum(current: number, _requested: number): Tightened<number> {
-  return { value: current };
+export function tightenMaximum(current: number, requested: number): Tightened<number> {
+  return { value: Math.min(current, requested) };
 }
