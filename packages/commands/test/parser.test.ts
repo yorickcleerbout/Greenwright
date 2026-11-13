@@ -39,4 +39,13 @@ describe("parseCommand", () => {
             });
         });
     });
+
+    describe("rejects arguments on commands that take none", () => {
+        it.each(["retry", "cancel", "status"] as const)("/wright %s now", (name) => {
+            expect(parseCommand(`/wright ${name} now`)).toMatchObject({
+                ok: false,
+                error: { reason: "invalid-arguments", name },
+            });
+        });
+  });
 });
