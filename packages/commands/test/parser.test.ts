@@ -105,6 +105,28 @@ describe("parseCommand", () => {
         },
       });
     });
+
+    it("rejects empty notes", () => {
+      expect(parseCommand("/wright revise")).toMatchObject({
+        ok: false,
+        error: { reason: "invalid-arguments", name: "revise" },
+      });
+    });
+
+    it("rejects notes longer than 4,000 characters", () => {
+      expect(parseCommand(`/wright revise ${"x".repeat(4_001)}`)).toMatchObject({
+        ok: false,
+        error: { reason: "invalid-arguments", name: "revise" },
+      });
+    });
+
+    it("accepts notes of exactly 4,000 characters", () => {
+      const notes = "x".repeat(4_000);
+      expect(parseCommand(`/wright revise ${notes}`)).toEqual({
+        ok: true,
+        command: { name: "revise", notes },
+      });
+    });
   });
 
 });
