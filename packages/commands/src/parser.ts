@@ -7,6 +7,9 @@ import type { Command, ParseError, ParseResult } from "./types.js";
  */
 const COMMAND_LINE = /^ {0,3}\/wright(?=[ \t]|$)/;
 
+/** A spec hash: 12 to 64 lowercase hex characters (a prefix of a SHA-256, or all of it). */
+const SPEC_HASH = /^[0-9a-f]{12,64}$/;
+
 /**
  * Parses a GitHub comment body and returns the /wright command it contains.
  * Never throws: every outcome is a ParseResult.
@@ -26,9 +29,16 @@ export function parseCommand(body: string): ParseResult {
     } 
 
     if (name === "approve") {
+      if (!SPEC_HASH.test(args)) {
+        return fail({
+          reason: "invalid-arguments",
+          name,
+          detail: "expected the spec hash from the approval request (12 to 64 lowercase hex characters)",
+        });
+      }
       return ok({ name, specHash: args });
     }
-    
+
     return fail({ reason: "unknown-command", name });
 }
 
