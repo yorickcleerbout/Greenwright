@@ -89,6 +89,22 @@ describe("parseCommand", () => {
         command: { name: "revise", notes: "Split the second test into two." },
       });
     });
+
+    it("includes the lines after the command, but not the lines before it", () => {
+      const body = [
+        "Thanks, nearly there.",
+        "/wright revise Two changes:",
+        "- split the second test",
+        "- rename total to subtotal",
+      ].join("\n");
+      expect(parseCommand(body)).toEqual({
+        ok: true,
+        command: {
+          name: "revise",
+          notes: "Two changes:\n- split the second test\n- rename total to subtotal",
+        },
+      });
+    });
   });
 
 });
