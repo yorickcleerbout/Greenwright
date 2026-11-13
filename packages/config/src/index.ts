@@ -2,3 +2,4 @@
 export { MAX_CONFIG_LENGTH, RepoConfigSchema, parseRepoConfig } from "./repo-config.js";
 export type { RepoConfig } from "./repo-config.js";
 export type { ConfigError, ConfigResult } from "./result.js";
+export { repoConfigToLayer } from "./repo-config-layer.js";
