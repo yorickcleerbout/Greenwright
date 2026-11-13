@@ -5,4 +5,8 @@ describe("tightenMaximum", () => {
   it("keeps the current limit when the layer asks for the same value", () => {
     expect(tightenMaximum(100, 100)).toEqual({ value: 100 });
   });
+
+  it("accepts a lower limit", () => {
+    expect(tightenMaximum(100, 40)).toEqual({ value: 40 });
+  });
 });
