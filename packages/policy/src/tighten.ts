@@ -13,3 +13,13 @@ export function tightenMaximum(current: number, requested: number): Tightened<nu
   }
   return { value: requested };
 }
+
+/**
+ * Applies a requested gate (an approval or check that can be on or off) on
+ * top of the current one. A layer may switch a gate on, never off.
+ *
+ * Stub: keeps the current value and ignores every request.
+ */
+export function tightenGate(current: boolean, _requested: boolean): Tightened<boolean> {
+  return { value: current };
+}
