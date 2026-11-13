@@ -8,6 +8,8 @@ describe("parseCommand", () => {
       ["ordinary text", "Looks good to me, thanks!"],
       ["/wright in the middle of a line", "Could you run /wright status please?"],
       ["a longer word that starts with /wright", "/wrighter status"],
+      ["a quoted command", "> /wright retry"],
+      ["a command indented as a code block", "    /wright retry"],
     ])("%s", (_description, body) => {
       expect(parseCommand(body)).toEqual({ ok: false, error: { reason: "no-command" } });
     });
@@ -146,6 +148,23 @@ describe("parseCommand", () => {
         ok: true,
         command: { name: "approve", specHash: "3f9c2e1a7b4d" },
       });
+    });
+  });
+
+  describe("ignores commands inside fenced code blocks", () => {
+    it.each([
+      ["a backtick fence", "```\n/wright retry\n```"],
+      ["a tilde fence", "~~~\n/wright retry\n~~~"],
+      ["a fence with a language tag", "```text\n/wright retry\n```"],
+      ["a fence that is never closed", "Example:\n```\n/wright retry"],
+      ["a longer fence that a shorter one cannot close", "````\n```\n/wright retry\n````"],
+    ])("%s", (_description, body) => {
+      expect(parseCommand(body)).toEqual({ ok: false, error: { reason: "no-command" } });
+    });
+
+    it("still finds a command after a closed fence", () => {
+      const body = "```\nexample output\n```\n/wright retry";
+      expect(parseCommand(body)).toEqual({ ok: true, command: { name: "retry" } });
     });
   });
 
