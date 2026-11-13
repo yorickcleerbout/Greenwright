@@ -75,4 +75,33 @@ describe("parseRepoConfig", () => {
       });
     });
   });
+
+    describe("refuses YAML that tries to exhaust memory", () => {
+    it("rejects a 'billion laughs' alias bomb without throwing", () => {
+      // Each line repeats the previous one nine times: about 230 bytes that
+      // would expand to over half a million strings (9^6) if resolved.
+      const bomb = [
+        'a: &a ["lol","lol","lol","lol","lol","lol","lol","lol","lol"]',
+        "b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]",
+        "c: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]",
+        "d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]",
+        "e: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]",
+        "f: [*e,*e,*e,*e,*e,*e,*e,*e,*e]",
+      ].join("\n");
+
+      expect(() => parseRepoConfig(bomb)).not.toThrow();
+      expect(parseRepoConfig(bomb)).toMatchObject({
+        ok: false,
+        errors: [{ path: "", message: expect.stringContaining("aliases") }],
+      });
+    });
+
+    it("rejects even a single, harmless-looking alias", () => {
+      const text = "version: 1\nbudgets: {max_tokens_per_issue: &n 100, max_runtime_minutes: *n}";
+      expect(parseRepoConfig(text)).toMatchObject({
+        ok: false,
+        errors: [{ path: "", message: expect.stringContaining("aliases") }],
+      });
+    });
+  });
 });
