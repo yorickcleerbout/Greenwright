@@ -35,4 +35,9 @@ describe("readPrivateKey", () => {
       errors: [{ path: "github.private_key_path" }],
     });
   });
+
+  it("reads a key file that only its owner can read", async () => {
+    const path = await keyFile("app.pem", PEM, 0o600);
+    expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
+  });
 });
