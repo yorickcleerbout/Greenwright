@@ -65,4 +65,21 @@ describe("parseCommand", () => {
       });
     });
   });
+
+  describe("/wright approve rejects anything that is not a spec hash", () => {
+    it.each([
+      ["a missing hash", "/wright approve"],
+      ["a hash that is too short", "/wright approve 3f9c2e1a7b4"],
+      ["a hash that is too long", `/wright approve ${"a".repeat(65)}`],
+      ["uppercase hex", "/wright approve 3F9C2E1A7B4D"],
+      ["non-hex characters", "/wright approve 3f9c2e1a7b4z"],
+      ["extra words after the hash", "/wright approve 3f9c2e1a7b4d please"],
+    ])("%s", (_description, body) => {
+      expect(parseCommand(body)).toMatchObject({
+        ok: false,
+        error: { reason: "invalid-arguments", name: "approve" },
+      });
+    });
+  });
+  
 });
