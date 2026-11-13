@@ -22,7 +22,7 @@ export function parseCommand(body: string): ParseResult {
     return ok({ name });
   }
 
-  return fail({ reason: "no-command" });
+  return fail({ reason: "unknown-command", name });
 }
 
 /** Splits "/wright approve abc123" into { name: "approve", args: "abc123" }. */
