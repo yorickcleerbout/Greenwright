@@ -190,4 +190,17 @@ describe("parseCommand", () => {
     });
   });
 
+  describe("limits the size of a comment", () => {
+    it("rejects a body longer than 65,536 characters", () => {
+      const body = `/wright status\n${"x".repeat(65_536)}`;
+      expect(parseCommand(body)).toEqual({ ok: false, error: { reason: "too-long" } });
+    });
+
+    it("accepts a body of exactly 65,536 characters", () => {
+      const command = "/wright status\n";
+      const body = command + "x".repeat(65_536 - command.length);
+      expect(parseCommand(body)).toEqual({ ok: true, command: { name: "status" } });
+    });
+  });
+  
 });
