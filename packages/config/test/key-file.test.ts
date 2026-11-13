@@ -79,4 +79,25 @@ describe("readPrivateKey", () => {
       });
     });
   });
+
+    describe("only reads a plain file", () => {
+    it("refuses a symbolic link, even to a well-protected key", async () => {
+      const target = await keyFile("real.pem", PEM, 0o600);
+      const link = join(dir, "app.pem");
+      await symlink(target, link);
+      expect(await readPrivateKey(link)).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining("symbolic link") }],
+      });
+    });
+
+    it("refuses a directory", async () => {
+      const path = join(dir, "app.pem");
+      await mkdir(path);
+      expect(await readPrivateKey(path)).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining("not a regular file") }],
+      });
+    });
+  });
 });
