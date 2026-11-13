@@ -13,21 +13,77 @@ const SPEC_HASH = /^[0-9a-f]{12,64}$/;
 /** Longest revise notes accepted, in characters. Keeps prompts and comments bounded. */
 const MAX_NOTES_LENGTH = 4_000;
 
+/** Opening code fence: at most 3 spaces, then 3+ backticks or 3+ tildes (a language tag may follow). */
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+
+/** Closing code fence: the same, but with nothing except whitespace after it. */
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+
 /**
  * Parses a GitHub comment body and returns the /wright command it contains.
  * Never throws: every outcome is a ParseResult.
  */
 export function parseCommand(body: string): ParseResult {
+  // Normalise Windows (\r\n) and old Mac (\r) line endings to \n first.
   const lines = body.replace(/\r\n?/g, "\n").split("\n");
-  const index = lines.findIndex((candidate) => COMMAND_LINE.test(candidate));
-  // findIndex returns -1 when nothing matches, and lines[-1] is undefined.
-  const line = lines[index];
-  if (line === undefined) {
+
+  const [first] = findCommandLines(lines);
+  if (first === undefined) {
     return fail({ reason: "no-command" });
   }
 
-  const { name, args } = splitCommandLine(line);
-  return buildCommand(name, args, lines.slice(index + 1));
+  const { name, args } = splitCommandLine(first.text);
+  return buildCommand(name, args, lines.slice(first.index + 1));
+}
+
+/** A line that holds a /wright command, and where it is in the comment. */
+interface CommandLine {
+  readonly index: number;
+  readonly text: string;
+}
+
+/**
+ * Finds every /wright command line, skipping fenced code blocks (``` or ~~~).
+ * Like GitHub's Markdown renderer, a fence that is never closed runs to the
+ * end of the comment, so everything after it is treated as code.
+ */
+function findCommandLines(lines: readonly string[]): CommandLine[] {
+  const found: CommandLine[] = [];
+  let openFence: string | undefined;
+
+  lines.forEach((text, index) => {
+    if (openFence !== undefined) {
+      if (closesFence(text, openFence)) {
+        openFence = undefined;
+      }
+      return;
+    }
+
+    const fence = FENCE_OPEN.exec(text)?.[1];
+    if (fence !== undefined) {
+      openFence = fence;
+      return;
+    }
+
+    if (COMMAND_LINE.test(text)) {
+      found.push({ index, text });
+    }
+  });
+
+  return found;
+}
+
+/**
+ * A fence is closed by the same character (` or ~), repeated at least as
+ * often as in the opening fence, with nothing else on the line.
+ */
+function closesFence(line: string, openFence: string): boolean {
+  const fence = FENCE_CLOSE.exec(line)?.[1];
+  return (
+    fence !== undefined &&
+    fence.charAt(0) === openFence.charAt(0) &&
+    fence.length >= openFence.length
+  );
 }
 
 /**
