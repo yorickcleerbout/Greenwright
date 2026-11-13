@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHostConfig } from "../src/index.js";
+import { hostLimitsFor, parseHostConfig } from "../src/index.js";
 
 /** A complete, valid host config. Tests change one line of it at a time. */
 const VALID = [
@@ -59,6 +59,47 @@ describe("parseHostConfig", () => {
       ["an app id that is not a number", "app_id: 123456", "app_id: my-app", "github.app_id"],
     ])("%s", (_description, find, replace, path) => {
       expect(parseHostConfig(VALID.replace(find, replace))).toMatchObject({ ok: false, errors: [{ path }] });
+    });
+  });
+});
+
+describe("hostLimitsFor", () => {
+  const parsed = parseHostConfig(VALID);
+  if (!parsed.ok) throw new Error("the VALID host config in this test file must parse");
+  const config = parsed.value;
+
+  it("gives the host's limits for a listed repository", () => {
+    expect(hostLimitsFor(config, "acme/shop")).toEqual({
+      maxTokensPerIssue: 3_000_000,
+      maxCostUsdPerIssue: 40,
+      maxRuntimeMinutes: 90,
+      specApproval: true,
+      tddEnforce: "strict",
+      allowedProviders: ["anthropic", "openai"],
+      protectedPaths: ["infra/**"],
+    });
+  });
+
+  it.each(["acme/other", "", "constructor", "__proto__", "toString"])(
+    "gives nothing for a repository the host does not list: %j",
+    (repo) => {
+      expect(hostLimitsFor(config, repo)).toBeUndefined();
+    },
+  );
+});
+
+describe("repository names ignore case, as on GitHub", () => {
+  it("finds a listed repository whatever the case", () => {
+    const parsed = parseHostConfig(VALID);
+    if (!parsed.ok) throw new Error("the VALID host config in this test file must parse");
+    expect(hostLimitsFor(parsed.value, "ACME/Shop")).toMatchObject({ allowedProviders: ["anthropic", "openai"] });
+  });
+
+  it("rejects a repository listed twice in different case", () => {
+    const text = `${VALID}\n  ACME/shop:\n    allowed_providers: [gemini]`;
+    expect(parseHostConfig(text)).toEqual({
+      ok: false,
+      errors: [{ path: "repos.ACME/shop", message: expect.stringContaining("listed twice") }],
     });
   });
 });

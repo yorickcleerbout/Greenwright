@@ -1,4 +1,4 @@
-import { TDD_ENFORCEMENT } from "@greenwright/policy";
+import { TDD_ENFORCEMENT, type Limits } from "@greenwright/policy";
 import { z } from "zod";
 import { parseYamlWith } from "./parse.js";
 import type { ConfigResult } from "./result.js";
@@ -43,7 +43,22 @@ export const HostConfigSchema = z.strictObject({
   policy: z.strictObject({
     protected_paths: z.array(z.string().min(1)),
   }),
-  repos: z.record(RepoName, RepoSettings),
+  repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
+    // GitHub ignores case in repository names. Two entries that differ only in
+    // case would make it unclear which settings apply, so that is an error.
+    const seen = new Set<string>();
+    for (const name of Object.keys(repos)) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) {
+        context.addIssue({
+          code: "custom",
+          path: [name],
+          message: `"${name}" is listed twice (GitHub repository names ignore case)`,
+        });
+      }
+      seen.add(key);
+    }
+  }),
 });
 
 /** The TypeScript type of a valid host config, derived from the schema. */
@@ -57,4 +72,33 @@ export type HostConfig = z.infer<typeof HostConfigSchema>;
  */
 export function parseHostConfig(text: string): ConfigResult<HostConfig> {
   return parseYamlWith(HostConfigSchema, text);
+}
+
+
+/**
+ * The host's limits for one repository, as the starting point for mergeLimits.
+ * Returns undefined for a repository the host does not list: Greenwright then
+ * does nothing for it (the host's half of the double opt-in).
+ *
+ * Stub: lists no repository at all.
+ */
+export function hostLimitsFor(config: HostConfig, repo: string): Limits | undefined {
+    // GitHub treats "Acme/Shop" and "acme/shop" as the same repository, so the
+  // lookup ignores case. Object.entries only lists the object's own keys, so
+  // names like "constructor" or "__proto__" can never match something inherited.
+  const wanted = repo.toLowerCase();
+  const settings = Object.entries(config.repos).find(([name]) => name.toLowerCase() === wanted)?.[1];
+  if (settings === undefined) {
+    return undefined;
+  }
+
+  return {
+    maxTokensPerIssue: config.limits.max_tokens_per_issue,
+    maxCostUsdPerIssue: config.limits.max_cost_usd_per_issue,
+    maxRuntimeMinutes: config.limits.max_runtime_minutes,
+    specApproval: config.gates.spec_approval,
+    tddEnforce: config.tdd.enforce,
+    allowedProviders: settings.allowed_providers,
+    protectedPaths: config.policy.protected_paths,
+  };
 }
