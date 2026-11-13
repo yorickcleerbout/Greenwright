@@ -42,3 +42,17 @@ export function tightenAllowlist(
   const ignored = requested.filter((entry) => !current.includes(entry));
   return ignored.length > 0 ? { value, ignored } : { value };
 }
+
+/**
+ * Applies a requested protected list (paths agents may not touch, packages
+ * that may not be installed) on top of the current one. A layer may add
+ * entries, never remove them.
+ *
+ * Stub: keeps the current value and ignores every request.
+ */
+export function tightenProtectedList(
+  current: readonly string[],
+  _requested: readonly string[],
+): Tightened<readonly string[]> {
+  return { value: current };
+}

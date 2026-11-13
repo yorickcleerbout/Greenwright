@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tightenAllowlist, tightenGate, tightenMaximum } from "../src/index.js";
+import { tightenAllowlist, tightenGate, tightenMaximum, tightenProtectedList } from "../src/index.js";
 
 describe("tightenMaximum", () => {
   it("keeps the current limit when the layer asks for the same value", () => {
@@ -45,5 +45,25 @@ describe("tightenAllowlist", () => {
 
   it("accepts an empty list, which allows nothing", () => {
     expect(tightenAllowlist(providers, [])).toEqual({ value: [] });
+  });
+});
+
+describe("tightenProtectedList", () => {
+  const protectedPaths = [".github/workflows/**", "CODEOWNERS"] as const;
+
+  it("adds new entries after the current ones", () => {
+    expect(tightenProtectedList(protectedPaths, ["infra/**"])).toEqual({
+      value: [".github/workflows/**", "CODEOWNERS", "infra/**"],
+    });
+  });
+
+  it("keeps every current entry, even when the layer lists fewer", () => {
+    expect(tightenProtectedList(protectedPaths, [])).toEqual({ value: protectedPaths });
+  });
+
+  it("does not list an entry twice", () => {
+    expect(tightenProtectedList(protectedPaths, ["CODEOWNERS", "infra/**"])).toEqual({
+      value: [".github/workflows/**", "CODEOWNERS", "infra/**"],
+    });
   });
 });
