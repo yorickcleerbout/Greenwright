@@ -55,4 +55,28 @@ describe("readPrivateKey", () => {
       });
     });
   });
+
+    describe("refuses a key other users could read or own", () => {
+    it.each([0o640, 0o644, 0o604, 0o660, 0o666])("mode %o", async (mode) => {
+      const path = await keyFile("app.pem", PEM, mode);
+      expect(await readPrivateKey(path)).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining(`chmod 600 ${path}`) }],
+      });
+    });
+
+    it("accepts a read-only key (mode 400)", async () => {
+      const path = await keyFile("app.pem", PEM, 0o400);
+      expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
+    });
+
+    it("refuses a key that belongs to another user", async () => {
+      const path = await keyFile("app.pem", PEM, 0o600);
+      const someoneElse = (process.getuid?.() ?? 0) + 1;
+      expect(await readPrivateKey(path, { uid: someoneElse })).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining("belongs to another user") }],
+      });
+    });
+  });
 });
