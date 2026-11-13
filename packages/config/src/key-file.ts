@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { ConfigResult } from "./result.js";
@@ -31,10 +31,35 @@ export async function readPrivateKey(
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
   }
 
+   let handle: FileHandle;
   try {
-    return { ok: true, value: await readFile(path, "utf8") };
-  } catch {
-    return fail(`cannot read ${path}`);
+    handle = await open(path, "r");
+  } catch (error) {
+    return fail(describeOpenError(path, error));
+  }
+
+  try {
+    // From here on, every check uses the open handle, never the path again.
+    // Checking the path first and opening it afterwards would leave a gap in
+    // which the file could be swapped for another one (a "TOCTOU" race:
+    // time of check, time of use). A handle always refers to the file we checked.
+    const stats = await handle.stat();
+
+    if ((stats.mode & 0o077) !== 0) {
+      const mode = (stats.mode & 0o777).toString(8);
+      return fail(`${path} can be read by other users (mode ${mode}); fix it with: chmod 600 ${path}`);
+    }
+
+    // process.getuid does not exist on Windows, hence the ?.
+    const owner = options.uid ?? process.getuid?.();
+    if (owner !== undefined && stats.uid !== owner) {
+      return fail(`${path} belongs to another user (uid ${stats.uid}), not to the user running Greenwright`);
+    }
+
+    return { ok: true, value: await handle.readFile({ encoding: "utf8" }) };
+  } finally {
+    // Runs whether we return early or not, so the file is always closed.
+    await handle.close();
   }
 }
 
@@ -51,4 +76,14 @@ function resolveKeyPath(configured: string, home: string): string | undefined {
     return configured;
   }
   return undefined;
+}
+
+
+/** Turns a failed open() into a message a maintainer can act on. */
+function describeOpenError(path: string, error: unknown): string {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  if (code === "ENOENT") {
+    return `${path} does not exist`;
+  }
+  return `cannot open ${path}: ${error instanceof Error ? error.message : String(error)}`;
 }
