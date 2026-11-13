@@ -80,4 +80,21 @@ describe("parseCommand properties", () => {
       }),
     );
   });
+
+  it("never reports a known command as unknown, whatever follows its name", () => {
+    // Letters mixed with characters that are easy to get wrong: tabs,
+    // non-breaking spaces, zero-width spaces and Unicode line separators.
+    const tricky = fc.constantFrom(" ", "\t", "\u00a0", "\u200b", "\u2028", "\u2029", "\u0085");
+    const args = fc
+    .array(fc.oneof(fc.constantFrom("a", "b", "1", "f"), tricky), { maxLength: 20 })
+    .map((chars) => chars.join(""));
+    const name = fc.constantFrom("retry", "cancel", "status", "approve", "revise");
+
+    fc.assert(
+    fc.property(name, args, (commandName, rest) => {
+        const result = parseCommand(`/wright ${commandName} ${rest}`);
+        expect(result).not.toMatchObject({ ok: false, error: { reason: "unknown-command" } });
+    }),
+    );
+  });
 });

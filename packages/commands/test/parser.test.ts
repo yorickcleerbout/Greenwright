@@ -202,5 +202,20 @@ describe("parseCommand", () => {
       expect(parseCommand(body)).toEqual({ ok: true, command: { name: "status" } });
     });
   });
-  
+
+  describe("handles Unicode line separators inside a command line", () => {
+    it("keeps them in revise notes", () => {
+      expect(parseCommand("/wright revise fix\u2028this")).toEqual({
+        ok: true,
+        command: { name: "revise", notes: "fix\u2028this" },
+      });
+    });
+
+    it("reports arguments on retry as invalid, not as an unknown command", () => {
+      expect(parseCommand("/wright retry a\u2028a")).toMatchObject({
+        ok: false,
+        error: { reason: "invalid-arguments", name: "retry" },
+      });
+    });
+  });
 });
