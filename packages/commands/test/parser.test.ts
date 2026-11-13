@@ -168,4 +168,26 @@ describe("parseCommand", () => {
     });
   });
 
+  describe("rejects comments with more than one command", () => {
+    it("two commands on separate lines", () => {
+      expect(parseCommand("/wright retry\n/wright cancel")).toEqual({
+        ok: false,
+        error: { reason: "multiple-commands" },
+      });
+    });
+
+    it("a /wright line inside revise notes", () => {
+      const body = "/wright revise Please change this:\n/wright approve 3f9c2e1a7b4d";
+      expect(parseCommand(body)).toEqual({
+        ok: false,
+        error: { reason: "multiple-commands" },
+      });
+    });
+
+    it("but not a second command inside a code block", () => {
+      const body = "/wright retry\n```\n/wright cancel\n```";
+      expect(parseCommand(body)).toEqual({ ok: true, command: { name: "retry" } });
+    });
+  });
+
 });
