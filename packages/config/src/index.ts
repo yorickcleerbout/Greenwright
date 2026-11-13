@@ -1,4 +1,6 @@
 // Public entry point of @greenwright/config.
+export { readPrivateKey } from "./key-file.js";
+export type { KeyFileOptions } from "./key-file.js";
 export { MAX_CONFIG_LENGTH } from "./parse.js";
 export { RepoConfigSchema, parseRepoConfig } from "./repo-config.js";
 export type { RepoConfig } from "./repo-config.js";

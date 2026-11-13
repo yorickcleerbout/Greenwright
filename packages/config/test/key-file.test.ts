@@ -1,0 +1,38 @@
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readPrivateKey } from "../src/index.js";
+
+/** Looks like a GitHub App key to the checks; it is not a real key. */
+const PEM = "-----BEGIN RSA PRIVATE KEY-----\nTEST-ONLY-NOT-A-REAL-KEY\n-----END RSA PRIVATE KEY-----\n";
+
+/** A fresh, empty temporary directory for each test, deleted afterwards. */
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "greenwright-key-"));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** Writes a file into the test's directory with exactly the given permissions. */
+async function keyFile(name: string, content: string, mode: number): Promise<string> {
+  const path = join(dir, name);
+  await writeFile(path, content);
+  // A separate chmod, because the mode passed to writeFile is reduced by the
+  // process umask; chmod sets exactly what the test asks for.
+  await chmod(path, mode);
+  return path;
+}
+
+describe("readPrivateKey", () => {
+  it("rejects a file that does not exist", async () => {
+    expect(await readPrivateKey(join(dir, "missing.pem"))).toMatchObject({
+      ok: false,
+      errors: [{ path: "github.private_key_path" }],
+    });
+  });
+});
