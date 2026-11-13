@@ -13,6 +13,10 @@ describe("tightenMaximum", () => {
    it("ignores a higher limit and reports it", () => {
     expect(tightenMaximum(100, 250)).toEqual({ value: 100, ignored: 250 });
   });
+
+  it("ignores a request that is not a number (NaN) and reports it", () => {
+    expect(tightenMaximum(100, Number.NaN)).toEqual({ value: 100, ignored: Number.NaN });
+  });
 });
 
 describe("tightenGate", () => {
