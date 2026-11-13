@@ -16,4 +16,31 @@ describe("mergeLimits", () => {
   it("returns the host limits when there are no layers", () => {
     expect(mergeLimits(host, [])).toEqual({ limits: host, ignored: [] });
   });
+
+    it("applies every layer in order, each one tightening what it sets", () => {
+    const result = mergeLimits(host, [
+      { name: "preset node", limits: { maxCostUsdPerIssue: 25, tddEnforce: "strict" } },
+      {
+        name: "repo config",
+        limits: {
+          maxCostUsdPerIssue: 10,
+          specApproval: true,
+          allowedProviders: ["anthropic"],
+          protectedPaths: ["infra/**"],
+        },
+      },
+    ]);
+
+    expect(result).toEqual({
+      limits: {
+        ...host,
+        maxCostUsdPerIssue: 10,
+        specApproval: true,
+        tddEnforce: "strict",
+        allowedProviders: ["anthropic"],
+        protectedPaths: [".github/workflows/**", "infra/**"],
+      },
+      ignored: [],
+    });
+  });
 });
