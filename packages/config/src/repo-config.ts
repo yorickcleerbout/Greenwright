@@ -46,6 +46,14 @@ export type RepoConfig = z.infer<typeof RepoConfigSchema>;
  *
  * Stub: refuses every file.
  */
-export function parseRepoConfig(_text: string): ConfigResult<RepoConfig> {
-  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+/**
+ * Reads the text of .greenwright/config.yml and validates it.
+ * Never throws: every outcome is a ConfigResult.
+ */
+export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
+  const parsed = RepoConfigSchema.safeParse(parseDocument(text).toJS());
+  if (!parsed.success) {
+    return { ok: false, errors: [{ path: "", message: "invalid configuration" }] };
+  }
+  return { ok: true, value: parsed.data };
 }
