@@ -129,4 +129,24 @@ describe("parseCommand", () => {
     });
   });
 
+  describe("handles Windows line endings", () => {
+    it("normalises CRLF in revise notes", () => {
+      const body = "/wright revise Two changes:\r\n- split the second test\r\n- rename total to subtotal";
+      expect(parseCommand(body)).toEqual({
+        ok: true,
+        command: {
+          name: "revise",
+          notes: "Two changes:\n- split the second test\n- rename total to subtotal",
+        },
+      });
+    });
+
+    it("accepts a spec hash followed by CRLF", () => {
+      expect(parseCommand("/wright approve 3f9c2e1a7b4d\r\n")).toEqual({
+        ok: true,
+        command: { name: "approve", specHash: "3f9c2e1a7b4d" },
+      });
+    });
+  });
+
 });
