@@ -104,4 +104,20 @@ describe("parseRepoConfig", () => {
       });
     });
   });
+
+    describe("limits the size of the file", () => {
+    it("rejects a file longer than 65,536 characters", () => {
+      const text = `version: 1\n#${"x".repeat(65_536)}`;
+      expect(parseRepoConfig(text)).toEqual({
+        ok: false,
+        errors: [{ path: "", message: "the file is larger than 65536 characters" }],
+      });
+    });
+
+    it("accepts a file of exactly 65,536 characters", () => {
+      const start = "version: 1\n#";
+      const text = start + "x".repeat(65_536 - start.length);
+      expect(parseRepoConfig(text)).toEqual({ ok: true, value: { version: 1 } });
+    });
+  });
 });
