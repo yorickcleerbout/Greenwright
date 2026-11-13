@@ -27,9 +27,12 @@ export function parseCommand(body: string): ParseResult {
   // Normalise Windows (\r\n) and old Mac (\r) line endings to \n first.
   const lines = body.replace(/\r\n?/g, "\n").split("\n");
 
-  const [first] = findCommandLines(lines);
+  const [first, ...others] = findCommandLines(lines);
   if (first === undefined) {
     return fail({ reason: "no-command" });
+  }
+  if (others.length > 0) {
+    return fail({ reason: "multiple-commands" });
   }
 
   const { name, args } = splitCommandLine(first.text);
