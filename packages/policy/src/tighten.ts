@@ -1,0 +1,12 @@
+import type { Tightened } from "./types.js";
+
+/**
+ * Applies a requested maximum (a budget, a limit) on top of the current one.
+ * A layer may lower a maximum, never raise it.
+ *
+ * Stub: keeps the current value and ignores every request. Never changing
+ * anything is the safest possible default for a security limit.
+ */
+export function tightenMaximum(current: number, _requested: number): Tightened<number> {
+  return { value: current };
+}
