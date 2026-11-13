@@ -81,5 +81,14 @@ describe("parseCommand", () => {
       });
     });
   });
-  
+
+  describe("/wright revise", () => {
+    it("takes the rest of the line as notes", () => {
+      expect(parseCommand("/wright revise Split the second test into two.")).toEqual({
+        ok: true,
+        command: { name: "revise", notes: "Split the second test into two." },
+      });
+    });
+  });
+
 });
