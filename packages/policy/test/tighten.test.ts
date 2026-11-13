@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tightenAllowlist, tightenGate, tightenMaximum, tightenProtectedList } from "../src/index.js";
+import { tightenAllowlist, tightenGate, tightenLevel, tightenMaximum, tightenProtectedList } from "../src/index.js";
 
 describe("tightenMaximum", () => {
   it("keeps the current limit when the layer asks for the same value", () => {
@@ -64,6 +64,30 @@ describe("tightenProtectedList", () => {
   it("does not list an entry twice", () => {
     expect(tightenProtectedList(protectedPaths, ["CODEOWNERS", "infra/**"])).toEqual({
       value: [".github/workflows/**", "CODEOWNERS", "infra/**"],
+    });
+  });
+});
+
+describe("tightenLevel", () => {
+  const enforcement = ["off", "advisory", "strict"] as const;
+
+  it("accepts a stricter level", () => {
+    expect(tightenLevel(enforcement, "advisory", "strict")).toEqual({ value: "strict" });
+  });
+
+  it("ignores a looser level and reports it", () => {
+    expect(tightenLevel(enforcement, "strict", "off")).toEqual({ value: "strict", ignored: "off" });
+  });
+
+  it("keeps the same level", () => {
+    expect(tightenLevel(enforcement, "advisory", "advisory")).toEqual({ value: "advisory" });
+  });
+
+  it("refuses a level it does not know, at compile time and at run time", () => {
+    // @ts-expect-error "relaxed" is not one of the enforcement levels.
+    expect(tightenLevel(enforcement, "strict", "relaxed")).toEqual({
+      value: "strict",
+      ignored: "relaxed",
     });
   });
 });

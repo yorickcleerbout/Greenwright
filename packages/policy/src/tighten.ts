@@ -58,3 +58,18 @@ export function tightenProtectedList(
   // all current entries first, then the new ones, without duplicates.
   return { value: [...new Set([...current, ...requested])] };
 }
+
+/**
+ * Applies a requested level on top of the current one, for settings whose
+ * values go from loosest to strictest (e.g. tdd.enforce: off < advisory < strict).
+ * A layer may move to a stricter level, never to a looser one.
+ *
+ * Stub: keeps the current value and ignores every request.
+ */
+export function tightenLevel<Level extends string>(
+  _levels: readonly Level[],
+  current: NoInfer<Level>,
+  _requested: NoInfer<Level>,
+): Tightened<Level> {
+  return { value: current };
+}
