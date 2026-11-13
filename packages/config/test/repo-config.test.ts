@@ -62,4 +62,17 @@ describe("parseRepoConfig", () => {
       expect(parseRepoConfig("version: 2")).toMatchObject({ ok: false, errors: [{ path: "version" }] });
     });
   });
+
+  describe("never acts on a file the YAML parser had to guess about", () => {
+    it.each([
+      ["an unclosed brace", "version: 1\nbudgets: {max_tokens_per_issue: 3"],
+      ["a key written twice", "version: 1\ngates:\n  spec_approval: true\ngates:\n  spec_approval: false"],
+      ["a tab used for indentation", "version: 1\ngates:\n\tspec_approval: true"],
+    ])("%s", (_description, text) => {
+      expect(parseRepoConfig(text)).toMatchObject({
+        ok: false,
+        errors: [{ path: "", message: expect.stringMatching(/at line \d+, column \d+$/) }],
+      });
+    });
+  });
 });
