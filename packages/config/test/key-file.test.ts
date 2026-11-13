@@ -40,4 +40,19 @@ describe("readPrivateKey", () => {
     const path = await keyFile("app.pem", PEM, 0o600);
     expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
   });
+
+    describe("resolves the configured path", () => {
+    it('expands "~/" to the home directory', async () => {
+      await mkdir(join(dir, ".greenwright"));
+      await keyFile(".greenwright/app.pem", PEM, 0o600);
+      expect(await readPrivateKey("~/.greenwright/app.pem", { home: dir })).toEqual({ ok: true, value: PEM });
+    });
+
+    it.each(["app.pem", "./app.pem", "~bob/app.pem"])("refuses %j, which is not absolute", async (configured) => {
+      expect(await readPrivateKey(configured, { home: dir })).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining("must be an absolute path") }],
+      });
+    });
+  });
 });
