@@ -20,6 +20,9 @@ export function tightenMaximum(current: number, requested: number): Tightened<nu
  *
  * Stub: keeps the current value and ignores every request.
  */
-export function tightenGate(current: boolean, _requested: boolean): Tightened<boolean> {
-  return { value: current };
+export function tightenGate(current: boolean, requested: boolean): Tightened<boolean> {
+  if (current && !requested) {
+    return { value: true, ignored: false };
+  }
+  return { value: current || requested };
 }
