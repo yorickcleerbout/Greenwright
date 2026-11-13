@@ -36,7 +36,9 @@ export function tightenGate(current: boolean, requested: boolean): Tightened<boo
  */
 export function tightenAllowlist(
   current: readonly string[],
-  _requested: readonly string[],
+  requested: readonly string[],
 ): Tightened<readonly string[]> {
-  return { value: current };
+  const value = requested.filter((entry) => current.includes(entry));
+  const ignored = requested.filter((entry) => !current.includes(entry));
+  return ignored.length > 0 ? { value, ignored } : { value };
 }
