@@ -64,7 +64,20 @@ export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
     return { ok: false, errors };
   }
 
-  const parsed = RepoConfigSchema.safeParse(document.toJS());
+  let data: unknown;
+  try {
+    // Anchors and aliases (&name, *name) are switched off entirely. A config file
+    // never needs them, and they are how a few hundred bytes of YAML can expand
+    // to gigabytes in memory ("billion laughs"). toJS throws when it meets one.
+    data = document.toJS({ maxAliasCount: 0 });
+  } catch {
+    return {
+      ok: false,
+      errors: [{ path: "", message: "anchors and aliases (&name, *name) are not allowed in config files" }],
+    };
+  }
+
+  const parsed = RepoConfigSchema.safeParse(data);
   if (!parsed.success) {
     const errors = parsed.error.issues.map((issue) => ({
       // A path like ["policy", "protected_paths", 0] becomes "policy.protected_paths.0".
