@@ -8,7 +8,10 @@ import type { Tightened } from "./types.js";
  * anything is the safest possible default for a security limit.
  */
 export function tightenMaximum(current: number, requested: number): Tightened<number> {
-  if (requested > current) {
+  // "Not lower-or-equal" instead of "higher" on purpose: every comparison with
+  // NaN is false, so this form also refuses NaN. "requested > current" would
+  // let NaN through, and a NaN budget never runs out ("used > NaN" is false).
+  if (!(requested <= current)) {
     return { value: current, ignored: requested };
   }
   return { value: requested };
