@@ -12,4 +12,15 @@ describe("parseCommand", () => {
       expect(parseCommand(body)).toEqual({ ok: false, error: { reason: "no-command" } });
     });
   });
+  
+    describe("recognises commands without arguments", () => {
+        it.each(["retry", "cancel", "status"] as const)("/wright %s", (name) => {
+        expect(parseCommand(`/wright ${name}`)).toEqual({ ok: true, command: { name } });
+        });
+
+        it("finds the command on any line of a longer comment", () => {
+        const body = "Thanks for the update.\n/wright retry\nLet's see if it works now.";
+        expect(parseCommand(body)).toEqual({ ok: true, command: { name: "retry" } });
+        });
+  });
 });
