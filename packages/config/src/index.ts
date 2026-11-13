@@ -1,5 +1,8 @@
 // Public entry point of @greenwright/config.
-export { MAX_CONFIG_LENGTH, RepoConfigSchema, parseRepoConfig } from "./repo-config.js";
+export { MAX_CONFIG_LENGTH } from "./parse.js";
+export { RepoConfigSchema, parseRepoConfig } from "./repo-config.js";
 export type { RepoConfig } from "./repo-config.js";
 export type { ConfigError, ConfigResult } from "./result.js";
 export { repoConfigToLayer } from "./repo-config-layer.js";
+export { HostConfigSchema, PROVIDERS, hostLimitsFor, parseHostConfig } from "./host-config.js";
+export type { HostConfig } from "./host-config.js";
