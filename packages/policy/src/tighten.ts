@@ -67,9 +67,14 @@ export function tightenProtectedList(
  * Stub: keeps the current value and ignores every request.
  */
 export function tightenLevel<Level extends string>(
-  _levels: readonly Level[],
+  levels: readonly Level[],
   current: NoInfer<Level>,
-  _requested: NoInfer<Level>,
+  requested: NoInfer<Level>,
 ): Tightened<Level> {
-  return { value: current };
+  // indexOf returns -1 for a value that is not in the list, so an unknown
+  // requested level always counts as looser than the current one.
+  if (levels.indexOf(requested) < levels.indexOf(current)) {
+    return { value: current, ignored: requested };
+  }
+  return { value: requested };
 }
