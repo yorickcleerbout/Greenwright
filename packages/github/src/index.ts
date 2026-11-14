@@ -7,3 +7,5 @@ export type { AppOwner } from "./registration.js";
 export { checkCallback, createState } from "./callback.js";
 export { startCallbackServer } from "./callback-server.js";
 export type { CallbackServer, CallbackServerOptions } from "./callback-server.js";
+export { exchangeCode } from "./exchange.js";
+export type { CreatedApp } from "./exchange.js";
