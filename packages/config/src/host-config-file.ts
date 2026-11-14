@@ -49,8 +49,6 @@ export function renderHostConfig(settings: { readonly appId: number; readonly pr
   ].join("\n");
 }
 
-
-
 /**
  * Saves a first host config, for `greenwright init`. Never replaces an
  * existing one. Never throws: every outcome is a ConfigResult with the path.
@@ -74,4 +72,17 @@ export async function writeNewHostConfig(
   // 0600 like the key: the config is not secret, but nobody else needs to read it.
   const error = await createNewFile(path, text, 0o600, "a host config");
   return error === undefined ? { ok: true, value: path } : { ok: false, errors: [{ path: "", message: error }] };
+}
+
+/** The environment variable that overrides github.private_key_path. */
+export const PRIVATE_KEY_PATH_VARIABLE = "GREENWRIGHT_PRIVATE_KEY_PATH";
+
+/**
+ * The private key's path: the environment variable when it is set, otherwise
+ * `configured` (from the host config, or the default during init).
+ *
+ * Stub: ignores the environment.
+ */
+export function privateKeyPathFrom(_env: Readonly<Record<string, string | undefined>>, configured: string): string {
+  return configured;
 }

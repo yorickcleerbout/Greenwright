@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseHostConfig, renderHostConfig, writeNewHostConfig } from "../src/index.js";
+import { parseHostConfig, renderHostConfig, writeNewHostConfig, privateKeyPathFrom } from "../src/index.js";
 
 describe("renderHostConfig", () => {
   it("writes a complete host config that parseHostConfig accepts", () => {
@@ -66,5 +66,20 @@ describe("writeNewHostConfig", () => {
     const path = join(dir, "config.yml");
     expect(await writeNewHostConfig(path, "version: 2\n")).toMatchObject({ ok: false });
     await expect(stat(path)).rejects.toThrow();
+  });
+});
+
+describe("privateKeyPathFrom", () => {
+  it("uses GREENWRIGHT_PRIVATE_KEY_PATH when it is set", () => {
+    expect(privateKeyPathFrom({ GREENWRIGHT_PRIVATE_KEY_PATH: "/srv/keys/app.pem" }, "~/.greenwright/app.pem")).toBe(
+      "/srv/keys/app.pem",
+    );
+  });
+
+  it.each([
+    ["unset", {}],
+    ["empty", { GREENWRIGHT_PRIVATE_KEY_PATH: "" }],
+  ])("uses the configured path when the variable is %s", (_description, env) => {
+    expect(privateKeyPathFrom(env, "~/.greenwright/app.pem")).toBe("~/.greenwright/app.pem");
   });
 });
