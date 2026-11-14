@@ -50,16 +50,28 @@ export function renderHostConfig(settings: { readonly appId: number; readonly pr
 }
 
 
+
 /**
  * Saves a first host config, for `greenwright init`. Never replaces an
  * existing one. Never throws: every outcome is a ConfigResult with the path.
- *
- * Stub: refuses to write anything.
  */
 export async function writeNewHostConfig(
-  _configuredPath: string,
-  _text: string,
-  _options: { readonly home?: string } = {},
+  configuredPath: string,
+  text: string,
+  options: { readonly home?: string } = {},
 ): Promise<ConfigResult<string>> {
-  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+  const path = resolveHomePath(configuredPath, options.home ?? homedir());
+  if (path === undefined) {
+    return { ok: false, errors: [{ path: "", message: `"${configuredPath}" must be an absolute path or start with ~/` }] };
+  }
+
+  // Only ever write a config that Greenwright will accept when it reads it back.
+  const parsed = parseHostConfig(text);
+  if (!parsed.ok) {
+    return parsed;
+  }
+
+  // 0600 like the key: the config is not secret, but nobody else needs to read it.
+  const error = await createNewFile(path, text, 0o600, "a host config");
+  return error === undefined ? { ok: true, value: path } : { ok: false, errors: [{ path: "", message: error }] };
 }
