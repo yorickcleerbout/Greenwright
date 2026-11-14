@@ -43,6 +43,22 @@ export interface InitDeps {
 export async function runInit(options: InitOptions, deps: InitDeps): Promise<number> {
   const { print } = deps;
   const keyPath = privateKeyPathFrom(deps.env, DEFAULT_PRIVATE_KEY_PATH);
+  
+  // Refuse before anything is created on GitHub: an App whose key cannot be
+  // saved is useless, and GitHub never shows a private key a second time.
+  for (const configured of [DEFAULT_HOST_CONFIG_PATH, keyPath]) {
+    const path = resolveHomePath(configured, deps.home);
+    if (path === undefined) {
+      print(`✗ "${configured}" must be an absolute path or start with ~/`);
+      return 1;
+    }
+    if (await exists(path)) {
+      print(`✗ ${path} already exists: greenwright init has already run on this machine.`);
+      print("  Move that file away first if you really want to create a new App.");
+      return 1;
+    }
+  }
+
   const state = createState();
   const address = registrationUrl(options.owner, state);
   if (!address.ok) {
@@ -99,4 +115,18 @@ export async function runInit(options: InitOptions, deps: InitDeps): Promise<num
   print("");
   print(`Next: install the App on the repositories Greenwright may work on: ${app.html_url}/installations/new`);
   return 0;
+}
+
+/**
+ * Whether anything (a file, a directory, a symbolic link) is at `path`. Only
+ * a friendly early warning: the files are created with "wx", which refuses to
+ * replace anything, so a file appearing after this check is still safe.
+ */
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
