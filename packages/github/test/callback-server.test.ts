@@ -54,4 +54,30 @@ describe("startCallbackServer", () => {
     expect(reply.headers["content-security-policy"]).toContain("default-src 'none'");
     expect(reply.headers["content-security-policy"]).toContain("form-action https://github.com");
   });
+
+  
+  it("hands over the code from a valid callback, then stops", async () => {
+    server = await startCallbackServer({ state: STATE, page: () => "" });
+    const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`);
+
+    expect(reply.status).toBe(200);
+    expect(await server.code).toEqual({ ok: true, value: "abc123" });
+    expect((await get(server.port, "/")).status).toBe(0);
+  });
+
+  it("refuses a callback with the wrong state, and keeps waiting for the real one", async () => {
+    server = await startCallbackServer({ state: STATE, page: () => "" });
+
+    expect((await get(server.port, "/callback?code=abc123&state=forged")).status).toBe(400);
+    expect(await settledOrPending(server.code)).toBe("pending");
+
+    await get(server.port, `/callback?code=def456&state=${STATE}`);
+    expect(await server.code).toEqual({ ok: true, value: "def456" });
+  });
+
+  it("settles the code with an error when it is stopped first", async () => {
+    server = await startCallbackServer({ state: STATE, page: () => "" });
+    server.close();
+    expect(await server.code).toMatchObject({ ok: false });
+  });
 });
