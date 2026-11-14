@@ -4,6 +4,16 @@
 import { createPrivateKey, sign } from "node:crypto";
 import type { Result } from "./result.js";
 
+/** Issued 60 seconds in the past, as GitHub recommends, in case this machine's clock runs fast. */
+const BACKDATE_SECONDS = 60;
+
+/**
+ * Valid for 9 minutes from now. GitHub allows at most 10; the minute of margin
+ * covers a clock that runs ahead of GitHub's, which would otherwise push the
+ * expiry past GitHub's limit and get the token refused.
+ */
+const LIFETIME_SECONDS = 9 * 60;
+
 /**
  * A JWT that identifies the App to GitHub, signed with its private key.
  * `nowMs` is the current time in milliseconds; tests pass a fixed one.
@@ -14,7 +24,14 @@ export function createAppJwt(appId: number, privateKeyPem: string, nowMs: number
 
   // A JWT is three base64url parts joined by dots: header.payload.signature.
   const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const payload = base64url(JSON.stringify({ iat: now, exp: now + 600, iss: appId }));
+    const payload = base64url(
+    JSON.stringify({
+      iat: now - BACKDATE_SECONDS,
+      exp: now + LIFETIME_SECONDS,
+      // The issuer: which App this is. GitHub uses it to find the public key.
+      iss: String(appId),
+    }),
+  );
   const signingInput = `${header}.${payload}`;
   const signature = sign("sha256", Buffer.from(signingInput), key).toString("base64url");
 
