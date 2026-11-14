@@ -127,4 +127,13 @@ describe("startCallbackServer", () => {
       expect((await get(server.port, "/")).body).toBe("page");
     });
   });
+
+  it.each(["POST", "PUT", "DELETE"])("only reads: refuses %s", async (method) => {
+    server = await startCallbackServer({ state: STATE, page: () => "" });
+    const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`, { method });
+
+    expect(reply.status).toBe(405);
+    expect(reply.headers.allow).toBe("GET");
+    expect(await settledOrPending(server.code)).toBe("pending");
+  });
 });
