@@ -19,15 +19,30 @@ export interface GitHubResponse {
   readonly body: unknown;
 }
 
+/** GitHub's REST API. */
+const API = "https://api.github.com";
+
 /**
  * Sends one request to GitHub's REST API. Any HTTP answer is a successful
  * result, whatever its status: callers decide what each status means.
- *
- * Stub: sends nothing.
  */
-export async function callGitHub(
-  _fetchImpl: typeof fetch,
-  _request: GitHubRequest,
-): Promise<Result<GitHubResponse>> {
-  return { ok: false, error: "not implemented yet" };
+export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest): Promise<Result<GitHubResponse>> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "greenwright",
+  };
+  if (request.token !== undefined) {
+    headers.Authorization = `Bearer ${request.token}`;
+  }
+  if (request.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const response = await fetchImpl(`${API}${request.path}`, {
+    method: request.method,
+    headers,
+    ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+  });
+  return { ok: true, value: { status: response.status, body: await response.json() } };
 }
