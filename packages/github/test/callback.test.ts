@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createState } from "../src/index.js";
+import { checkCallback, createState } from "../src/index.js";
 
 describe("createState", () => {
   it("is 256 random bits, written with URL-safe characters", () => {
@@ -9,5 +9,24 @@ describe("createState", () => {
   it("is different every time", () => {
     const states = new Set(Array.from({ length: 1_000 }, () => createState()));
     expect(states.size).toBe(1_000);
+  });
+});
+
+describe("checkCallback", () => {
+  const state = "c3RhdGUtZm9yLXRoaXMtcnVuLW9mLWdyZWVud3JpZ2h0";
+  const callback = (query: string) => new URL(`http://127.0.0.1:43210/callback?${query}`);
+
+  it("returns the code when the state matches", () => {
+    expect(checkCallback(callback(`code=a180b1a3d263c81bc6441d7b990bae27d4c10679&state=${state}`), state)).toEqual({
+      ok: true,
+      value: "a180b1a3d263c81bc6441d7b990bae27d4c10679",
+    });
+  });
+
+  it.each([
+    ["no state", "code=abc123"],
+    ["a different state", "code=abc123&state=somebody-else"],
+  ])("refuses a callback with %s", (_description, query) => {
+    expect(checkCallback(callback(query), state)).toMatchObject({ ok: false });
   });
 });

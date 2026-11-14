@@ -9,3 +9,12 @@ import type { Result } from "./result.js";
 export function createState(): string {
   return randomBytes(32).toString("base64url");
 }
+
+/**
+ * Checks the URL GitHub sent the browser back to, and returns the code in it.
+ *
+ * Stub: refuses every callback.
+ */
+export function checkCallback(_url: URL, _expectedState: string): Result<string> {
+  return { ok: false, error: "not implemented yet" };
+}
