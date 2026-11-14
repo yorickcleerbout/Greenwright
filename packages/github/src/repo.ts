@@ -8,11 +8,15 @@ export interface RepoRef {
   readonly name: string;
 }
 
-/**
- * Reads "owner/name".
- *
- * Stub: refuses everything.
- */
-export function parseRepo(_text: string): Result<RepoRef> {
-  return { ok: false, error: "not implemented yet" };
+/** GitHub's rules for repository names: letters, digits, ".", "_" and "-", at most 100 characters. */
+const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
+
+/** Reads "owner/name". Never throws. */
+export function parseRepo(text: string): Result<RepoRef> {
+  const [owner = "", name = "", ...extra] = text.split("/");
+  // "." and ".." match the character rules but are path segments, not names.
+  if (extra.length > 0 || !isGitHubLogin(owner) || !REPO_NAME.test(name) || name === "." || name === "..") {
+    return { ok: false, error: `"${text}" is not a repository as "owner/name"` };
+  }
+  return { ok: true, value: { owner, name } };
 }
