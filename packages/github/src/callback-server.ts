@@ -9,6 +9,8 @@ export interface CallbackServerOptions {
   readonly state: string;
   /** Builds the registration page once the port is known (the manifest's redirect URL needs it). */
   readonly page: (port: number) => string;
+  /** How long to wait for GitHub's callback. Defaults to an hour, GitHub's own limit. */
+  readonly timeoutMs?: number;
 }
 
 /** A running callback server. */

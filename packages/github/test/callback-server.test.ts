@@ -136,4 +136,15 @@ describe("startCallbackServer", () => {
     expect(reply.headers.allow).toBe("GET");
     expect(await settledOrPending(server.code)).toBe("pending");
   });
+
+  
+  it("gives up after its timeout, and stops", async () => {
+    server = await startCallbackServer({ state: STATE, page: () => "", timeoutMs: 20 });
+
+    expect(await settledOrPending(server.code, 1_000)).toEqual({
+      ok: false,
+      error: expect.stringContaining("did not call back"),
+    });
+    expect((await get(server.port, "/")).status).toBe(0);
+  });
 });
