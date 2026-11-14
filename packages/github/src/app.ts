@@ -35,6 +35,15 @@ export async function getApp(jwt: string, fetchImpl: typeof fetch = fetch): Prom
         "settings page, that the private key belongs to that App, and that this machine's clock is correct.",
     };
   }
+
+  if (status === 404) {
+    // What GitHub answers when no App has the ID in the JWT's "iss" claim.
+    return {
+      ok: false,
+      error: "GitHub knows no App with this ID (HTTP 404). Check github.app_id against the App's settings page.",
+    };
+  }
+
   if (status !== 200) {
     return { ok: false, error: `GitHub answered GET /app with HTTP ${status}` };
   }
