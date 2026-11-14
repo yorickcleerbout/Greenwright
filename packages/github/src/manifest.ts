@@ -60,3 +60,13 @@ export function buildManifest(name: string, callbackPort: number): GitHubAppMani
     default_events: APP_EVENTS,
   };
 }
+
+
+/**
+ * The App's name for an account, e.g. "Greenwright (acme)".
+ *
+ * Stub: the name without the account.
+ */
+export function appName(_owner: string): string {
+  return "Greenwright";
+}
