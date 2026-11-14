@@ -1,0 +1,16 @@
+{
+  "name": "@greenwright/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@greenwright/config": "workspace:*",
+    "@greenwright/github": "workspace:*"
+  }
+}

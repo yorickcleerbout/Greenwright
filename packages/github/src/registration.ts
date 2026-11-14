@@ -9,11 +9,16 @@ export type AppOwner = { readonly kind: "user" } | { readonly kind: "organizatio
 /** GitHub's rules for account names: letters, digits and single hyphens, at most 39 characters. */
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
+/** Whether `name` follows GitHub's rules for user and organization names. */
+export function isGitHubLogin(name: string): boolean {
+  return GITHUB_LOGIN.test(name);
+}
+
 /** GitHub's "new App from a manifest" address for the owner, with the state attached. */
 export function registrationUrl(owner: AppOwner, state: string): Result<string> {
   // The organization name becomes part of the URL path, so only valid names get there:
   // a name like "../../evil" must never be able to change which page the browser opens.
-  if (owner.kind === "organization" && !GITHUB_LOGIN.test(owner.name)) {
+  if (owner.kind === "organization" && !isGitHubLogin(owner.name)) {
     return { ok: false, error: `"${owner.name}" is not a valid GitHub organization name` };
   }
 
