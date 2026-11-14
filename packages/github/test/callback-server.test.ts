@@ -113,4 +113,18 @@ describe("startCallbackServer", () => {
       expect(await settledOrPending(server.code)).toBe("pending");
     });
   });
+
+  describe("only accepts a plain path on this server", () => {
+    it.each([
+      ["a full URL naming another server", `http://evil.example/callback?code=abc123&state=${STATE}`],
+      ["a path naming another server", `//evil.example/callback?code=abc123&state=${STATE}`],
+      ["something that is not a URL", "http://["],
+    ])("refuses %s, and keeps running", async (_description, path) => {
+      server = await startCallbackServer({ state: STATE, page: () => "page" });
+
+      expect((await get(server.port, path)).status).toBe(400);
+      expect(await settledOrPending(server.code)).toBe("pending");
+      expect((await get(server.port, "/")).body).toBe("page");
+    });
+  });
 });
