@@ -9,3 +9,4 @@ export { startCallbackServer } from "./callback-server.js";
 export type { CallbackServer, CallbackServerOptions } from "./callback-server.js";
 export { exchangeCode } from "./exchange.js";
 export type { CreatedApp } from "./exchange.js";
+export { createAppJwt } from "./app-jwt.js";
