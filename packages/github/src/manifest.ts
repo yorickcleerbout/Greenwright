@@ -62,11 +62,17 @@ export function buildManifest(name: string, callbackPort: number): GitHubAppMani
 }
 
 
-/**
- * The App's name for an account, e.g. "Greenwright (acme)".
- *
- * Stub: the name without the account.
- */
-export function appName(_owner: string): string {
-  return "Greenwright";
+
+/** GitHub's limit for App names; GitHub's own page also lets the user edit the name. */
+const MAX_APP_NAME_LENGTH = 34;
+
+/** The App's name for an account, e.g. "Greenwright (acme)", shortened to fit GitHub's limit. */
+export function appName(owner: string): string {
+  const name = `Greenwright (${owner})`;
+  if (name.length <= MAX_APP_NAME_LENGTH) {
+    return name;
+  }
+  // Too long: keep as much of the account name as fits between the brackets.
+  const room = MAX_APP_NAME_LENGTH - "Greenwright ()".length;
+  return `Greenwright (${owner.slice(0, room)})`;
 }
