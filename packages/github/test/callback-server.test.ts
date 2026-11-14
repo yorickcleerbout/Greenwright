@@ -9,23 +9,34 @@ interface Reply {
   body: string;
 }
 
-/** A GET request to the server on 127.0.0.1, using Node's own HTTP client. */
-function get(port: number, path: string): Promise<Reply> {
+/** How a test request may differ from what a browser would normally send. */
+interface RequestOptions {
+  /** The HTTP method; GET unless given. */
+  method?: string;
+  /** The Host header; "127.0.0.1:<port>" unless given, as a browser would send. */
+  host?: string;
+}
+
+/** A request to the server on 127.0.0.1, using Node's own HTTP client. */
+function get(port: number, path: string, options: RequestOptions = {}): Promise<Reply> {
   return new Promise((resolve) => {
-    const req = request({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
+    const headers = { host: options.host ?? `127.0.0.1:${port}` };
+    const req = request({ host: "127.0.0.1", port, path, method: options.method ?? "GET", headers }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (chunk: string) => (body += chunk));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
     });
+    // No answer within a second counts as "nothing answered", like a refused connection.
+    req.setTimeout(1_000, () => req.destroy());
     req.on("error", () => resolve({ status: 0, headers: {}, body: "" }));
     req.end();
   });
 }
 
-/** "pending" if the promise has not settled within a short while. */
-function settledOrPending<T>(promise: Promise<T>): Promise<T | "pending"> {
-  return Promise.race([promise, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 50))]);
+/** The promise's value, or "pending" if it has not settled within `ms` milliseconds. */
+function settledOrPending<T>(promise: Promise<T>, ms = 50): Promise<T | "pending"> {
+  return Promise.race([promise, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), ms))]);
 }
 
 const STATE = "c3RhdGUtZm9yLXRoaXMtcnVuLW9mLWdyZWVud3JpZ2h0";
@@ -79,5 +90,61 @@ describe("startCallbackServer", () => {
     server = await startCallbackServer({ state: STATE, page: () => "" });
     server.close();
     expect(await server.code).toMatchObject({ ok: false });
+  });
+  
+  describe("only answers requests addressed to 127.0.0.1 itself (DNS rebinding)", () => {
+    it.each([
+      ["another name", (port: number) => `evil.example:${port}`],
+      ["localhost", (port: number) => `localhost:${port}`],
+      ["no port", () => "127.0.0.1"],
+    ])("refuses a Host header with %s, without showing the page", async (_description, host) => {
+      server = await startCallbackServer({ state: STATE, page: () => "<p>page with the state</p>" });
+      const reply = await get(server.port, "/", { host: host(server.port) });
+
+      expect(reply.status).toBe(421);
+      expect(reply.body).not.toContain("page with the state");
+    });
+
+    it("refuses even a callback with the right state", async () => {
+      server = await startCallbackServer({ state: STATE, page: () => "" });
+      const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`, { host: "evil.example" });
+
+      expect(reply.status).toBe(421);
+      expect(await settledOrPending(server.code)).toBe("pending");
+    });
+  });
+
+  describe("only accepts a plain path on this server", () => {
+    it.each([
+      ["a full URL naming another server", `http://evil.example/callback?code=abc123&state=${STATE}`],
+      ["a path naming another server", `//evil.example/callback?code=abc123&state=${STATE}`],
+      ["something that is not a URL", "http://["],
+    ])("refuses %s, and keeps running", async (_description, path) => {
+      server = await startCallbackServer({ state: STATE, page: () => "page" });
+
+      expect((await get(server.port, path)).status).toBe(400);
+      expect(await settledOrPending(server.code)).toBe("pending");
+      expect((await get(server.port, "/")).body).toBe("page");
+    });
+  });
+
+  it.each(["POST", "PUT", "DELETE"])("only reads: refuses %s", async (method) => {
+    server = await startCallbackServer({ state: STATE, page: () => "" });
+    const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`, { method });
+
+    expect(reply.status).toBe(405);
+    expect(reply.headers.allow).toBe("GET");
+    expect(await settledOrPending(server.code)).toBe("pending");
+  });
+
+  
+  it("gives up after its timeout, and stops", async () => {
+    server = await startCallbackServer({ state: STATE, page: () => "", timeoutMs: 20 });
+
+    expect(await settledOrPending(server.code, 1_000)).toEqual({
+      ok: false,
+      error: expect.stringContaining("did not call back"),
+    });
+    expect((await get(server.port, "/")).status).toBe(0);
   });
 });
