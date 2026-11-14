@@ -87,4 +87,18 @@ describe("runInit", () => {
     const config = parseHostConfig(await readFile(join(home, ".greenwright", "config.yml"), "utf8"));
     expect(config).toMatchObject({ ok: true, value: { github: { private_key_path: custom } } });
   });
+
+  it.each([
+    ["a host config", "config.yml"],
+    ["a private key", "app.pem"],
+  ])("stops before creating an App when %s already exists", async (_description, file) => {
+    await mkdir(join(home, ".greenwright"));
+    await writeFile(join(home, ".greenwright", file), "already here");
+    const world = fakeWorld();
+
+    expect(await runInit({ owner: { kind: "user" }, login: "yorick" }, world.deps)).toBe(1);
+    expect(world.visits()).toBe(0);
+    expect(world.apiCalls).toEqual([]);
+    expect(world.printed.join("\n")).toContain("already exists");
+  });
 });
