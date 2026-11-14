@@ -41,4 +41,35 @@ describe("callGitHub", () => {
     expect(calls[0]?.init?.body).toBe('{"a":1}');
     expect(new Headers(calls[0]?.init?.headers).get("content-type")).toBe("application/json");
   });
+  
+  it.each([
+    ["no leading slash", "app"],
+    ["a parent segment", "/repos/acme/../../user"],
+    ["a dot segment", "/repos/./acme"],
+    ["a double slash", "//evil.example/app"],
+    ["a query", "/app?per_page=1"],
+    ["an encoded character", "/repos/acme%2Fshop"],
+    ["a space", "/repos/ac me"],
+    ["nothing at all", ""],
+  ])("refuses a path with %s, without calling GitHub", async (_description, path) => {
+    const { fetchImpl, calls } = fakeFetch(200, "{}");
+    expect(await callGitHub(fetchImpl, { method: "GET", path })).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns the status of an answer that is not JSON, without throwing", async () => {
+    const { fetchImpl } = fakeFetch(502, "<html>Bad gateway</html>");
+    await expect(callGitHub(fetchImpl, { method: "GET", path: "/app" })).resolves.toEqual({
+      ok: true,
+      value: { status: 502, body: undefined },
+    });
+  });
+
+  it("reports a network failure instead of throwing, without the token", async () => {
+    const failing: typeof fetch = async () => {
+      throw new TypeError("fetch failed");
+    };
+    const result = callGitHub(failing, { method: "GET", path: "/app", token: "secret-token-for-tests" });
+    await expect(result).resolves.toEqual({ ok: false, error: "could not reach GitHub: fetch failed" });
+  });
 });
