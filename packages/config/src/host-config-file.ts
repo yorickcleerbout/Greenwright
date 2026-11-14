@@ -48,3 +48,18 @@ export function renderHostConfig(settings: { readonly appId: number; readonly pr
     "",
   ].join("\n");
 }
+
+
+/**
+ * Saves a first host config, for `greenwright init`. Never replaces an
+ * existing one. Never throws: every outcome is a ConfigResult with the path.
+ *
+ * Stub: refuses to write anything.
+ */
+export async function writeNewHostConfig(
+  _configuredPath: string,
+  _text: string,
+  _options: { readonly home?: string } = {},
+): Promise<ConfigResult<string>> {
+  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+}

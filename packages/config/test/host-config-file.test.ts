@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseHostConfig, renderHostConfig } from "../src/index.js";
+import { parseHostConfig, renderHostConfig, writeNewHostConfig } from "../src/index.js";
 
 describe("renderHostConfig", () => {
   it("writes a complete host config that parseHostConfig accepts", () => {
@@ -29,5 +29,42 @@ describe("renderHostConfig", () => {
         expect(parsed).toMatchObject({ ok: true, value: { github: { private_key_path: privateKeyPath } } });
       }),
     );
+  });
+});
+
+
+describe("writeNewHostConfig", () => {
+  /** A fresh, empty temporary directory for each test, deleted afterwards. */
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "greenwright-config-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const text = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" });
+
+  it('saves the config for its owner only, and expands "~/"', async () => {
+    const path = join(dir, ".greenwright", "config.yml");
+    expect(await writeNewHostConfig("~/.greenwright/config.yml", text, { home: dir })).toEqual({ ok: true, value: path });
+    expect(await readFile(path, "utf8")).toBe(text);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+  });
+
+  it("never overwrites an existing config", async () => {
+    const path = join(dir, "config.yml");
+    await writeFile(path, "the old config");
+    expect(await writeNewHostConfig(path, text)).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringContaining("never overwrites") }],
+    });
+    expect(await readFile(path, "utf8")).toBe("the old config");
+  });
+
+  it("refuses to write a config that would not be accepted back", async () => {
+    const path = join(dir, "config.yml");
+    expect(await writeNewHostConfig(path, "version: 2\n")).toMatchObject({ ok: false });
+    await expect(stat(path)).rejects.toThrow();
   });
 });

@@ -9,4 +9,4 @@ export { repoConfigToLayer } from "./repo-config-layer.js";
 export { HostConfigSchema, PROVIDERS, hostLimitsFor, parseHostConfig } from "./host-config.js";
 export type { HostConfig } from "./host-config.js";
 export { resolveHomePath } from "./files.js";
-export { DEFAULT_HOST_CONFIG_PATH, DEFAULT_PRIVATE_KEY_PATH, renderHostConfig } from "./host-config-file.js";
+export { DEFAULT_HOST_CONFIG_PATH, DEFAULT_PRIVATE_KEY_PATH, renderHostConfig, writeNewHostConfig } from "./host-config-file.js";
