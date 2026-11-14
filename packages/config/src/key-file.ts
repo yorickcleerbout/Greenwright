@@ -110,3 +110,17 @@ function describeOpenError(path: string, error: unknown): string {
   }
   return `cannot open ${path}: ${error instanceof Error ? error.message : String(error)}`;
 }
+
+/**
+ * Saves a new private key at the configured path, for `greenwright init`.
+ * Never throws: every outcome is a ConfigResult with the resolved path.
+ *
+ * Stub: refuses to write anything.
+ */
+export async function writeNewPrivateKey(
+  _configuredPath: string,
+  _pem: string,
+  _options: KeyFileOptions = {},
+): Promise<ConfigResult<string>> {
+  return fail("not implemented yet");
+}

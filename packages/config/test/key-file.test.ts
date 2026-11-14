@@ -1,8 +1,8 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readPrivateKey } from "../src/index.js";
+import { readPrivateKey, writeNewPrivateKey } from "../src/index.js";
 
 /** Looks like a GitHub App key to the checks; it is not a real key. */
 const PEM = "-----BEGIN RSA PRIVATE KEY-----\nTEST-ONLY-NOT-A-REAL-KEY\n-----END RSA PRIVATE KEY-----\n";
@@ -127,5 +127,23 @@ describe("readPrivateKey", () => {
       const path = await keyFile("app.pem", pkcs8, 0o600);
       expect(await readPrivateKey(path)).toEqual({ ok: true, value: pkcs8 });
     });
+  });
+});
+
+describe("writeNewPrivateKey", () => {
+  it("saves the key so that only its owner can read it, and readPrivateKey accepts it", async () => {
+    const path = join(dir, "app.pem");
+    expect(await writeNewPrivateKey(path, PEM)).toEqual({ ok: true, value: path });
+
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
+  });
+
+  it('creates a missing directory for its owner only, and expands "~/"', async () => {
+    expect(await writeNewPrivateKey("~/.greenwright/app.pem", PEM, { home: dir })).toEqual({
+      ok: true,
+      value: join(dir, ".greenwright", "app.pem"),
+    });
+    expect((await stat(join(dir, ".greenwright"))).mode & 0o777).toBe(0o700);
   });
 });
