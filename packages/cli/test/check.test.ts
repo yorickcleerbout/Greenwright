@@ -143,4 +143,34 @@ describe("runCheck", () => {
     expect(await runCheck(github.deps)).toBe(1);
     expect(github.printed.join("\n")).toContain("clock");
   });
+
+  
+  describe("with --repo", () => {
+    const SHOP = { owner: "acme", name: "shop" };
+
+    it("gets a token limited to that repository and metadata: read, and uses it", async () => {
+      const github = fakeGitHub();
+      expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
+
+      expect(github.tokenBodies).toEqual([{ repositories: ["shop"], permissions: { metadata: "read" } }]);
+      expect(github.requests.at(-1)).toBe("https://api.github.com/repos/acme/shop");
+      expect(github.printed.slice(-2)).toEqual([
+        "✓ The App is installed on acme/shop (installation 4242)",
+        "✓ A token limited to acme/shop with metadata: read works (valid until 2026-11-14T13:00:00.000Z; kept in memory only)",
+      ]);
+    });
+
+    it("never prints the token", async () => {
+      const github = fakeGitHub();
+      await runCheck(github.deps, { repo: SHOP });
+      expect(github.printed.join("\n")).not.toContain(TOKEN);
+    });
+
+    it("says how to install the App when it is not installed there", async () => {
+      const github = fakeGitHub({ installed: false });
+      expect(await runCheck(github.deps, { repo: SHOP })).toBe(1);
+      expect(github.printed.at(-1)).toContain("not installed on acme/shop");
+      expect(github.printed.at(-1)).toContain("/installations/new");
+    });
+  });
 });

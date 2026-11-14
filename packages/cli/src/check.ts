@@ -3,12 +3,13 @@
 import { DEFAULT_HOST_CONFIG_PATH, privateKeyPathFrom, readHostConfig, readPrivateKey } from "@greenwright/config";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { InitDeps } from "./init.js";
+import type { CheckOptions } from "./args.js";
 
 /** What `greenwright check` needs from the outside world: no browser. */
 export type CheckDeps = Pick<InitDeps, "home" | "env" | "fetch" | "print">;
 
 /** Runs `greenwright check` and returns the process exit code (0 means all good). */
-export async function runCheck(deps: CheckDeps): Promise<number> {
+export async function runCheck(deps: CheckDeps, _options: CheckOptions = {}): Promise<number> {
   const { print } = deps;
 
   const config = await readHostConfig(DEFAULT_HOST_CONFIG_PATH, { home: deps.home });
