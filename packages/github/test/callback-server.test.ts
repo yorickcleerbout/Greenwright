@@ -9,23 +9,34 @@ interface Reply {
   body: string;
 }
 
-/** A GET request to the server on 127.0.0.1, using Node's own HTTP client. */
-function get(port: number, path: string): Promise<Reply> {
+/** How a test request may differ from what a browser would normally send. */
+interface RequestOptions {
+  /** The HTTP method; GET unless given. */
+  method?: string;
+  /** The Host header; "127.0.0.1:<port>" unless given, as a browser would send. */
+  host?: string;
+}
+
+/** A request to the server on 127.0.0.1, using Node's own HTTP client. */
+function get(port: number, path: string, options: RequestOptions = {}): Promise<Reply> {
   return new Promise((resolve) => {
-    const req = request({ host: "127.0.0.1", port, path, method: "GET" }, (res) => {
+    const headers = { host: options.host ?? `127.0.0.1:${port}` };
+    const req = request({ host: "127.0.0.1", port, path, method: options.method ?? "GET", headers }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (chunk: string) => (body += chunk));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
     });
+    // No answer within a second counts as "nothing answered", like a refused connection.
+    req.setTimeout(1_000, () => req.destroy());
     req.on("error", () => resolve({ status: 0, headers: {}, body: "" }));
     req.end();
   });
 }
 
-/** "pending" if the promise has not settled within a short while. */
-function settledOrPending<T>(promise: Promise<T>): Promise<T | "pending"> {
-  return Promise.race([promise, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 50))]);
+/** The promise's value, or "pending" if it has not settled within `ms` milliseconds. */
+function settledOrPending<T>(promise: Promise<T>, ms = 50): Promise<T | "pending"> {
+  return Promise.race([promise, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), ms))]);
 }
 
 const STATE = "c3RhdGUtZm9yLXRoaXMtcnVuLW9mLWdyZWVud3JpZ2h0";
