@@ -3,6 +3,7 @@
 import { homedir } from "node:os";
 import { createNewFile, resolveHomePath } from "./files.js";
 import { parseHostConfig } from "./host-config.js";
+import type { HostConfig } from "./host-config.js";
 import type { ConfigResult } from "./result.js";
 
 /** Where `greenwright init` puts the host config, and the key unless told otherwise. */
@@ -87,4 +88,16 @@ export function privateKeyPathFrom(env: Readonly<Record<string, string | undefin
   const override = env[PRIVATE_KEY_PATH_VARIABLE];
   // An empty variable counts as unset: `VAR= greenwright ...` is a common way to clear one.
   return override !== undefined && override !== "" ? override : configured;
+}
+
+/**
+ * Reads and validates the host config file.
+ *
+ * Stub: refuses.
+ */
+export async function readHostConfig(
+  _configuredPath: string = DEFAULT_HOST_CONFIG_PATH,
+  _options: { readonly home?: string } = {},
+): Promise<ConfigResult<HostConfig>> {
+  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
 }

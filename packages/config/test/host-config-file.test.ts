@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseHostConfig, renderHostConfig, writeNewHostConfig, privateKeyPathFrom } from "../src/index.js";
+import { parseHostConfig, renderHostConfig, writeNewHostConfig, privateKeyPathFrom, readHostConfig } from "../src/index.js";
 
 describe("renderHostConfig", () => {
   it("writes a complete host config that parseHostConfig accepts", () => {
@@ -81,5 +81,39 @@ describe("privateKeyPathFrom", () => {
     ["empty", { GREENWRIGHT_PRIVATE_KEY_PATH: "" }],
   ])("uses the configured path when the variable is %s", (_description, env) => {
     expect(privateKeyPathFrom(env, "~/.greenwright/app.pem")).toBe("~/.greenwright/app.pem");
+  });
+});
+
+describe("readHostConfig", () => {
+  /** A fresh, empty temporary directory for each test, deleted afterwards. */
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "greenwright-config-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("reads back the config that init wrote", async () => {
+    const text = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" });
+    await writeNewHostConfig("~/.greenwright/config.yml", text, { home: dir });
+
+    expect(await readHostConfig("~/.greenwright/config.yml", { home: dir })).toEqual(parseHostConfig(text));
+  });
+
+  it("says to run init when there is no config yet", async () => {
+    expect(await readHostConfig("~/.greenwright/config.yml", { home: dir })).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringContaining("run greenwright init first") }],
+    });
+  });
+
+  it("reports what is wrong in a config that does not validate", async () => {
+    await writeFile(join(dir, "config.yml"), "version: 2\n");
+    // arrayContaining: the file has several problems; this test is about one of them.
+    expect(await readHostConfig(join(dir, "config.yml"))).toMatchObject({
+      ok: false,
+      errors: expect.arrayContaining([expect.objectContaining({ path: "version" })]),
+    });
   });
 });
