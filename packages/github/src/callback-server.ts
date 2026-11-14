@@ -72,8 +72,13 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
       send(response, 421, "text/plain; charset=utf-8", "Misdirected request");
       return;
     }
-    
-    const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+
+    const url = parseTarget(request.url, port);
+    if (url === undefined) {
+      send(response, 400, "text/plain; charset=utf-8", "Bad request");
+      return;
+    }
+
     if (url.pathname === "/") {
       send(response, 200, "text/html; charset=utf-8", options.page(port));
       return;
@@ -107,6 +112,22 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
     code,
     close: () => finish({ ok: false, error: "greenwright init was stopped before GitHub called back" }),
   };
+}
+
+/**
+ * The request's target as a URL on this server, or undefined. A target can
+ * name another server ("http://elsewhere/..." or "//elsewhere/...") or not be
+ * a URL at all ("http://["), and `new URL` throws on the latter: an uncaught
+ * throw in a request handler would crash `greenwright init` with one request.
+ */
+function parseTarget(target: string | undefined, port: number): URL | undefined {
+  const origin = `http://127.0.0.1:${port}`;
+  try {
+    const url = new URL(target ?? "/", origin);
+    return url.origin === origin ? url : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Writes a complete response with the security headers. */
