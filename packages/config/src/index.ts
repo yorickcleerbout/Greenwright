@@ -16,4 +16,5 @@ export {
   privateKeyPathFrom,
   renderHostConfig,
   writeNewHostConfig,
+  readHostConfig,
 } from "./host-config-file.js";

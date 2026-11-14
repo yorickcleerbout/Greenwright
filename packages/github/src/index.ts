@@ -10,3 +10,7 @@ export type { CallbackServer, CallbackServerOptions } from "./callback-server.js
 export { exchangeCode } from "./exchange.js";
 export type { CreatedApp } from "./exchange.js";
 export { createAppJwt } from "./app-jwt.js";
+export { callGitHub } from "./api.js";
+export type { GitHubRequest, GitHubResponse } from "./api.js";
+export { getApp } from "./app.js";
+export type { AppInfo } from "./app.js";
