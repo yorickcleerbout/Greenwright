@@ -1,10 +1,11 @@
 // The parts of the host config that touch files and the environment: writing
 // the first config during `greenwright init`, and finding the private key.
 import { homedir } from "node:os";
-import { createNewFile, resolveHomePath } from "./files.js";
+import { createNewFile, resolveHomePath, describeOpenError } from "./files.js";
 import { parseHostConfig } from "./host-config.js";
 import type { HostConfig } from "./host-config.js";
 import type { ConfigResult } from "./result.js";
+import { readFile } from "node:fs/promises";
 
 /** Where `greenwright init` puts the host config, and the key unless told otherwise. */
 export const DEFAULT_HOST_CONFIG_PATH = "~/.greenwright/config.yml";
@@ -90,14 +91,26 @@ export function privateKeyPathFrom(env: Readonly<Record<string, string | undefin
   return override !== undefined && override !== "" ? override : configured;
 }
 
-/**
- * Reads and validates the host config file.
- *
- * Stub: refuses.
- */
+
+/** Reads and validates the host config file. Never throws. */
 export async function readHostConfig(
-  _configuredPath: string = DEFAULT_HOST_CONFIG_PATH,
-  _options: { readonly home?: string } = {},
+  configuredPath: string = DEFAULT_HOST_CONFIG_PATH,
+  options: { readonly home?: string } = {},
 ): Promise<ConfigResult<HostConfig>> {
-  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+  const path = resolveHomePath(configuredPath, options.home ?? homedir());
+  if (path === undefined) {
+    return { ok: false, errors: [{ path: "", message: `"${configuredPath}" must be an absolute path or start with ~/` }] };
+  }
+
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    const message = code === "ENOENT" ? `${path} does not exist; run greenwright init first` : describeOpenError(path, error);
+    return { ok: false, errors: [{ path: "", message }] };
+  }
+
+  // parseHostConfig applies every rule from Step 7: size, YAML errors, aliases, schema.
+  return parseHostConfig(text);
 }
