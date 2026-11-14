@@ -49,4 +49,10 @@ describe("runCli", () => {
     const { deps } = recordingDeps();
     expect(await runCli(["check", "--now"], deps)).toBe(2);
   });
+
+  it("refuses check with a --repo that is not owner/name", async () => {
+    const { deps, printed } = recordingDeps();
+    expect(await runCli(["check", "--repo", "not-a-repo"], deps)).toBe(2);
+    expect(printed[0]).toMatch(/^✗ /);
+  });
 });
