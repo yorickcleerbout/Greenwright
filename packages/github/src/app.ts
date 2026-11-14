@@ -17,11 +17,31 @@ const AppSchema = z.object({
 /** The App, as GitHub describes it. */
 export type AppInfo = z.infer<typeof AppSchema>;
 
-/**
- * Asks GitHub which App the JWT belongs to.
- *
- * Stub: refuses.
- */
-export async function getApp(_jwt: string, _fetchImpl: typeof fetch = fetch): Promise<Result<AppInfo>> {
-  return { ok: false, error: "not implemented yet" };
+/** Asks GitHub which App the JWT belongs to. Never throws. */
+export async function getApp(jwt: string, fetchImpl: typeof fetch = fetch): Promise<Result<AppInfo>> {
+  const response = await callGitHub(fetchImpl, { method: "GET", path: "/app", token: jwt });
+  if (!response.ok) {
+    return response;
+  }
+
+  const { status, body } = response.value;
+  if (status === 401) {
+    // The three things that can make GitHub refuse an App JWT, in the order
+    // they are most often wrong.
+    return {
+      ok: false,
+      error:
+        "GitHub did not accept the App's credentials (HTTP 401). Check that github.app_id matches the App's " +
+        "settings page, that the private key belongs to that App, and that this machine's clock is correct.",
+    };
+  }
+  if (status !== 200) {
+    return { ok: false, error: `GitHub answered GET /app with HTTP ${status}` };
+  }
+
+  const parsed = AppSchema.safeParse(body);
+  if (!parsed.success) {
+    return { ok: false, error: "GitHub's answer to GET /app did not describe an App" };
+  }
+  return { ok: true, value: parsed.data };
 }
