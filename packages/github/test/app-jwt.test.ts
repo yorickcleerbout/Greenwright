@@ -48,4 +48,10 @@ describe("createAppJwt", () => {
     }).privateKey;
     expect(createAppJwt(123456, pkcs8, NOW_MS)).toMatchObject({ ok: true });
   });
+
+  it("names the App, is dated a minute early, and expires within GitHub's ten minutes", () => {
+    const jwt = decode(jwtFrom(createAppJwt(123456, PRIVATE_KEY, NOW_MS)));
+
+    expect(jwt.payload).toEqual({ iat: NOW - 60, exp: NOW + 9 * 60, iss: "123456" });
+  });
 });
