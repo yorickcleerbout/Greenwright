@@ -91,4 +91,26 @@ describe("startCallbackServer", () => {
     server.close();
     expect(await server.code).toMatchObject({ ok: false });
   });
+  
+  describe("only answers requests addressed to 127.0.0.1 itself (DNS rebinding)", () => {
+    it.each([
+      ["another name", (port: number) => `evil.example:${port}`],
+      ["localhost", (port: number) => `localhost:${port}`],
+      ["no port", () => "127.0.0.1"],
+    ])("refuses a Host header with %s, without showing the page", async (_description, host) => {
+      server = await startCallbackServer({ state: STATE, page: () => "<p>page with the state</p>" });
+      const reply = await get(server.port, "/", { host: host(server.port) });
+
+      expect(reply.status).toBe(421);
+      expect(reply.body).not.toContain("page with the state");
+    });
+
+    it("refuses even a callback with the right state", async () => {
+      server = await startCallbackServer({ state: STATE, page: () => "" });
+      const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`, { host: "evil.example" });
+
+      expect(reply.status).toBe(421);
+      expect(await settledOrPending(server.code)).toBe("pending");
+    });
+  });
 });
