@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { runCli } from "../src/cli.js";
+import type { InitDeps } from "../src/init.js";
+
+/** Deps for commands that must fail before touching anything: every call is recorded. */
+function recordingDeps() {
+  const printed: string[] = [];
+  const deps: InitDeps = {
+    home: "/nonexistent-home-for-tests",
+    env: {},
+    print: (line) => printed.push(line),
+    fetch: async () => {
+      throw new Error("no command in these tests may call GitHub");
+    },
+    browser: () => {
+      throw new Error("no command in these tests may start the browser step");
+    },
+  };
+  return { deps, printed };
+}
+
+describe("runCli", () => {
+  it.each([[[]], [["help"]], [["--help"]]])("shows the usage for %j", async (args) => {
+    const { deps, printed } = recordingDeps();
+    expect(await runCli(args, deps)).toBe(0);
+    expect(printed.join("\n")).toContain("greenwright init --user");
+  });
+
+  it("refuses an unknown command with exit code 2", async () => {
+    const { deps, printed } = recordingDeps();
+    expect(await runCli(["deploy"], deps)).toBe(2);
+    expect(printed.join("\n")).toContain("Usage:");
+  });
+
+  it("refuses init with wrong arguments, before doing anything", async () => {
+    const { deps, printed } = recordingDeps();
+    expect(await runCli(["init", "--usr", "yorick"], deps)).toBe(2);
+    expect(printed[0]).toMatch(/^✗ /);
+  });
+});

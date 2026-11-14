@@ -8,3 +8,12 @@ export type { ConfigError, ConfigResult } from "./result.js";
 export { repoConfigToLayer } from "./repo-config-layer.js";
 export { HostConfigSchema, PROVIDERS, hostLimitsFor, parseHostConfig } from "./host-config.js";
 export type { HostConfig } from "./host-config.js";
+export { resolveHomePath } from "./files.js";
+export {
+  DEFAULT_HOST_CONFIG_PATH,
+  DEFAULT_PRIVATE_KEY_PATH,
+  PRIVATE_KEY_PATH_VARIABLE,
+  privateKeyPathFrom,
+  renderHostConfig,
+  writeNewHostConfig,
+} from "./host-config-file.js";

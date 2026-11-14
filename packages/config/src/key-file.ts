@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
-import { mkdir, open, unlink, type FileHandle } from "node:fs/promises";
+import { open, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { createNewFile, describeOpenError, resolveHomePath } from "./files.js";
 import type { ConfigResult } from "./result.js";
 
 /** The host config key that names the file; every error is reported against it. */
@@ -33,7 +33,7 @@ export async function readPrivateKey(
   configuredPath: string,
   options: KeyFileOptions = {},
 ): Promise<ConfigResult<string>> {
-  const path = resolveKeyPath(configuredPath, options.home ?? homedir());
+  const path = resolveHomePath(configuredPath, options.home ?? homedir());
   if (path === undefined) {
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
   }
@@ -84,35 +84,6 @@ export async function readPrivateKey(
 }
 
 /**
- * Turns the configured path into an absolute one. "~/" means the home
- * directory. Relative paths are refused: they would depend on the directory
- * Greenwright happens to be started from (a shell, or a system service).
- */
-function resolveKeyPath(configured: string, home: string): string | undefined {
-  if (configured.startsWith("~/")) {
-    return join(home, configured.slice(2));
-  }
-  if (isAbsolute(configured)) {
-    return configured;
-  }
-  return undefined;
-}
-
-
-/** Turns a failed open() into a message a maintainer can act on. */
-function describeOpenError(path: string, error: unknown): string {
-  const code = error instanceof Error && "code" in error ? error.code : undefined;
-  if (code === "ENOENT") {
-    return `${path} does not exist`;
-  }
-  if (code === "ELOOP") {
-    return `${path} is a symbolic link; point github.private_key_path at the key file itself`;
-  }
-  return `cannot open ${path}: ${error instanceof Error ? error.message : String(error)}`;
-}
-
-
-/**
  * Saves a new private key at the configured path, for `greenwright init`.
  * Never throws: every outcome is a ConfigResult with the resolved path.
  */
@@ -126,7 +97,7 @@ export async function writeNewPrivateKey(
   pem: string,
   options: KeyFileOptions = {},
 ): Promise<ConfigResult<string>> {
-  const path = resolveKeyPath(configuredPath, options.home ?? homedir());
+  const path = resolveHomePath(configuredPath, options.home ?? homedir());
   if (path === undefined) {
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
   }
@@ -136,39 +107,7 @@ export async function writeNewPrivateKey(
     return fail(`refusing to write ${path}: the content is not a PEM private key`);
   }
 
-  try {
-    // The directory (usually ~/.greenwright) is created for its owner only, if
-    // it does not exist yet. An existing directory is left as it is.
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  } catch (error) {
-    return fail(describeOpenError(dirname(path), error));
-  }
+  const error = await createNewFile(path, pem, 0o600, "a private key");
+  return error === undefined ? { ok: true, value: path } : fail(error);
 
-  let handle: FileHandle;
-  try {
-    // "wx": create the file, and fail if anything at all already exists at
-    // that path: a key, any other file, or a symbolic link, even one that
-    // points nowhere. The mode is applied while the file is created, so the
-    // key never exists with looser permissions, not even for a moment.
-    handle = await open(path, "wx", 0o600);
-  } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined;
-    if (code === "EEXIST") {
-      return fail(`${path} already exists; Greenwright never overwrites a private key (move the old one away first)`);
-    }
-    return fail(describeOpenError(path, error));
-  }
-
-  try {
-    await handle.writeFile(pem, { encoding: "utf8" });
-    // Make sure the key is really on disk before reporting success.
-    await handle.sync();
-  } catch (error) {
-    // A half-written key is worse than none: remove it, then report the failure.
-    await handle.close();
-    await unlink(path).catch(() => {});
-    return fail(`could not write ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  await handle.close();
-  return { ok: true, value: path };
 }
