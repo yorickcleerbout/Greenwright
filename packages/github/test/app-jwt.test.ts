@@ -54,4 +54,30 @@ describe("createAppJwt", () => {
 
     expect(jwt.payload).toEqual({ iat: NOW - 60, exp: NOW + 9 * 60, iss: "123456" });
   });
+
+  
+  describe("refuses what cannot make a valid token, without throwing", () => {
+    const ecKey = generateKeyPairSync("ec", {
+      namedCurve: "P-256",
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    }).privateKey;
+
+    it.each([
+      ["a key that is not a key", 123456, "-----BEGIN RSA PRIVATE KEY-----\nnot a key\n-----END RSA PRIVATE KEY-----\n"],
+      ["an EC key instead of an RSA key", 123456, ecKey],
+      ["an App ID of 0", 0, PRIVATE_KEY],
+      ["a fractional App ID", 1.5, PRIVATE_KEY],
+      ["NaN as App ID", Number.NaN, PRIVATE_KEY],
+    ])("%s", (_description, appId, key) => {
+      expect(() => createAppJwt(appId, key, NOW_MS)).not.toThrow();
+      expect(createAppJwt(appId, key, NOW_MS)).toMatchObject({ ok: false });
+    });
+
+    it("never repeats the key in its error", () => {
+      const broken = "-----BEGIN RSA PRIVATE KEY-----\nSECRET-LOOKING-CONTENT\n-----END RSA PRIVATE KEY-----\n";
+      expect(() => createAppJwt(123456, broken, NOW_MS)).not.toThrow();
+      expect(JSON.stringify(createAppJwt(123456, broken, NOW_MS))).not.toContain("SECRET-LOOKING-CONTENT");
+    });
+  });
 });
