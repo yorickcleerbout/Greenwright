@@ -10,11 +10,10 @@ export function createState(): string {
   return randomBytes(32).toString("base64url");
 }
 
-/**
- * Checks the URL GitHub sent the browser back to, and returns the code in it.
- *
- * Stub: refuses every callback.
- */
-export function checkCallback(_url: URL, _expectedState: string): Result<string> {
-  return { ok: false, error: "not implemented yet" };
+/** Checks the URL GitHub sent the browser back to, and returns the code in it. */
+export function checkCallback(url: URL, expectedState: string): Result<string> {
+  if (url.searchParams.get("state") !== expectedState) {
+    return { ok: false, error: "the state does not match this run of greenwright init" };
+  }
+  return { ok: true, value: url.searchParams.get("code") ?? "" };
 }
