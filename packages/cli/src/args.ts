@@ -1,6 +1,6 @@
 // Reading the arguments of `greenwright init`.
 import { parseArgs } from "node:util";
-import { isGitHubLogin, type AppOwner, type Result } from "@greenwright/github";
+import { isGitHubLogin, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
 
 /** What `greenwright init` was asked to do. */
 export interface InitOptions {
@@ -38,4 +38,26 @@ export function parseInitArgs(args: readonly string[]): Result<InitOptions> {
 
   const owner: AppOwner = org === undefined ? { kind: "user" } : { kind: "organization", name: org };
   return { ok: true, value: { owner, login } };
+}
+
+
+/** What `greenwright check` was asked to do. */
+export interface CheckOptions {
+  /** Also check that Greenwright can act on this repository. */
+  readonly repo?: RepoRef;
+}
+
+/** Reads `greenwright check [--repo owner/name]`. Never throws. */
+export function parseCheckArgs(args: readonly string[]): Result<CheckOptions> {
+  let values: { repo?: string | undefined };
+  try {
+    ({ values } = parseArgs({ args: [...args], options: { repo: { type: "string" } }, strict: true, allowPositionals: false }));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  if (values.repo === undefined) {
+    return { ok: true, value: {} };
+  }
+  const repo = parseRepo(values.repo);
+  return repo.ok ? { ok: true, value: { repo: repo.value } } : repo;
 }

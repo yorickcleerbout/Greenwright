@@ -14,3 +14,7 @@ export { callGitHub } from "./api.js";
 export type { GitHubRequest, GitHubResponse } from "./api.js";
 export { getApp } from "./app.js";
 export type { AppInfo } from "./app.js";
+export { parseRepo } from "./repo.js";
+export type { RepoRef } from "./repo.js";
+export { createInstallationToken, getRepoInstallation } from "./installation.js";
+export type { AppPermission, Installation, InstallationToken, PermissionLevel, TokenPermissions } from "./installation.js";

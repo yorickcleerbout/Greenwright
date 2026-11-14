@@ -1,5 +1,5 @@
 // The `greenwright` command: reads the command line and runs the right command.
-import { parseInitArgs } from "./args.js";
+import { parseCheckArgs, parseInitArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
 
@@ -7,7 +7,8 @@ const USAGE = [
   "Usage:",
   "  greenwright init --user <your-github-login>   create your own Greenwright App",
   "  greenwright init --org <organization>         create it for an organization",
-  "  greenwright check                             check this machine's setup with GitHub",
+  "  greenwright check [--repo <owner/name>]       check this machine's setup with GitHub,",
+  "                                                and that Greenwright can act on a repository",
 ].join("\n");
 
 /**
@@ -27,8 +28,14 @@ export async function runCli(args: readonly string[], deps: InitDeps): Promise<n
     return runInit(options.value, deps);
   }
 
-  if (command === "check" && rest.length === 0) {
-    return runCheck(deps);
+  if (command === "check") {
+    const options = parseCheckArgs(rest);
+    if (!options.ok) {
+      deps.print(`✗ ${options.error}`);
+      deps.print(USAGE);
+      return 2;
+    }
+    return runCheck(deps, options.value);
   }
 
   deps.print(USAGE);
