@@ -45,4 +45,50 @@ describe("createInstallationToken", () => {
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer jwt-for-tests");
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ repositories: ["shop"], permissions: { issues: "write" } });
   });
+
+  
+  describe("refuses to ask for more than the App has, without calling GitHub", () => {
+    it.each([
+      ["no permissions at all (GitHub would grant everything)", {}],
+      ["metadata: write (the App only has read)", { metadata: "write" }],
+      ["a permission the App does not have", { workflows: "write" }],
+      ["a level that does not exist", { issues: "admin" }],
+    ])("%s", async (_description, permissions) => {
+      const { fetchImpl, calls } = fakeFetch(201, GRANTED);
+      const result = await createInstallationToken(
+        "jwt-for-tests",
+        INSTALLATION,
+        SHOP,
+        // These cases cannot be written with the right types; the cast stands in
+        // for permissions that arrive from a config file at run time.
+        permissions as unknown as TokenPermissions,
+        fetchImpl,
+      );
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  describe("refuses a token broader than asked for", () => {
+    it.each([
+      ["all repositories", { ...GRANTED, repository_selection: "all", repositories: undefined }],
+      ["another repository", { ...GRANTED, repositories: [{ name: "billing" }] }],
+      ["an extra repository", { ...GRANTED, repositories: [{ name: "shop" }, { name: "billing" }] }],
+      ["an extra permission", { ...GRANTED, permissions: { metadata: "read", issues: "write", contents: "write" } }],
+      ["a higher level", { ...GRANTED, permissions: { metadata: "read", issues: "admin" } }],
+    ])("%s", async (_description, answer) => {
+      const { fetchImpl } = fakeFetch(201, answer);
+      const result = await createInstallationToken("jwt-for-tests", INSTALLATION, SHOP, { issues: "write" }, fetchImpl);
+      expect(result).toMatchObject({ ok: false });
+      expect(JSON.stringify(result)).not.toContain(GRANTED.token);
+    });
+  });
+
+  it("explains GitHub's 422 for a repository outside the installation", async () => {
+    const { fetchImpl } = fakeFetch(422, { message: "There is at least one repository that does not exist or is not accessible" });
+    expect(await createInstallationToken("jwt-for-tests", INSTALLATION, SHOP, { issues: "write" }, fetchImpl)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("acme/shop"),
+    });
+  });
 });
