@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
-import { open, type FileHandle } from "node:fs/promises";
+import { mkdir, open, unlink, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import type { ConfigResult } from "./result.js";
 
 /** The host config key that names the file; every error is reported against it. */
@@ -111,16 +111,64 @@ function describeOpenError(path: string, error: unknown): string {
   return `cannot open ${path}: ${error instanceof Error ? error.message : String(error)}`;
 }
 
+
 /**
  * Saves a new private key at the configured path, for `greenwright init`.
  * Never throws: every outcome is a ConfigResult with the resolved path.
- *
- * Stub: refuses to write anything.
+ */
+
+/**
+ * Saves a new private key at the configured path, for `greenwright init`.
+ * Never throws: every outcome is a ConfigResult with the resolved path.
  */
 export async function writeNewPrivateKey(
-  _configuredPath: string,
-  _pem: string,
-  _options: KeyFileOptions = {},
+  configuredPath: string,
+  pem: string,
+  options: KeyFileOptions = {},
 ): Promise<ConfigResult<string>> {
-  return fail("not implemented yet");
+  const path = resolveKeyPath(configuredPath, options.home ?? homedir());
+  if (path === undefined) {
+    return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
+  }
+
+  // Only ever write something readPrivateKey will accept.
+  if (!PEM_PRIVATE_KEY.test(pem) || Buffer.byteLength(pem) > MAX_KEY_FILE_SIZE) {
+    return fail(`refusing to write ${path}: the content is not a PEM private key`);
+  }
+
+  try {
+    // The directory (usually ~/.greenwright) is created for its owner only, if
+    // it does not exist yet. An existing directory is left as it is.
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  } catch (error) {
+    return fail(describeOpenError(dirname(path), error));
+  }
+
+  let handle: FileHandle;
+  try {
+    // "wx": create the file, and fail if anything at all already exists at
+    // that path: a key, any other file, or a symbolic link, even one that
+    // points nowhere. The mode is applied while the file is created, so the
+    // key never exists with looser permissions, not even for a moment.
+    handle = await open(path, "wx", 0o600);
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    if (code === "EEXIST") {
+      return fail(`${path} already exists; Greenwright never overwrites a private key (move the old one away first)`);
+    }
+    return fail(describeOpenError(path, error));
+  }
+
+  try {
+    await handle.writeFile(pem, { encoding: "utf8" });
+    // Make sure the key is really on disk before reporting success.
+    await handle.sync();
+  } catch (error) {
+    // A half-written key is worse than none: remove it, then report the failure.
+    await handle.close();
+    await unlink(path).catch(() => {});
+    return fail(`could not write ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  await handle.close();
+  return { ok: true, value: path };
 }
