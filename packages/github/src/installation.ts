@@ -72,13 +72,18 @@ export interface InstallationToken {
 }
 
 
+
 const TokenSchema = z.object({
   // No length rule: GitHub's token format has changed before and may again.
   token: z.string().min(1),
   expires_at: z.iso.datetime(),
   permissions: z.record(z.string(), z.enum(["read", "write", "admin"])),
+  repository_selection: z.enum(["all", "selected"]).optional(),
   repositories: z.array(z.object({ name: z.string() })).optional(),
 });
+
+/** read < write < admin: a level "covers" every level at or below it. */
+const RANK = { read: 1, write: 2, admin: 3 } as const;
 
 /**
  * Asks GitHub for an installation token that can only access `repo`, with
@@ -91,6 +96,27 @@ export async function createInstallationToken(
   permissions: TokenPermissions,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Result<InstallationToken>> {
+  // Check the request before sending it: at least one permission (an empty
+  // set would make GitHub grant everything the App has), and none beyond
+  // what the App itself was given.
+  const requested = Object.entries(permissions);
+  if (requested.length === 0) {
+    return { ok: false, error: "a token needs at least one permission" };
+  }
+  for (const [name, level] of requested) {
+    // The types already say this, but permissions can come from config files:
+    // checked at run time too, with hasOwn (Step 8) for the name, and an exact
+    // match for the level. An unknown level would make RANK[level] undefined,
+    // and every comparison with undefined is false, which would let it pass.
+    if (!Object.hasOwn(APP_PERMISSIONS, name) || (level !== "read" && level !== "write")) {
+      return { ok: false, error: `"${name}: ${String(level)}" is not a permission the App has` };
+    }
+    const granted = APP_PERMISSIONS[name as AppPermission];
+    if (RANK[level] > RANK[granted]) {
+      return { ok: false, error: `the App only has ${name}: ${granted}, so a token cannot have ${name}: ${level}` };
+    }
+  }
+
   const response = await callGitHub(fetchImpl, {
     method: "POST",
     path: `/app/installations/${installation.id}/access_tokens`,
@@ -100,6 +126,12 @@ export async function createInstallationToken(
   if (!response.ok) {
     return response;
   }
+  if (response.value.status === 422) {
+    return {
+      ok: false,
+      error: `GitHub refused the token request (HTTP 422): ${repo.owner}/${repo.name} may not be part of this installation`,
+    };
+  }
   if (response.value.status !== 201) {
     return { ok: false, error: `GitHub refused the token request (HTTP ${response.value.status})` };
   }
@@ -108,12 +140,33 @@ export async function createInstallationToken(
   if (!parsed.success) {
     return { ok: false, error: "GitHub's answer did not contain a token" };
   }
+  const answer = parsed.data;
+
+  // Trust, but verify: use the token only if it is exactly as narrow as asked.
+  const repositories = answer.repositories ?? [];
+  if (
+    answer.repository_selection === "all" ||
+    repositories.length !== 1 ||
+    repositories[0]?.name.toLowerCase() !== repo.name.toLowerCase()
+  ) {
+    return { ok: false, error: "GitHub granted a token for other repositories than asked; refusing to use it" };
+  }
+  for (const [name, level] of Object.entries(answer.permissions)) {
+    // GitHub adds metadata: read to every token; it only describes the repository.
+    const asked = name === "metadata" && level === "read" ? "read" : permissions[name as AppPermission];
+    if (asked === undefined || RANK[level] > RANK[asked]) {
+      return { ok: false, error: `GitHub granted ${name}: ${level}, which was not asked for; refusing to use the token` };
+    }
+  }
+
   return {
     ok: true,
     value: {
-      token: parsed.data.token,
-      expiresAtMs: Date.parse(parsed.data.expires_at),
-      permissions: parsed.data.permissions as TokenPermissions,
+      token: answer.token,
+      expiresAtMs: Date.parse(answer.expires_at),
+      // Safe after the loop above: every name is one that was asked for (or
+      // metadata), and no level is higher than asked.
+      permissions: answer.permissions as TokenPermissions,
       repository: repo.name,
     },
   };
