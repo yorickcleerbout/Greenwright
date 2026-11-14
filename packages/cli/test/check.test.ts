@@ -138,7 +138,7 @@ describe("runCheck", () => {
   });
 
   it("explains a refusal by GitHub", async () => {
-    const github = fakeGitHub(401);
+    const github = fakeGitHub({ appStatus: 401 });
 
     expect(await runCheck(github.deps)).toBe(1);
     expect(github.printed.join("\n")).toContain("clock");
