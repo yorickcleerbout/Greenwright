@@ -16,5 +16,5 @@ export { getApp } from "./app.js";
 export type { AppInfo } from "./app.js";
 export { parseRepo } from "./repo.js";
 export type { RepoRef } from "./repo.js";
-export { getRepoInstallation } from "./installation.js";
-export type { Installation } from "./installation.js";
+export { createInstallationToken, getRepoInstallation } from "./installation.js";
+export type { AppPermission, Installation, InstallationToken, PermissionLevel, TokenPermissions } from "./installation.js";

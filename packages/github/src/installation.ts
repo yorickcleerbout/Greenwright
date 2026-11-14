@@ -48,3 +48,41 @@ export async function getRepoInstallation(
   }
   return { ok: true, value: { id: parsed.data.id, account: parsed.data.account.login } };
 }
+
+
+/** A permission the App has, e.g. "contents". */
+export type AppPermission = keyof typeof APP_PERMISSIONS;
+
+/** What a token may do with one permission. */
+export type PermissionLevel = "read" | "write";
+
+/** The permissions to put in a token: only what the task needs. */
+export type TokenPermissions = { readonly [P in AppPermission]?: PermissionLevel };
+
+/** An installation token, narrowed to one repository. */
+export interface InstallationToken {
+  /** The token itself. Never printed, logged or stored. */
+  readonly token: string;
+  /** When GitHub stops accepting it, in milliseconds since 1970. */
+  readonly expiresAtMs: number;
+  /** The permissions GitHub actually granted. */
+  readonly permissions: TokenPermissions;
+  /** The one repository it can access. */
+  readonly repository: string;
+}
+
+/**
+ * Asks GitHub for an installation token that can only access `repo`, with
+ * only `permissions`.
+ *
+ * Stub: refuses.
+ */
+export async function createInstallationToken(
+  _jwt: string,
+  _installation: Installation,
+  _repo: RepoRef,
+  _permissions: TokenPermissions,
+  _fetchImpl: typeof fetch = fetch,
+): Promise<Result<InstallationToken>> {
+  return { ok: false, error: "not implemented yet" };
+}
