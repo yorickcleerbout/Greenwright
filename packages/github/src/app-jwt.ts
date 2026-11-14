@@ -1,7 +1,7 @@
 // Authenticating as the GitHub App itself: a short-lived JSON Web Token (JWT),
 // signed with the App's private key. GitHub accepts it for a few minutes, and
 // Greenwright uses it for one thing only: asking for installation tokens.
-import { createPrivateKey, sign } from "node:crypto";
+import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import type { Result } from "./result.js";
 
 /** Issued 60 seconds in the past, as GitHub recommends, in case this machine's clock runs fast. */
@@ -19,7 +19,23 @@ const LIFETIME_SECONDS = 9 * 60;
  * `nowMs` is the current time in milliseconds; tests pass a fixed one.
  */
 export function createAppJwt(appId: number, privateKeyPem: string, nowMs: number = Date.now()): Result<string> {
-  const key = createPrivateKey(privateKeyPem);
+  if (!Number.isSafeInteger(appId) || appId <= 0) {
+    return { ok: false, error: "the App ID must be a positive whole number" };
+  }
+
+  let key: KeyObject;
+  try {
+    key = createPrivateKey(privateKeyPem);
+  } catch {
+    // A fixed message on purpose: the error from createPrivateKey could
+    // contain parts of the key, and error messages end up in logs.
+    return { ok: false, error: "the private key could not be read" };
+  }
+  // RS256 means an RSA key. Node would happily sign with another kind of key
+  // (an EC key, say), producing a token GitHub refuses with a vague message.
+  if (key.asymmetricKeyType !== "rsa") {
+    return { ok: false, error: "GitHub App keys are RSA keys, and this key is not one" };
+  }
   const now = Math.floor(nowMs / 1000);
 
   // A JWT is three base64url parts joined by dots: header.payload.signature.
