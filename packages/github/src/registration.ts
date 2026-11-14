@@ -5,11 +5,21 @@ import type { Result } from "./result.js";
 /** Who will own the App: the signed-in user, or one of their organizations. */
 export type AppOwner = { readonly kind: "user" } | { readonly kind: "organization"; readonly name: string };
 
-/**
- * GitHub's "new App from a manifest" address for the owner, with the state attached.
- *
- * Stub: refuses every owner.
- */
-export function registrationUrl(_owner: AppOwner, _state: string): Result<string> {
-  return { ok: false, error: "not implemented yet" };
+
+/** GitHub's rules for account names: letters, digits and single hyphens, at most 39 characters. */
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
+/** GitHub's "new App from a manifest" address for the owner, with the state attached. */
+export function registrationUrl(owner: AppOwner, state: string): Result<string> {
+  // The organization name becomes part of the URL path, so only valid names get there:
+  // a name like "../../evil" must never be able to change which page the browser opens.
+  if (owner.kind === "organization" && !GITHUB_LOGIN.test(owner.name)) {
+    return { ok: false, error: `"${owner.name}" is not a valid GitHub organization name` };
+  }
+
+  const path = owner.kind === "user" ? "/settings/apps/new" : `/organizations/${owner.name}/settings/apps/new`;
+  const url = new URL(path, "https://github.com");
+  // searchParams encodes the value, so whatever the state contains stays inside it.
+  url.searchParams.set("state", state);
+  return { ok: true, value: url.toString() };
 }
