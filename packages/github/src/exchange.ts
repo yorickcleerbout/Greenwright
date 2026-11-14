@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { MANIFEST_CODE } from "./callback.js";
 import type { Result } from "./result.js";
+import { callGitHub } from "./api.js";
 
 /**
  * What Greenwright keeps from GitHub's answer. GitHub sends more (a client
@@ -23,16 +24,6 @@ export type CreatedApp = z.infer<typeof CreatedAppSchema>;
 /**
  * Trades the one-time code from GitHub's callback for the new App's details.
  * `fetchImpl` is the HTTP client; tests pass a fake one, so they never call GitHub.
- */
-/** GitHub's REST API. */
-const API = "https://api.github.com";
-
-/** How long to wait for GitHub before giving up. */
-const REQUEST_TIMEOUT_MS = 30_000;
-
-/**
- * Trades the one-time code from GitHub's callback for the new App's details.
- * `fetchImpl` is the HTTP client; tests pass a fake one, so they never call GitHub.
  * Errors never repeat GitHub's answer: it can contain the private key.
  */
 export async function exchangeCode(code: string, fetchImpl: typeof fetch = fetch): Promise<Result<CreatedApp>> {
@@ -44,36 +35,18 @@ export async function exchangeCode(code: string, fetchImpl: typeof fetch = fetch
     return { ok: false, error: "that is not a valid code from GitHub's callback" };
   }
 
-  let response: Response;
-  try {
-    response = await fetchImpl(`${API}/app-manifests/${code}/conversions`, {
-      method: "POST",
-      headers: {
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "greenwright",
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch (error) {
-    return { ok: false, error: `could not reach GitHub: ${error instanceof Error ? error.message : String(error)}` };
+  const response = await callGitHub(fetchImpl, { method: "POST", path: `/app-manifests/${code}/conversions` });
+  if (!response.ok) {
+    return response;
   }
-
-  if (response.status !== 201) {
+  if (response.value.status !== 201) {
     return {
       ok: false,
-      error: `GitHub refused the code (HTTP ${response.status}). Codes work once and expire after an hour; run greenwright init again.`,
+      error: `GitHub refused the code (HTTP ${response.value.status}). Codes work once and expire after an hour; run greenwright init again.`,
     };
   }
 
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    return { ok: false, error: "GitHub's answer was not valid JSON" };
-  }
-
-  const parsed = CreatedAppSchema.safeParse(body);
+  const parsed = CreatedAppSchema.safeParse(response.value.body);
   if (!parsed.success) {
     return { ok: false, error: "GitHub's answer did not contain a complete App (id, slug and private key)" };
   }
