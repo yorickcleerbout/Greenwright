@@ -55,4 +55,40 @@ describe("exchangeCode", () => {
       },
     });
   });
+
+  
+  it.each(["..", "../user", "abc/def", ""])("refuses the code %j without calling GitHub", async (code) => {
+    const { fetchImpl, calls } = fakeFetch(201, CREATED);
+    expect(await exchangeCode(code, fetchImpl)).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reports a refused code without repeating GitHub's answer", async () => {
+    const { fetchImpl } = fakeFetch(404, { message: "Not Found", pem: PEM });
+    const result = await exchangeCode("abc123", fetchImpl);
+
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("HTTP 404") });
+    expect(JSON.stringify(result)).not.toContain("PRIVATE KEY");
+  });
+
+  it.each([
+    ["is not JSON", "<html>oops</html>"],
+    ["has no private key", { ...CREATED, pem: undefined }],
+    ["has a public key instead", { ...CREATED, pem: "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n" }],
+  ])("refuses an answer that %s", async (_description, body) => {
+    const { fetchImpl } = fakeFetch(201, body);
+    // .resolves: if exchangeCode threw instead of returning, this is an
+    // assertion failure ("promise rejected instead of resolving").
+    await expect(exchangeCode("abc123", fetchImpl)).resolves.toMatchObject({ ok: false });
+  });
+
+  it("reports a network failure instead of throwing", async () => {
+    const failing: typeof fetch = async () => {
+      throw new TypeError("fetch failed");
+    };
+    await expect(exchangeCode("abc123", failing)).resolves.toEqual({
+      ok: false,
+      error: "could not reach GitHub: fetch failed",
+    });
+  });
 });
