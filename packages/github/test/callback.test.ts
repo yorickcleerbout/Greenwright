@@ -29,4 +29,15 @@ describe("checkCallback", () => {
   ])("refuses a callback with %s", (_description, query) => {
     expect(checkCallback(callback(query), state)).toMatchObject({ ok: false });
   });
+
+  
+  it.each([
+    ["no code", `state=${state}`],
+    ["an empty code", `code=&state=${state}`],
+    ["a code that could change the API path", `code=..%2F..%2Fuser&state=${state}`],
+    ["two codes", `code=abc123&code=def456&state=${state}`],
+    ["two states", `code=abc123&state=${state}&state=${state}`],
+  ])("refuses a callback with %s", (_description, query) => {
+    expect(checkCallback(callback(query), state)).toMatchObject({ ok: false });
+  });
 });
