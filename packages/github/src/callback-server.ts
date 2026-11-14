@@ -1,5 +1,6 @@
 // A tiny, short-lived web server on this machine for the browser half of the manifest flow.
 import { createServer, type ServerResponse } from "node:http";
+import { checkCallback } from "./callback.js";
 import type { Result } from "./result.js";
 
 /** What startCallbackServer needs to know. */
@@ -38,13 +39,45 @@ const SECURITY_HEADERS = {
  * Starts the server on 127.0.0.1, on a port the operating system picks.
  * Only this machine can reach 127.0.0.1, never the network.
  */
+
+/** Shown in the browser once the App exists. */
+const DONE = "Your Greenwright GitHub App has been created. You can close this tab and return to the terminal.";
+
 export async function startCallbackServer(options: CallbackServerOptions): Promise<CallbackServer> {
   let port = 0;
+
+  // `code` is a promise that this function settles itself, exactly once:
+  // either with the first valid callback, or when the server is closed.
+  let settle: (result: Result<string>) => void = () => {};
+  const code = new Promise<Result<string>>((resolve) => {
+    settle = resolve;
+  });
+  let finished = false;
+  const finish = (result: Result<string>): void => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    settle(result);
+    server.close();
+  };
 
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     if (url.pathname === "/") {
       send(response, 200, "text/html; charset=utf-8", options.page(port));
+      return;
+    }
+    if (url.pathname === "/callback") {
+      const result = checkCallback(url, options.state);
+      if (!result.ok) {
+        // Refuse, but keep waiting: a stray or forged request must not end the
+        // flow, and it cannot complete it either without the right state.
+        send(response, 400, "text/plain; charset=utf-8", `Greenwright refused this callback: ${result.error}`);
+        return;
+      }
+      send(response, 200, "text/plain; charset=utf-8", DONE);
+      finish(result);
       return;
     }
     send(response, 404, "text/plain; charset=utf-8", "Not found");
@@ -61,10 +94,8 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
 
   return {
     port,
-    code: Promise.resolve({ ok: false, error: "not implemented yet" }),
-    close: () => {
-      server.close();
-    },
+    code,
+    close: () => finish({ ok: false, error: "greenwright init was stopped before GitHub called back" }),
   };
 }
 
