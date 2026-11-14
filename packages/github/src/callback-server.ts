@@ -73,6 +73,13 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
       return;
     }
 
+    // Only reading: the browser only ever needs GET for this flow.
+    if (request.method !== "GET") {
+      response.setHeader("Allow", "GET");
+      send(response, 405, "text/plain; charset=utf-8", "Method not allowed");
+      return;
+    }
+
     const url = parseTarget(request.url, port);
     if (url === undefined) {
       send(response, 400, "text/plain; charset=utf-8", "Bad request");
