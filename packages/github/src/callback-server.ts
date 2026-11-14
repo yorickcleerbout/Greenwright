@@ -37,11 +37,13 @@ const SECURITY_HEADERS = {
   Connection: "close",
 } as const;
 
+/** GitHub requires the whole manifest flow to finish within an hour; waiting longer is pointless. */
+const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
+
 /**
  * Starts the server on 127.0.0.1, on a port the operating system picks.
  * Only this machine can reach 127.0.0.1, never the network.
  */
-
 /** Shown in the browser once the App exists. */
 const DONE = "Your Greenwright GitHub App has been created. You can close this tab and return to the terminal.";
 
@@ -54,12 +56,16 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
   const code = new Promise<Result<string>>((resolve) => {
     settle = resolve;
   });
+
   let finished = false;
+  let timer: NodeJS.Timeout | undefined;
+
   const finish = (result: Result<string>): void => {
     if (finished) {
       return;
     }
     finished = true;
+    clearTimeout(timer);
     settle(result);
     server.close();
   };
@@ -115,6 +121,13 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
 
   const address = server.address();
   port = typeof address === "object" && address !== null ? address.port : 0;
+
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  timer = setTimeout(() => {
+    finish({ ok: false, error: `GitHub did not call back within ${Math.round(timeoutMs / 60_000)} minutes` });
+  }, timeoutMs);
+  // unref: this timer alone must not keep Node running once everything else is done.
+  timer.unref();
 
   return {
     port,
