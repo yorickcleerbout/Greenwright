@@ -4,3 +4,6 @@ export type { GitHubAppManifest } from "./manifest.js";
 export type { Result } from "./result.js";
 export { registrationPage, registrationUrl } from "./registration.js";
 export type { AppOwner } from "./registration.js";
+export { checkCallback, createState } from "./callback.js";
+export { startCallbackServer } from "./callback-server.js";
+export type { CallbackServer, CallbackServerOptions } from "./callback-server.js";

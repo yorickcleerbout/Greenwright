@@ -1,0 +1,106 @@
+// A tiny, short-lived web server on this machine for the browser half of the manifest flow.
+import { createServer, type ServerResponse } from "node:http";
+import { checkCallback } from "./callback.js";
+import type { Result } from "./result.js";
+
+/** What startCallbackServer needs to know. */
+export interface CallbackServerOptions {
+  /** The state createState() made for this run. */
+  readonly state: string;
+  /** Builds the registration page once the port is known (the manifest's redirect URL needs it). */
+  readonly page: (port: number) => string;
+}
+
+/** A running callback server. */
+export interface CallbackServer {
+  /** The port the operating system chose for the server. */
+  readonly port: number;
+  /** Settles once: with the code from the first valid callback, or with an error. */
+  readonly code: Promise<Result<string>>;
+  /** Stops the server; a `code` that has not settled yet settles with an error. */
+  close(): void;
+}
+
+/**
+ * Sent with every response. The page needs no scripts, styles or images, so
+ * the Content-Security-Policy allows nothing at all, except posting its one
+ * form to github.com. Even if something were injected into the page, the
+ * browser would refuse to run it or to send data anywhere else.
+ */
+const SECURITY_HEADERS = {
+  "Content-Security-Policy": "default-src 'none'; form-action https://github.com; base-uri 'none'; frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  Connection: "close",
+} as const;
+
+/**
+ * Starts the server on 127.0.0.1, on a port the operating system picks.
+ * Only this machine can reach 127.0.0.1, never the network.
+ */
+
+/** Shown in the browser once the App exists. */
+const DONE = "Your Greenwright GitHub App has been created. You can close this tab and return to the terminal.";
+
+export async function startCallbackServer(options: CallbackServerOptions): Promise<CallbackServer> {
+  let port = 0;
+
+  // `code` is a promise that this function settles itself, exactly once:
+  // either with the first valid callback, or when the server is closed.
+  let settle: (result: Result<string>) => void = () => {};
+  const code = new Promise<Result<string>>((resolve) => {
+    settle = resolve;
+  });
+  let finished = false;
+  const finish = (result: Result<string>): void => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    settle(result);
+    server.close();
+  };
+
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+    if (url.pathname === "/") {
+      send(response, 200, "text/html; charset=utf-8", options.page(port));
+      return;
+    }
+    if (url.pathname === "/callback") {
+      const result = checkCallback(url, options.state);
+      if (!result.ok) {
+        // Refuse, but keep waiting: a stray or forged request must not end the
+        // flow, and it cannot complete it either without the right state.
+        send(response, 400, "text/plain; charset=utf-8", `Greenwright refused this callback: ${result.error}`);
+        return;
+      }
+      send(response, 200, "text/plain; charset=utf-8", DONE);
+      finish(result);
+      return;
+    }
+    send(response, 404, "text/plain; charset=utf-8", "Not found");
+  });
+
+  // Port 0 asks the operating system for any free port.
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  const address = server.address();
+  port = typeof address === "object" && address !== null ? address.port : 0;
+
+  return {
+    port,
+    code,
+    close: () => finish({ ok: false, error: "greenwright init was stopped before GitHub called back" }),
+  };
+}
+
+/** Writes a complete response with the security headers. */
+function send(response: ServerResponse, status: number, contentType: string, body: string): void {
+  response.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": contentType });
+  response.end(body);
+}
