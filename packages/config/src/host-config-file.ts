@@ -79,10 +79,12 @@ export const PRIVATE_KEY_PATH_VARIABLE = "GREENWRIGHT_PRIVATE_KEY_PATH";
 
 /**
  * The private key's path: the environment variable when it is set, otherwise
- * `configured` (from the host config, or the default during init).
- *
- * Stub: ignores the environment.
+ * `configured` (from the host config, or the default during init). The
+ * variable holds a *path*, never the key itself: environment variables are
+ * easy to leak (other processes, crash reports, debugging output).
  */
-export function privateKeyPathFrom(_env: Readonly<Record<string, string | undefined>>, configured: string): string {
-  return configured;
+export function privateKeyPathFrom(env: Readonly<Record<string, string | undefined>>, configured: string): string {
+  const override = env[PRIVATE_KEY_PATH_VARIABLE];
+  // An empty variable counts as unset: `VAR= greenwright ...` is a common way to clear one.
+  return override !== undefined && override !== "" ? override : configured;
 }
