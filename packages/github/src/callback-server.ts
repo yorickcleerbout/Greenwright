@@ -63,6 +63,16 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
   };
 
   const server = createServer((request, response) => {
+    // DNS rebinding: a web page can make the browser send requests to this
+    // server under the page's own domain name (re-pointed to 127.0.0.1), and
+    // then read the answers, including the state inside the page. Those
+    // requests carry the page's name in the Host header, so anything not
+    // addressed to exactly "127.0.0.1:<port>" is refused before anything else.
+    if (request.headers.host !== `127.0.0.1:${port}`) {
+      send(response, 421, "text/plain; charset=utf-8", "Misdirected request");
+      return;
+    }
+    
     const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
     if (url.pathname === "/") {
       send(response, 200, "text/html; charset=utf-8", options.page(port));
