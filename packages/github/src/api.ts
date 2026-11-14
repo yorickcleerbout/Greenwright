@@ -22,11 +22,27 @@ export interface GitHubResponse {
 /** GitHub's REST API. */
 const API = "https://api.github.com";
 
+/** How long to wait for GitHub before giving up. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * An API path: "/" followed by path segments of safe characters. No "//",
+ * no "." or ".." segments, no "?", "#", "%" or spaces: nothing that could
+ * change which endpoint is called. Paths are built from checked parts, and
+ * this is the last check before they become a URL.
+ */
+const API_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]+)+$/;
+
 /**
  * Sends one request to GitHub's REST API. Any HTTP answer is a successful
  * result, whatever its status: callers decide what each status means.
+ * Never throws, and never puts the token in an error message.
  */
 export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest): Promise<Result<GitHubResponse>> {
+  if (!API_PATH.test(request.path)) {
+    return { ok: false, error: `refusing to call GitHub with the path "${request.path}"` };
+  }
+
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -39,10 +55,25 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetchImpl(`${API}${request.path}`, {
-    method: request.method,
-    headers,
-    ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-  });
-  return { ok: true, value: { status: response.status, body: await response.json() } };
+  let response: Response;
+  try {
+    response = await fetchImpl(`${API}${request.path}`, {
+      method: request.method,
+      headers,
+      ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return { ok: false, error: `could not reach GitHub: ${error instanceof Error ? error.message : String(error)}` };
+  }
+
+  // Error pages (a 502 from a proxy, say) are often HTML, not JSON. That is
+  // not a failure of the call: the status still says what happened.
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  return { ok: true, value: { status: response.status, body } };
 }
