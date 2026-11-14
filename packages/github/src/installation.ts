@@ -14,15 +14,37 @@ export interface Installation {
   readonly account: string;
 }
 
-/**
- * Finds the App's installation that covers a repository.
- *
- * Stub: finds nothing.
- */
+const InstallationSchema = z.object({
+  id: z.number().int().positive(),
+  account: z.object({ login: z.string().min(1) }),
+});
+
+/** Finds the App's installation that covers a repository. Never throws. */
 export async function getRepoInstallation(
-  _jwt: string,
-  _repo: RepoRef,
-  _fetchImpl: typeof fetch = fetch,
+  jwt: string,
+  repo: RepoRef,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<Installation>> {
-  return { ok: false, error: "not implemented yet" };
+  const response = await callGitHub(fetchImpl, {
+    method: "GET",
+    path: `/repos/${repo.owner}/${repo.name}/installation`,
+    token: jwt,
+  });
+  if (!response.ok) {
+    return response;
+  }
+
+  const { status, body } = response.value;
+  if (status === 404) {
+    return { ok: false, error: `the App is not installed on ${repo.owner}/${repo.name}, or that repository does not exist` };
+  }
+  if (status !== 200) {
+    return { ok: false, error: `GitHub answered the installation lookup with HTTP ${status}` };
+  }
+
+  const parsed = InstallationSchema.safeParse(body);
+  if (!parsed.success) {
+    return { ok: false, error: "GitHub's answer did not describe an installation" };
+  }
+  return { ok: true, value: { id: parsed.data.id, account: parsed.data.account.login } };
 }
