@@ -56,4 +56,12 @@ describe("getApp", () => {
     const { fetchImpl } = fakeFetch(status, body);
     expect(await getApp("jwt-for-tests", fetchImpl)).toMatchObject({ ok: false });
   });
+
+    it("says when GitHub knows no App with that ID", async () => {
+    const { fetchImpl } = fakeFetch(404, { message: "Integration not found" });
+    expect(await getApp("jwt-for-tests", fetchImpl)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("github.app_id"),
+    });
+  });
 });
