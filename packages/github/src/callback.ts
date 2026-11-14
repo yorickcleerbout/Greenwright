@@ -14,7 +14,7 @@ export function createState(): string {
  * The temporary code is placed in an API path (/app-manifests/{code}/conversions),
  * so it may only contain characters that cannot change that path.
  */
-const CODE = /^[A-Za-z0-9_-]{1,128}$/;
+export const MANIFEST_CODE = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** Checks the URL GitHub sent the browser back to, and returns the code in it. */
 export function checkCallback(url: URL, expectedState: string): Result<string> {
@@ -29,7 +29,7 @@ export function checkCallback(url: URL, expectedState: string): Result<string> {
   }
 
   const [code] = codes;
-  if (codes.length !== 1 || code === undefined || !CODE.test(code)) {
+  if (codes.length !== 1 || code === undefined || !MANIFEST_CODE .test(code)) {
     return { ok: false, error: "GitHub's callback did not contain a valid code" };
   }
 
