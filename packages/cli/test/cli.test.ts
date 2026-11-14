@@ -37,4 +37,16 @@ describe("runCli", () => {
     expect(await runCli(["init", "--usr", "yorick"], deps)).toBe(2);
     expect(printed[0]).toMatch(/^✗ /);
   });
+
+  
+  it("runs check, which reports a missing setup instead of calling GitHub", async () => {
+    const { deps, printed } = recordingDeps();
+    expect(await runCli(["check"], deps)).toBe(1);
+    expect(printed.join("\n")).toContain("run greenwright init first");
+  });
+
+  it("refuses check with arguments", async () => {
+    const { deps } = recordingDeps();
+    expect(await runCli(["check", "--now"], deps)).toBe(2);
+  });
 });
