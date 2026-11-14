@@ -7,11 +7,11 @@ describe("buildManifest", () => {
   it("describes a private App that sends the browser back to this machine", () => {
     expect(manifest).toEqual({
       name: "Greenwright (acme)",
-      url: "https://github.com/greenwright/greenwright",
+      url: "https://github.com/GreenWright/greenwright",
       description: expect.any(String),
       public: false,
       redirect_url: "http://127.0.0.1:43210/callback",
-      hook_attributes: { url: "https://github.com/greenwright/greenwright", active: false },
+      hook_attributes: { url: "https://github.com/GreenWright/greenwright", active: false },
       default_permissions: {
         contents: "write",
         issues: "write",

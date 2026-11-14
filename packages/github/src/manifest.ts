@@ -40,18 +40,22 @@ export interface GitHubAppManifest {
 }
 
 /**
- * The manifest for a user's own Greenwright App.
- *
- * Stub: an empty manifest.
+ * The manifest for a user's own Greenwright App. GitHub sends the browser
+ * back to `http://127.0.0.1:<callbackPort>/callback` once the App exists.
  */
-export function buildManifest(_name: string, _callbackPort: number): GitHubAppManifest {
+export function buildManifest(name: string, callbackPort: number): GitHubAppManifest {
   return {
-    name: "",
-    url: "",
-    description: "",
-    public: true,
-    redirect_url: "",
-    hook_attributes: { url: "", active: true },
+    name,
+    url: GREENWRIGHT_HOMEPAGE,
+    description: "Turns labelled issues into reviewed, test-driven pull requests. Runs on its owner's machine.",
+    // Private: only the account that creates it can install it.
+    public: false,
+    // 127.0.0.1, not "localhost": "localhost" can resolve to another address
+    // (an IPv6 one, or anything a hosts file says), 127.0.0.1 cannot.
+    redirect_url: `http://127.0.0.1:${callbackPort}/callback`,
+    // Polling is the default, so the webhook starts switched off. GitHub
+    // requires a URL even then; nothing is ever delivered to it while inactive.
+    hook_attributes: { url: GREENWRIGHT_HOMEPAGE, active: false },
     default_permissions: APP_PERMISSIONS,
     default_events: APP_EVENTS,
   };
