@@ -10,10 +10,41 @@ export const DEFAULT_HOST_CONFIG_PATH = "~/.greenwright/config.yml";
 export const DEFAULT_PRIVATE_KEY_PATH = "~/.greenwright/app.pem";
 
 /**
- * The text of a first host config, with Greenwright's starting values.
- *
- * Stub: an empty file.
+ * The text of a first host config, with Greenwright's starting values written
+ * out in full (the host config has no hidden defaults) and comments that
+ * explain them. parseHostConfig accepts everything this produces.
  */
-export function renderHostConfig(_settings: { readonly appId: number; readonly privateKeyPath: string }): string {
-  return "";
+export function renderHostConfig(settings: { readonly appId: number; readonly privateKeyPath: string }): string {
+  return [
+    "# Greenwright host config: the ceiling for every repository this machine serves.",
+    "# Written by `greenwright init`. Repo configs can only make these values stricter.",
+    "version: 1",
+    "",
+    "github:",
+    `  app_id: ${settings.appId}`,
+    // JSON.stringify writes a double-quoted string with escapes, which is
+    // also valid YAML: any path (spaces, colons, quotes, #) stays intact.
+    `  private_key_path: ${JSON.stringify(settings.privateKeyPath)}`,
+    "",
+    "# Per issue: tokens sent to and from models, money spent on them, and wall-clock time.",
+    "limits:",
+    "  max_tokens_per_issue: 3000000",
+    "  max_cost_usd_per_issue: 40",
+    "  max_runtime_minutes: 90",
+    "",
+    "gates:",
+    "  spec_approval: true",
+    "",
+    "tdd:",
+    "  enforce: strict",
+    "",
+    "policy:",
+    "  protected_paths: []",
+    "",
+    "# The repositories this machine serves, for example:",
+    "#   acme/shop:",
+    "#     allowed_providers: [anthropic]",
+    "repos: {}",
+    "",
+  ].join("\n");
 }
