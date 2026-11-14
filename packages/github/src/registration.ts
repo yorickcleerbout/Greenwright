@@ -24,11 +24,38 @@ export function registrationUrl(owner: AppOwner, state: string): Result<string> 
   return { ok: true, value: url.toString() };
 }
 
+
 /**
  * The local page that sends the manifest to GitHub when the user clicks its button.
- *
- * Stub: an empty page.
+ * It contains no JavaScript at all: a plain form is all the manifest flow needs.
  */
-export function registrationPage(_manifest: GitHubAppManifest, _actionUrl: string): string {
-  return "";
+export function registrationPage(manifest: GitHubAppManifest, actionUrl: string): string {
+  return [
+    "<!doctype html>",
+    '<html lang="en">',
+    '<head><meta charset="utf-8"><title>Create your Greenwright GitHub App</title></head>',
+    "<body>",
+    "<h1>Create your Greenwright GitHub App</h1>",
+    "<p>GitHub shows you the App's name and permissions before anything is created.</p>",
+    `<form action="${escapeHtml(actionUrl)}" method="post">`,
+    `<input type="hidden" name="manifest" value="${escapeHtml(JSON.stringify(manifest))}">`,
+    '<button type="submit">Continue on GitHub</button>',
+    "</form>",
+    "</body>",
+    "</html>",
+  ].join("\n");
+}
+
+/**
+ * Makes text safe to place inside an HTML attribute value. Without it, a
+ * quote in the text would end the attribute early, and whatever followed
+ * would be read as HTML (the classic cross-site scripting bug).
+ */
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
