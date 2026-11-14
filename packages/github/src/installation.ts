@@ -71,18 +71,50 @@ export interface InstallationToken {
   readonly repository: string;
 }
 
+
+const TokenSchema = z.object({
+  // No length rule: GitHub's token format has changed before and may again.
+  token: z.string().min(1),
+  expires_at: z.iso.datetime(),
+  permissions: z.record(z.string(), z.enum(["read", "write", "admin"])),
+  repositories: z.array(z.object({ name: z.string() })).optional(),
+});
+
 /**
  * Asks GitHub for an installation token that can only access `repo`, with
- * only `permissions`.
- *
- * Stub: refuses.
+ * only `permissions`. Never throws, and never puts the token in a message.
  */
 export async function createInstallationToken(
-  _jwt: string,
-  _installation: Installation,
-  _repo: RepoRef,
-  _permissions: TokenPermissions,
-  _fetchImpl: typeof fetch = fetch,
+  jwt: string,
+  installation: Installation,
+  repo: RepoRef,
+  permissions: TokenPermissions,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<InstallationToken>> {
-  return { ok: false, error: "not implemented yet" };
+  const response = await callGitHub(fetchImpl, {
+    method: "POST",
+    path: `/app/installations/${installation.id}/access_tokens`,
+    token: jwt,
+    body: { repositories: [repo.name], permissions },
+  });
+  if (!response.ok) {
+    return response;
+  }
+  if (response.value.status !== 201) {
+    return { ok: false, error: `GitHub refused the token request (HTTP ${response.value.status})` };
+  }
+
+  const parsed = TokenSchema.safeParse(response.value.body);
+  if (!parsed.success) {
+    return { ok: false, error: "GitHub's answer did not contain a token" };
+  }
+  return {
+    ok: true,
+    value: {
+      token: parsed.data.token,
+      expiresAtMs: Date.parse(parsed.data.expires_at),
+      permissions: parsed.data.permissions as TokenPermissions,
+      repository: repo.name,
+    },
+  };
 }
