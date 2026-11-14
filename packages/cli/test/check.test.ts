@@ -38,30 +38,71 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+/** A test-only installation token, in GitHub's newer, longer format. */
+const TOKEN = "ghs_123456_eyJ0ZXN0LW9ubHkiOiJub3QgYSByZWFsIHRva2VuIn0.test-only-signature";
+
+/** What the fake GitHub should do. */
+interface FakeOptions {
+  /** The status for GET /app; anything but 200 refuses. */
+  appStatus?: number;
+  /** Whether the App is installed on acme/shop. */
+  installed?: boolean;
+}
+
 /**
- * A fake GitHub that does what the real one does with an App JWT: check its
- * signature against the App's public key, and that it names App 123456.
+ * A fake GitHub that does what the real one does with an App JWT (check its
+ * signature against the App's public key, and that it names App 123456), and
+ * answers the four requests Greenwright makes: the App, the installation, the
+ * token, and the repository (which needs that token).
  */
-function fakeGitHub(status = 200) {
+function fakeGitHub({ appStatus = 200, installed = true }: FakeOptions = {}) {
   const printed: string[] = [];
   const requests: string[] = [];
+  const tokenBodies: unknown[] = [];
+
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
   const deps: CheckDeps = {
     home,
     env: {},
     print: (line) => printed.push(line),
     fetch: async (input, init) => {
-      requests.push(String(input));
-      const jwt = (new Headers(init?.headers).get("authorization") ?? "").replace(/^Bearer /, "");
-      const [header = "", payload = "", signature = ""] = jwt.split(".");
+      const url = String(input);
+      requests.push(url);
+      const bearer = (new Headers(init?.headers).get("authorization") ?? "").replace(/^Bearer /, "");
+
+      // The repository itself is read with the installation token, not the JWT.
+      if (url === "https://api.github.com/repos/acme/shop") {
+        return bearer === TOKEN ? reply(200, { full_name: "acme/shop" }) : reply(401, { message: "Bad credentials" });
+      }
+
+      const [header = "", payload = "", signature = ""] = bearer.split(".");
       const signed = verify("sha256", Buffer.from(`${header}.${payload}`), PUBLIC_KEY, Buffer.from(signature, "base64url"));
-      const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { iss?: unknown };
-      const accepted = signed && claims.iss === "123456";
-      return accepted
-        ? new Response(JSON.stringify(APP), { status })
-        : new Response(JSON.stringify({ message: "bad credentials" }), { status: 401 });
+      const claims = signed ? (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { iss?: unknown }) : {};
+      if (claims.iss !== "123456") {
+        return reply(401, { message: "A JSON web token could not be decoded" });
+      }
+
+      switch (url) {
+        case "https://api.github.com/app":
+          return reply(appStatus, APP);
+        case "https://api.github.com/repos/acme/shop/installation":
+          return installed ? reply(200, { id: 4242, account: { login: "acme" } }) : reply(404, { message: "Not Found" });
+        case "https://api.github.com/app/installations/4242/access_tokens":
+          tokenBodies.push(JSON.parse(String(init?.body)));
+          return reply(201, {
+            token: TOKEN,
+            expires_at: "2026-11-14T13:00:00Z",
+            permissions: { metadata: "read" },
+            repository_selection: "selected",
+            repositories: [{ name: "shop" }],
+          });
+        default:
+          return reply(404, { message: "Not Found" });
+      }
     },
   };
-  return { deps, printed, requests };
+  return { deps, printed, requests, tokenBodies };
 }
 
 describe("runCheck", () => {
