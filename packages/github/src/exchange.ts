@@ -22,9 +22,20 @@ export type CreatedApp = z.infer<typeof CreatedAppSchema>;
 
 /**
  * Trades the one-time code from GitHub's callback for the new App's details.
- *
- * Stub: refuses every code.
+ * `fetchImpl` is the HTTP client; tests pass a fake one, so they never call GitHub.
  */
-export async function exchangeCode(_code: string, _fetchImpl: typeof fetch = fetch): Promise<Result<CreatedApp>> {
-  return { ok: false, error: "not implemented yet" };
+export async function exchangeCode(code: string, fetchImpl: typeof fetch = fetch): Promise<Result<CreatedApp>> {
+  const response = await fetchImpl(`https://api.github.com/app-manifests/${code}/conversions`, {
+    method: "POST",
+    headers: {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "greenwright",
+    },
+  });
+  const parsed = CreatedAppSchema.safeParse(await response.json());
+  if (!parsed.success) {
+    return { ok: false, error: "GitHub's answer did not contain a complete App" };
+  }
+  return { ok: true, value: parsed.data };
 }
