@@ -38,12 +38,65 @@ export interface InitDeps {
   readonly browser: (url: string) => void | Promise<void>;
 }
 
-/**
- * Runs `greenwright init` and returns the process exit code (0 means success).
- *
- * Stub: fails straight away.
- */
-export async function runInit(_options: InitOptions, deps: InitDeps): Promise<number> {
-  deps.print("not implemented yet");
-  return 1;
+
+/** Runs `greenwright init` and returns the process exit code (0 means success). */
+export async function runInit(options: InitOptions, deps: InitDeps): Promise<number> {
+  const { print } = deps;
+  const keyPath = privateKeyPathFrom(deps.env, DEFAULT_PRIVATE_KEY_PATH);
+  const state = createState();
+  const address = registrationUrl(options.owner, state);
+  if (!address.ok) {
+    print(`✗ ${address.error}`);
+    return 1;
+  }
+  const action = address.value;
+
+  // The browser half: a local page with one button, and GitHub's callback.
+  const server = await startCallbackServer({
+    state,
+    page: (port) => registrationPage(buildManifest(appName(options.login), port), action),
+  });
+  const local = `http://127.0.0.1:${server.port}/`;
+  print(`Open ${local} in your browser and follow the steps on GitHub.`);
+  print("Waiting for GitHub (at most one hour; press Ctrl+C to stop)...");
+  await deps.browser(local);
+
+  const code = await server.code;
+  if (!code.ok) {
+    print(`✗ ${code.error}`);
+    return 1;
+  }
+
+  // The exchange: GitHub hands over the new App and its private key, once.
+  const created = await exchangeCode(code.value, deps.fetch);
+  if (!created.ok) {
+    print(`✗ ${created.error}`);
+    return 1;
+  }
+  const app = created.value;
+
+  const key = await writeNewPrivateKey(keyPath, app.pem, { home: deps.home });
+  if (!key.ok) {
+    // The App exists, but without its key nobody can use it: say how to clean up.
+    print(`✗ GitHub created ${app.name}, but its private key could not be saved: ${key.errors[0]?.message ?? ""}`);
+    print("  Delete that App on GitHub (its settings page, under Advanced) and run greenwright init again.");
+    return 1;
+  }
+
+  const config = await writeNewHostConfig(
+    DEFAULT_HOST_CONFIG_PATH,
+    renderHostConfig({ appId: app.id, privateKeyPath: keyPath }),
+    { home: deps.home },
+  );
+  if (!config.ok) {
+    print(`✗ ${app.name} and its key are ready, but the host config could not be written: ${config.errors[0]?.message ?? ""}`);
+    return 1;
+  }
+
+  print(`✓ Created ${app.name} (App ID ${app.id})`);
+  print(`✓ Saved its private key to ${key.value}`);
+  print(`✓ Wrote the host config to ${config.value}`);
+  print("");
+  print(`Next: install the App on the repositories Greenwright may work on: ${app.html_url}/installations/new`);
+  return 0;
 }
