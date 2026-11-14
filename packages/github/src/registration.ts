@@ -23,3 +23,12 @@ export function registrationUrl(owner: AppOwner, state: string): Result<string> 
   url.searchParams.set("state", state);
   return { ok: true, value: url.toString() };
 }
+
+/**
+ * The local page that sends the manifest to GitHub when the user clicks its button.
+ *
+ * Stub: an empty page.
+ */
+export function registrationPage(_manifest: GitHubAppManifest, _actionUrl: string): string {
+  return "";
+}

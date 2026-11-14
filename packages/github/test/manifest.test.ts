@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appName, buildManifest } from "../src/index.js";
+import { appName, buildManifest, registrationPage, registrationUrl } from "../src/index.js";
 
 describe("buildManifest", () => {
   const manifest = buildManifest("Greenwright (acme)", 43_210);
@@ -45,5 +45,34 @@ describe("appName", () => {
     const name = appName("a-very-long-organization-name-indeed");
     expect(name).toBe("Greenwright (a-very-long-organiza)");
     expect(name.length).toBeLessThanOrEqual(34);
+  });
+});
+
+
+describe("registrationPage", () => {
+  const action = "https://github.com/settings/apps/new?state=s3cr3t";
+
+  it("posts the manifest to GitHub from a plain form", () => {
+    const page = registrationPage(buildManifest("Greenwright (acme)", 43_210), action);
+    expect(page).toContain('<form action="https://github.com/settings/apps/new?state=s3cr3t" method="post">');
+    expect(page).toContain('<input type="hidden" name="manifest" value="');
+    expect(page).not.toContain("<script");
+  });
+
+  it("escapes the manifest, so no text in it can break out of the form", () => {
+    const manifest = { ...buildManifest("Greenwright (acme)", 43_210), description: `"><script>alert(1)</script>'&` };
+    const page = registrationPage(manifest, action);
+
+    expect(page).not.toContain("<script");
+    // Reading the attribute back the way a browser would gives the exact manifest.
+    const value = /name="manifest" value="([^"]*)"/.exec(page)?.[1] ?? "";
+    expect(value).not.toBe("");
+    const decoded = value
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#39;", "'")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&");
+    expect(JSON.parse(decoded)).toEqual(manifest);
   });
 });
