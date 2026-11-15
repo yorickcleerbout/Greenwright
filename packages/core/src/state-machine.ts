@@ -56,10 +56,15 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       if (event.type === "baseline.green") return to({ kind: "spec-and-plan" });
       break;
     case "spec-and-plan":
-      if (event.type === "spec.ready") return to({ kind: "awaiting-spec-approval", specHash: event.specHash });
+      if (event.type === "spec.ready") {
+        return event.needsApproval
+          ? to({ kind: "awaiting-spec-approval", specHash: event.specHash })
+          : to({ kind: "build", specHash: event.specHash });
+      }
       break;
     case "awaiting-spec-approval":
-      if (event.type === "command.approve") return to({ kind: "build", specHash: state.specHash });
+      if (event.type === "command.approve") return approve(state.specHash, event.specHash);
+      if (event.type === "command.revise") return to({ kind: "spec-and-plan" });
       break;
     case "build":
       if (event.type === "pr.opened") return to({ kind: "review", specHash: state.specHash });
@@ -70,8 +75,40 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
     case "awaiting-pr-approval":
       if (event.type === "pr.merged") return to({ kind: "merged" });
       break;
+    case "needs-info":
+    case "blocked":
+    case "failed":
+    case "merged":
+    case "declined":
+    case "cancelled":
+      break;
+    default:
+      // If a new state is added to IssueState without a case here, this line
+      // stops compiling: `state` would no longer be `never`.
+      return assertNever(state);
   }
   return refuse(state, event);
+}
+
+/** The shortest prefix of a spec hash an approval may use: the 12 characters shown to maintainers. */
+const MIN_APPROVAL_PREFIX = 12;
+
+/**
+ * An approval names the spec it approves (ADR-0005). It counts only for the
+ * spec that is waiting: the full hash, or at least its first 12 characters.
+ */
+function approve(waiting: string, approved: string): Transition {
+  if (approved.length < MIN_APPROVAL_PREFIX || !waiting.startsWith(approved)) {
+    return {
+      ok: false,
+      error: `the approval for spec ${approved} does not match the spec waiting for approval (${waiting.slice(0, MIN_APPROVAL_PREFIX)})`,
+    };
+  }
+  return to({ kind: "build", specHash: waiting });
+}
+
+function assertNever(value: never): never {
+  throw new Error(`unexpected state ${JSON.stringify(value)}`);
 }
 
 function to(state: IssueState): Transition {
