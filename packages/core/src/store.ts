@@ -88,6 +88,12 @@ const IssueRow = z.object({
   lease_expires_at: z.number().nullable(),
 });
 
+/** A lease holder's name: short, and only characters that are safe in logs and messages. */
+const HOLDER = /^[A-Za-z0-9._:-]{1,100}$/;
+
+/** The longest lease Greenwright gives out. A worker that disappears blocks an issue at most this long. */
+const MAX_LEASE_MS = 60 * 60 * 1000;
+
 /** "owner/name" in GitHub's characters, after lower-casing. */
 const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
 /**
@@ -222,6 +228,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       if (!key.ok) {
         return key;
       }
+      const checked = checkLease(holder, ttlMs);
+      if (!checked.ok) {
+        return checked;
+      }
       return transaction(db, () => {
         const stored = readTracked(key.value);
         if (!stored.ok) {
@@ -242,6 +252,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       if (!key.ok) {
         return key;
       }
+      const checked = checkLease(holder, ttlMs);
+      if (!checked.ok) {
+        return checked;
+      }
       return transaction(db, () => {
         const stored = readTracked(key.value);
         if (!stored.ok) {
@@ -261,6 +275,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       const key = normaliseKey(raw);
       if (!key.ok) {
         return key;
+      }
+      const checked = checkLease(holder, 1);
+      if (!checked.ok) {
+        return checked;
       }
       return transaction(db, () => {
         const stored = readTracked(key.value);
@@ -295,6 +313,18 @@ function normaliseKey(key: IssueKey): StoreResult<Key> {
     return fail(`"${key.repo}#${key.number}" is not an issue as owner/name#number`);
   }
   return { ok: true, value: { repo, number: key.number } };
+}
+
+/** A lease request that makes sense: a valid holder name, and a whole number of milliseconds up to an hour. */
+function checkLease(holder: string, ttlMs: number): StoreResult<undefined> {
+  if (!HOLDER.test(holder)) {
+    return fail(`"${holder}" is not a valid lease holder name`);
+  }
+  // "Not within range" on purpose, so that NaN is refused too (Step 5).
+  if (!(Number.isSafeInteger(ttlMs) && ttlMs > 0 && ttlMs <= MAX_LEASE_MS)) {
+    return fail(`a lease lasts from 1 millisecond to ${MAX_LEASE_MS / 60_000} minutes, not ${ttlMs}`);
+  }
+  return { ok: true, value: undefined };
 }
 
 /**
