@@ -87,4 +87,21 @@ describe("callGitHub", () => {
     });
     expect(calls[0]?.url).toBe("https://api.github.com/repos/acme/shop/issues?labels=wright&state=open&note=a%26b%3Dc+d");
   });
+
+  
+  it("sends an ETag from an earlier answer, and returns the new one", async () => {
+    const { fetchImpl, calls } = fakeFetch(200, "[]", { etag: '"new-etag"' });
+    const result = await callGitHub(fetchImpl, { method: "GET", path: "/app", token: "t", ifNoneMatch: '"old-etag"' });
+
+    expect(new Headers(calls[0]?.init?.headers).get("if-none-match")).toBe('"old-etag"');
+    expect(result).toEqual({ ok: true, value: { status: 200, body: [], etag: '"new-etag"' } });
+  });
+
+  it("returns a 304 Not Modified, which has no body", async () => {
+    const { fetchImpl } = fakeFetch(304, null, { etag: '"same-etag"' });
+    await expect(callGitHub(fetchImpl, { method: "GET", path: "/app", token: "t", ifNoneMatch: '"same-etag"' })).resolves.toEqual({
+      ok: true,
+      value: { status: 304, body: undefined, etag: '"same-etag"' },
+    });
+  });
 });

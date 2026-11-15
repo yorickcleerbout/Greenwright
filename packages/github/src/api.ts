@@ -13,12 +13,16 @@ export interface GitHubRequest {
   readonly body?: unknown;
   /** Query parameters, encoded by URLSearchParams so that no value can break out of its parameter. */
   readonly query?: Readonly<Record<string, string>>;
+    /** An ETag from an earlier answer: GitHub answers 304 Not Modified if nothing changed since. */
+  readonly ifNoneMatch?: string;
 }
 
 /** What came back: the HTTP status, and the body if it was JSON (otherwise undefined). */
 export interface GitHubResponse {
   readonly status: number;
   readonly body: unknown;
+  /** The answer's ETag, if GitHub sent one: pass it as ifNoneMatch next time. */
+  readonly etag?: string;
 }
 
 /** GitHub's REST API. */
