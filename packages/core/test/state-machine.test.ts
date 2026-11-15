@@ -86,4 +86,40 @@ describe("transition", () => {
       expect(transition(state, event)).toEqual({ ok: true, state: next });
     });
   });
+
+  describe("failing, retrying and cancelling", () => {
+    it("remembers where a run failed, and resumes there on /wright retry", () => {
+      const building: IssueState = { kind: "build", specHash: HASH };
+      const failed = transition(building, { type: "run.failed", reason: "budget exhausted" });
+
+      expect(failed).toEqual({ ok: true, state: { kind: "failed", from: building, reason: "budget exhausted" } });
+      expect(failed.ok && transition(failed.state, { type: "command.retry" })).toEqual({ ok: true, state: building });
+    });
+
+    it.each<IssueState>([
+      { kind: "needs-info" },
+      { kind: "awaiting-spec-approval", specHash: HASH },
+      { kind: "blocked", reason: "2 tests fail" },
+    ])("refuses run.failed while waiting for a person (%j): no work is running", (state) => {
+      expect(transition(state, { type: "run.failed", reason: "?" })).toMatchObject({ ok: false });
+    });
+
+    it.each<IssueState>([
+      { kind: "intake" },
+      { kind: "needs-info" },
+      { kind: "build", specHash: HASH },
+      { kind: "awaiting-pr-approval", specHash: HASH },
+      { kind: "failed", from: { kind: "build", specHash: HASH }, reason: "budget exhausted" },
+    ])("cancels from %j on /wright cancel", (state) => {
+      expect(transition(state, { type: "command.cancel" })).toEqual({ ok: true, state: { kind: "cancelled" } });
+    });
+
+    it.each<IssueState>([{ kind: "merged" }, { kind: "declined" }, { kind: "cancelled" }])(
+      "accepts nothing once the run is over (%j), not even a cancel or a retry",
+      (state) => {
+        expect(transition(state, { type: "command.cancel" })).toMatchObject({ ok: false });
+        expect(transition(state, { type: "command.retry" })).toMatchObject({ ok: false });
+      },
+    );
+  });
 });
