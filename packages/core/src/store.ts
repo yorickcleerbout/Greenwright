@@ -38,23 +38,29 @@ export interface Store {
   close(): void;
 }
 
-/** The database layout this code expects; kept in SQLite's user_version. */
-const SCHEMA_VERSION = 1;
-
 /**
+ * How to get from each layout to the next: MIGRATIONS[n] turns layout n into
+ * layout n + 1. A new store is simply an old one with nothing in it, so it
+ * takes the same steps, and every step is exercised by every new store.
  * STRICT makes SQLite enforce the column types (by default it would store
  * text in an INTEGER column without complaint).
  */
-const SCHEMA = `
-  CREATE TABLE issues (
-    repo       TEXT    NOT NULL,
-    number     INTEGER NOT NULL,
-    state      TEXT    NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (repo, number)
-  ) STRICT;
-  PRAGMA user_version = ${SCHEMA_VERSION};
-`;
+const MIGRATIONS: readonly string[] = [
+  // 0 → 1: the issues and their states.
+  `CREATE TABLE issues (
+     repo       TEXT    NOT NULL,
+     number     INTEGER NOT NULL,
+     state      TEXT    NOT NULL,
+     updated_at INTEGER NOT NULL,
+     PRIMARY KEY (repo, number)
+   ) STRICT;`,
+  // 1 → 2: who holds each issue, and until when (a lease).
+  `ALTER TABLE issues ADD COLUMN lease_holder TEXT;
+   ALTER TABLE issues ADD COLUMN lease_expires_at INTEGER;`,
+];
+
+/** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
+const SCHEMA_VERSION = MIGRATIONS.length;
 
 /** One row of the issues table, as node:sqlite returns it. */
 const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.string(), updated_at: z.number() });
@@ -82,11 +88,14 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
     // defensive: SQL can then not be used to deliberately corrupt the file.
     db = new DatabaseSync(path, { defensive: true });
     const version = z.object({ user_version: z.number() }).parse(db.prepare("PRAGMA user_version").get()).user_version;
-    if (version === 0) {
-      db.exec(`BEGIN; ${SCHEMA} COMMIT;`);
-    } else if (version !== SCHEMA_VERSION) {
+      if (version > SCHEMA_VERSION) {
       db.close();
       return fail(`the store at ${path} was written by a different version of Greenwright (layout ${version})`);
+    }
+    // Each step runs in its own transaction, together with the new version
+    // number, so a store is never left half-way between two layouts.
+    for (let from = version; from < SCHEMA_VERSION; from += 1) {
+      db.exec(`BEGIN; ${MIGRATIONS[from]} PRAGMA user_version = ${from + 1}; COMMIT;`);
     }
   } catch (error) {
     return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
