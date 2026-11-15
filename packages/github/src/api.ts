@@ -11,6 +11,8 @@ export interface GitHubRequest {
   readonly token?: string;
   /** Sent as JSON when present. */
   readonly body?: unknown;
+  /** Query parameters, encoded by URLSearchParams so that no value can break out of its parameter. */
+  readonly query?: Readonly<Record<string, string>>;
 }
 
 /** What came back: the HTTP status, and the body if it was JSON (otherwise undefined). */

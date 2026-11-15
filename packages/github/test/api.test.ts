@@ -75,4 +75,16 @@ describe("callGitHub", () => {
     const result = callGitHub(failing, { method: "GET", path: "/app", token: "secret-token-for-tests" });
     await expect(result).resolves.toEqual({ ok: false, error: "could not reach GitHub: fetch failed" });
   });
+
+  
+  it("adds query parameters, encoded so that no value can add another", async () => {
+    const { fetchImpl, calls } = fakeFetch(200, "[]");
+    await callGitHub(fetchImpl, {
+      method: "GET",
+      path: "/repos/acme/shop/issues",
+      token: "t",
+      query: { labels: "wright", state: "open", note: "a&b=c d" },
+    });
+    expect(calls[0]?.url).toBe("https://api.github.com/repos/acme/shop/issues?labels=wright&state=open&note=a%26b%3Dc+d");
+  });
 });
