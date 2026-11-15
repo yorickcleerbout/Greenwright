@@ -53,7 +53,7 @@ Greenwright runs **fully locally** as a single Node.js process on the user's mac
 | Review gates | One Check Run per reviewer, required by rulesets pinned to the App as source | [0004](docs/adr/0004-check-runs-for-review-gates.md) |
 | Approvals | Spec approval bound to a spec hash; builder inputs frozen at approval | [0005](docs/adr/0005-approval-binding-and-frozen-inputs.md) |
 | Repo onboarding | `repo add` + onboarding PR; versioned config schema with pinned `extends` presets | [0006](docs/adr/0006-onboarding-and-config-versioning.md) |
-| State | GitHub as source of truth; idempotency markers on every write; SQLite as rebuildable cache | [0007](docs/adr/0007-idempotent-github-writes.md) |
+| State | GitHub as source of truth; idempotency markers on every write; built-in `node:sqlite` as rebuildable cache | [0007](docs/adr/0007-idempotent-github-writes.md), [0012](docs/adr/0012-built-in-sqlite-store.md) |
 | Development method | Red-green-refactor, enforced by a verifier that reads JUnit XML reports; baseline check first; red commits may add declaration stubs | [0008](docs/adr/0008-tdd-verification-with-junit-reports.md), [0011](docs/adr/0011-red-commits-may-add-declaration-stubs.md) |
 | Builder | Native agent loop by default; Claude Code, Codex CLI and Gemini CLI as optional engines after v1 | — |
 | Skills | Provider-neutral Markdown skills, overridable per repo; `AGENTS.md` read as repo context | — |
@@ -97,7 +97,7 @@ your machine (trusted, single-tenant host)
 
 **Sandbox manager.** Creates one container per agent run from the run's sandbox profile (Section 8.3), builds or selects the image (base image per ecosystem or the repo's devcontainer, Section 13.4), mounts the workspace, applies limits and the network, collects outputs and destroys the container.
 
-**Store.** SQLite holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). A Postgres store can be added later behind the same interface for multi-machine workers.
+**Store.** SQLite (Node's built-in `node:sqlite`, [ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). A Postgres store can be added later behind the same interface for multi-machine workers.
 
 **Audit log.** Append-only JSONL recording every GitHub write (target, marker, payload hash) and every model call (run, agent, model, tokens, cost — not content). Transcripts are stored separately with redaction and a retention period (Section 14).
 
@@ -143,6 +143,14 @@ stateDiagram-v2
 ```
 
 `/wright cancel` moves any non-terminal state to `Cancelled`. `/wright retry` resumes `Failed` and `Blocked` runs from the last checkpoint. Dependency installation (Section 8.7) is a sub-step of `Build`, not a separate state.
+
+The implementation (`@greenwright/core`, `transition`) refines the diagram in three ways:
+
+- **A run can fail in any working state** (intake, baseline, spec and plan, build, review), not only in build and review; `failed` remembers that state, and `/wright retry` resumes there. Waiting states (needs-info, blocked, awaiting approvals) cannot fail, because no work runs there.
+- **Review rounds are counted by the orchestrator**, not the state machine: review asking for changes always leads back to build, and exceeding `review.max_fix_rounds` is a policy decision expressed as a `run.failed` event.
+- **The spec gate is data on the `spec.ready` event** (`needsApproval`), decided from the merged limits and the outside-author rule (Section 8.5). From approval onwards, every state carries the approved spec hash; an approval counts only for the spec that is waiting, by its full hash or a prefix of at least 12 characters (ADR-0005).
+
+Merged, declined and cancelled runs are final: no event changes them, not even a cancel or a retry. Re-labelling the issue starts a new run.
 
 ### 4.1 Labels
 
@@ -625,7 +633,7 @@ If the repo has `.devcontainer/devcontainer.json` and the host allows it, the sa
 greenwright/
 ├── packages/
 │   ├── cli/            # init, start, stop, pause, status, repo add|remove|migrate, doctor, service
-│   ├── core/           # state machine, orchestrator, leases, gates, reconciliation
+│   ├── core/           # state machine, store (node:sqlite), orchestrator, leases, gates, reconciliation
 │   ├── commands/       # slash-command parser and permission checks
 │   ├── policy/         # diff policy, dependency policy, tighten-only config merge (no I/O)
 │   ├── config/         # zod schemas, JSON Schema export, presets, migrations
@@ -639,7 +647,6 @@ greenwright/
 │   ├── builders/       # native builder loop; CLI engine adapters after v1
 │   ├── tools/          # file, search, shell, git tools used inside sandboxes
 │   ├── tdd/            # baseline, phase verification, JUnit parsing, test-path classification
-│   ├── store/          # SQLite schema and migrations
 │   └── evals/          # fixture repos, issue suites, adversarial corpus, scoring
 ├── skills/             # default skills
 ├── templates/          # SPEC.md, PLAN.md, PR body, status comment, onboarding PR
@@ -665,7 +672,7 @@ greenwright/
 | Language | TypeScript, Node.js LTS | Maintainer choice; strong typing for schemas and state |
 | GitHub API | Octokit with `@octokit/auth-app` | Typed API, App auth, conditional requests |
 | Events | Polling; optional webhooks with signature verification | No inbound connection needed by default |
-| Store | SQLite via Drizzle ORM | Zero setup, typed schema and migrations |
+| Store | Node's built-in `node:sqlite`, one `STRICT` table, states as schema-checked JSON | No native add-on or install script ([ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) |
 | Provider layer | Vercel AI SDK wrapped in Greenwright's own interface | Broad provider support with tool calling; wrapper keeps it swappable |
 | Config validation | zod, exported to JSON Schema | Clear errors and editor support |
 | Sandboxes | Podman or Docker (rootless) via dockerode | Widely available; gVisor optional |
@@ -708,4 +715,9 @@ Greenwright itself is developed test-first.
 - **API permission matrix.** Confirm in the skeleton milestone the exact App permission each endpoint needs (notably collaborator permission lookups and ruleset reads), and that App-created Git Data API commits are shown as verified.
 - **Egress proxy implementation.** Purpose-built CONNECT proxy vs a hardened off-the-shelf proxy; decide in the isolation milestone.
 - **Windows hosts.** Supported only through WSL2 at v1, unless demand appears.
+- **JWT issuer.** GitHub recommends the App's client ID as the JWT `iss`; Greenwright uses the App ID, which GitHub also accepts. Storing the client ID from the manifest exchange would allow the switch.
+- **Rate-limit headers.** `watch` backs off after any failure (one minute, doubling to 15 minutes, as GitHub advises when no `retry-after` is given). Honouring `retry-after` and `x-ratelimit-reset` to the second needs response headers passed through `listLabelledIssues`.
+- **More than 100 labelled issues.** `listLabelledIssues` reads the first page only; following GitHub's `Link` headers is needed beyond that.
+- **Revoking refused tokens.** A token that is broader than asked for is refused but not revoked; it expires within the hour. `DELETE /installation/token` would end it at once.
+- **Key directory permissions.** `O_NOFOLLOW` protects only the last path component; `doctor` should also check that `~/.greenwright` is not writable by others and is not a symbolic link.
 - **Contributor setup on Windows (for CONTRIBUTING.md).** Development needs a file system with Unix permissions: Linux, macOS, or WSL2. On WSL2, install Node and pnpm *inside* WSL (not the Windows versions), keep the repository in the Linux home directory (not under `/mnt/c` or another Windows drive), and consider `[interop] appendWindowsPath=false` in `/etc/wsl.conf` so Windows `node`/`pnpm` cannot be picked up by accident. Symptom when this is wrong: the key-file tests refuse every file as "readable by other users (mode 666)".
