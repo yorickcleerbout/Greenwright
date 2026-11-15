@@ -59,6 +59,8 @@ const SCHEMA = `
 /** One row of the issues table, as node:sqlite returns it. */
 const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.string(), updated_at: z.number() });
 
+/** "owner/name" in GitHub's characters, after lower-casing. */
+const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
 /**
  * Opens the store at `path` (":memory:" for one that lives only as long as
  * the process). `now` is the clock; tests pass a fake one. Never throws.
@@ -98,7 +100,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
 
-  const read = (key: IssueKey): StoreResult<StoredIssue | undefined> => {
+  const read = (key: Key): StoreResult<StoredIssue | undefined> => {
     const row = select.get(key.repo, key.number);
     if (row === undefined) {
       return { ok: true, value: undefined };
@@ -117,14 +119,19 @@ function createStore(db: DatabaseSync, now: () => number): Store {
   };
 
   return {
-    get(key) {
-      return guarded(() => read(key));
+     get(raw) {
+      const key = normaliseKey(raw);
+      return key.ok ? guarded(() => read(key.value)) : key;
     },
 
-    track(key) {
+    track(raw) {
+        const key = normaliseKey(raw);
+        if (!key.ok) {
+            return key;
+        }
       return guarded(() => {
-        insert.run(key.repo, key.number, JSON.stringify({ kind: "intake" }), now());
-        const stored = read(key);
+        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), now());
+        const stored = read(key.value);
         if (!stored.ok) {
           return stored;
         }
@@ -132,20 +139,24 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    apply(key, event) {
+    apply(raw, event) {
+        const key = normaliseKey(raw);
+        if (!key.ok) {
+            return key;
+        }
       return guarded(() => {
         // IMMEDIATE takes the write lock at once, so nothing can change the
         // issue between reading its state and saving the new one.
         db.exec("BEGIN IMMEDIATE");
         try {
-          const stored = read(key);
+          const stored = read(key.value);
           if (!stored.ok) {
             db.exec("ROLLBACK");
             return stored;
           }
           if (stored.value === undefined) {
             db.exec("ROLLBACK");
-            return fail(`${key.repo}#${key.number} is not tracked`);
+            return fail(`${key.value.repo}#${key.value.number} is not tracked`);
           }
           const next = transition(stored.value.state, event);
           if (!next.ok) {
@@ -153,7 +164,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
             return fail(next.error);
           }
           const updatedAtMs = now();
-          update.run(JSON.stringify(next.state), updatedAtMs, key.repo, key.number);
+          update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
           db.exec("COMMIT");
           return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
         } catch (error) {
@@ -167,6 +178,20 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       db.close();
     },
   };
+}
+
+/** A key that has been checked: lower-case "owner/name" and a positive issue number. */
+interface Key {
+  readonly repo: string;
+  readonly number: number;
+}
+
+function normaliseKey(key: IssueKey): StoreResult<Key> {
+  const repo = key.repo.toLowerCase();
+  if (!REPO.test(repo) || !Number.isSafeInteger(key.number) || key.number <= 0) {
+    return fail(`"${key.repo}#${key.number}" is not an issue as owner/name#number`);
+  }
+  return { ok: true, value: { repo, number: key.number } };
 }
 
 /** Runs a database operation; an unexpected SQLite error becomes a result instead of an exception. */
