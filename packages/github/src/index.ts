@@ -18,3 +18,5 @@ export { parseRepo } from "./repo.js";
 export type { RepoRef } from "./repo.js";
 export { createInstallationToken, getRepoInstallation } from "./installation.js";
 export type { AppPermission, Installation, InstallationToken, PermissionLevel, TokenPermissions } from "./installation.js";
+export { createTokenStore } from "./token-store.js";
+export type { MintToken, TokenStore } from "./token-store.js";
