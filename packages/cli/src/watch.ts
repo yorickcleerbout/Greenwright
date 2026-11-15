@@ -1,6 +1,14 @@
 // `greenwright watch`: polls one repository for issues with the trigger label,
 // and reports issues that get the label or lose it, until stopped.
-import { DEFAULT_HOST_CONFIG_PATH, privateKeyPathFrom, readHostConfig, readPrivateKey } from "@greenwright/config";
+import {
+  DEFAULT_HOST_CONFIG_PATH,
+  DEFAULT_STORE_PATH,
+  privateKeyPathFrom,
+  readHostConfig,
+  readPrivateKey,
+  resolveHomePath,
+} from "@greenwright/config";
+import { openStore, type StoreResult, type StoredIssue } from "@greenwright/core";
 import { createAppMinter, createTokenStore, listLabelledIssues, type LabelledIssue, type RepoRef } from "@greenwright/github";
 import { compareIssues } from "./changes.js";
 import type { CheckDeps } from "./check.js";
@@ -52,6 +60,13 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     return 1;
   }
 
+    // Greenwright's memory: issues seen here are tracked, and survive a restart.
+  const opened = await openStore(resolveHomePath(DEFAULT_STORE_PATH, deps.home) ?? DEFAULT_STORE_PATH);
+  if (!opened.ok) {
+    print(`✗ Store: ${opened.error}`);
+    return 1;
+  }
+  const store = opened.value;
   // Tokens are minted on demand and reused while fresh (Step 10). Watching
   // only needs to read issues, so that is all the tokens can do.
   const tokens = createTokenStore(createAppMinter({ appId: config.value.github.app_id, privateKey: key.value }, deps.fetch));
@@ -62,7 +77,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
   let etag: string | undefined;
   let failures = 0;
 
-  while (!signal.aborted) {
+
+  try {
+    while (!signal.aborted) {
     const problem = await poll();
     if (problem === undefined) {
       failures = 0;
@@ -75,6 +92,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       print(`✗ ${problem}; trying again in ${Math.round(waitMs / 1000)}s`);
     }
     await deps.sleep(waitMs, signal);
+  }
+  } finally {
+    // However the loop ends, the database is closed properly.
+    store.close();
   }
 
   print("Stopped watching.");
@@ -98,12 +119,12 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     if (current === undefined) {
       print(`${list.value.issues.length} issue(s) labelled already`);
       for (const issue of list.value.issues) {
-        print(`  ${describeIssue(issue)}`);
+        print(`  ${describeIssue(issue)} ${trackingNote(track(issue))}`);
       }
     } else {
       const changes = compareIssues(current, list.value.issues);
       for (const issue of changes.added) {
-        print(`+ labelled: ${describeIssue(issue)}`);
+        print(`+ labelled: ${describeIssue(issue)} ${trackingNote(track(issue))}`);
       }
       for (const issue of changes.removed) {
         print(`- no longer labelled: #${issue.number}`);
@@ -112,9 +133,21 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     current = list.value.issues;
     return undefined;
   }
+
+  
+  /** Starts tracking a labelled issue; one that is tracked already keeps its state. */
+  function track(issue: LabelledIssue): StoreResult<StoredIssue> {
+    return store.track({ repo: fullName, number: issue.number });
+  }
+
 }
 
 /** One line about an issue; everything that came from GitHub is made safe to print. */
 function describeIssue(issue: LabelledIssue): string {
   return `#${issue.number} ${printable(issue.title)} (by ${printable(issue.author)}) ${printable(issue.url)}`;
+}
+
+/** What the store knows about an issue, in brackets: its state, or why it could not be tracked. */
+function trackingNote(tracked: StoreResult<StoredIssue>): string {
+  return tracked.ok ? `[${tracked.value.state.kind}]` : `[✗ not tracked: ${tracked.error}]`;
 }

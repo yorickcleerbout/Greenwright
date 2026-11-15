@@ -1,8 +1,9 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import { openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runWatch, type WatchDeps } from "../src/watch.js";
 
@@ -109,8 +110,8 @@ describe("runWatch", () => {
     expect(world.printed).toEqual([
       'Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)',
       "1 issue(s) labelled already",
-      "  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7",
-      "+ labelled: #9 Issue 9 (by dana) https://github.com/acme/shop/issues/9",
+      "  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]",
+      "+ labelled: #9 Issue 9 (by dana) https://github.com/acme/shop/issues/9 [intake]",
       "- no longer labelled: #7",
       "Stopped watching.",
     ]);
@@ -146,7 +147,7 @@ describe("runWatch", () => {
     const world = fakeWorld([{ status: 200, body: [issue(7, "Fix\u001b[2J\u001b]52;c;ZXZpbA==\u0007 me")], etag: '"e1"' }]);
 
     await runWatch(world.deps, OPTIONS);
-    expect(world.printed[2]).toBe("  #7 Fix\uFFFD[2J\uFFFD]52;c;ZXZpbA==\uFFFD me (by dana) https://github.com/acme/shop/issues/7");
+        expect(world.printed[2]).toBe("  #7 Fix\uFFFD[2J\uFFFD]52;c;ZXZpbA==\uFFFD me (by dana) https://github.com/acme/shop/issues/7 [intake]");
   });
 
   it("stops at once, without calling GitHub, when the setup is incomplete", async () => {
@@ -155,6 +156,29 @@ describe("runWatch", () => {
 
     expect(await runWatch(world.deps, OPTIONS)).toBe(1);
     expect(world.printed.join("\n")).toContain("run greenwright init first");
+    expect(world.ifNoneMatch).toEqual([]);
+  });
+  
+  it("remembers the issues it tracked, and their states, across restarts", async () => {
+    await runWatch(fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]).deps, OPTIONS);
+
+    // Between two runs, the issue moves on (later steps will do this themselves).
+    const opened = await openStore(join(home, ".greenwright", "state.db"));
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.value.apply({ repo: "acme/shop", number: 7 }, { type: "intake.actionable" })).toMatchObject({ ok: true });
+    opened.value.close();
+
+    const second = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+    await runWatch(second.deps, OPTIONS);
+    expect(second.printed[2]).toBe("  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [baseline]");
+  });
+
+  it("stops at once, without calling GitHub, when the store cannot be opened", async () => {
+    await mkdir(join(home, ".greenwright", "state.db"));
+    const world = fakeWorld([]);
+
+    expect(await runWatch(world.deps, OPTIONS)).toBe(1);
+    expect(world.printed.join("\n")).toContain("✗ Store:");
     expect(world.ifNoneMatch).toEqual([]);
   });
 });
