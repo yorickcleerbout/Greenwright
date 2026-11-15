@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@greenwright/config": "workspace:*",
+    "@greenwright/core": "workspace:*",
     "@greenwright/github": "workspace:*"
   }
 }

@@ -13,6 +13,7 @@ export {
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_PRIVATE_KEY_PATH,
   PRIVATE_KEY_PATH_VARIABLE,
+  DEFAULT_STORE_PATH,
   privateKeyPathFrom,
   renderHostConfig,
   writeNewHostConfig,

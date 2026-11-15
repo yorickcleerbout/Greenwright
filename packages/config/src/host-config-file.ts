@@ -10,6 +10,8 @@ import { readFile } from "node:fs/promises";
 /** Where `greenwright init` puts the host config, and the key unless told otherwise. */
 export const DEFAULT_HOST_CONFIG_PATH = "~/.greenwright/config.yml";
 export const DEFAULT_PRIVATE_KEY_PATH = "~/.greenwright/app.pem";
+/** Where Greenwright keeps its memory of issues (a rebuildable cache, ADR-0007). */
+export const DEFAULT_STORE_PATH = "~/.greenwright/state.db";
 
 /**
  * The text of a first host config, with Greenwright's starting values written
