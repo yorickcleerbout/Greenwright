@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { callGitHub } from "../src/index.js";
 
-/** A stand-in for fetch that records every request and answers with `status` and `body`. */
-function fakeFetch(status: number, body: string) {
+/**
+ * A stand-in for fetch that records every request and answers with `status`,
+ * `body` (null for answers without one, like 304) and response `headers`.
+ */
+function fakeFetch(status: number, body: string | null, headers: Record<string, string> = {}) {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     calls.push({ url: String(input), init });
-    return new Response(body, { status });
+    return new Response(body, { status, headers });
   };
   return { fetchImpl, calls };
 }
