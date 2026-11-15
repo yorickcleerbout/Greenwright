@@ -117,7 +117,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       value: { repo: parsed.data.repo, number: parsed.data.number, state: state.data, updatedAtMs: parsed.data.updated_at },
     };
   };
-
+    /** The issue, or an error if it is not tracked (or its row is damaged). */
+  const readTracked = (key: Key): StoreResult<StoredIssue> => {
+    const stored = read(key);
+    if (!stored.ok) {
+      return stored;
+    }
+    return stored.value === undefined ? fail(`${key.repo}#${key.number} is not tracked`) : { ok: true, value: stored.value };
+  };
   return {
      get(raw) {
       const key = normaliseKey(raw);
@@ -144,33 +151,18 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         if (!key.ok) {
             return key;
         }
-      return guarded(() => {
-        // IMMEDIATE takes the write lock at once, so nothing can change the
-        // issue between reading its state and saving the new one.
-        db.exec("BEGIN IMMEDIATE");
-        try {
-          const stored = read(key.value);
-          if (!stored.ok) {
-            db.exec("ROLLBACK");
-            return stored;
-          }
-          if (stored.value === undefined) {
-            db.exec("ROLLBACK");
-            return fail(`${key.value.repo}#${key.value.number} is not tracked`);
-          }
-          const next = transition(stored.value.state, event);
-          if (!next.ok) {
-            db.exec("ROLLBACK");
-            return fail(next.error);
-          }
-          const updatedAtMs = now();
-          update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
-          db.exec("COMMIT");
-          return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
-        } catch (error) {
-          db.exec("ROLLBACK");
-          throw error;
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
         }
+        const next = transition(stored.value.state, event);
+        if (!next.ok) {
+          return fail(next.error);
+        }
+        const updatedAtMs = now();
+        update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
+        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
       });
     },
 
@@ -192,6 +184,27 @@ function normaliseKey(key: IssueKey): StoreResult<Key> {
     return fail(`"${key.repo}#${key.number}" is not an issue as owner/name#number`);
   }
   return { ok: true, value: { repo, number: key.number } };
+}
+
+/**
+ * Runs `operation` in a transaction: saved if it returns a success, undone
+ * if it returns an error or throws. IMMEDIATE takes the write lock at once,
+ * so nothing can change the data between the operation's reads and writes.
+ * An unexpected SQLite error becomes a result, like everywhere in the store.
+ */
+function transaction<T>(db: DatabaseSync, operation: () => StoreResult<T>): StoreResult<T> {
+  return guarded(() => {
+    db.exec("BEGIN IMMEDIATE");
+    let result: StoreResult<T>;
+    try {
+      result = operation();
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    db.exec(result.ok ? "COMMIT" : "ROLLBACK");
+    return result;
+  });
 }
 
 /** Runs a database operation; an unexpected SQLite error becomes a result instead of an exception. */
