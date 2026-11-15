@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findMarker, renderMarker } from "../src/index.js";
+import { findMarker, renderMarker, findOwnMarker } from "../src/index.js";
 
 const MARKER = { run: "7f3a9c", issue: 42, step: "spec.r2" };
 const TEXT = "<!-- greenwright:v1 run=7f3a9c issue=42 step=spec.r2 -->";
@@ -34,5 +34,19 @@ describe("renderMarker", () => {
     ["a fractional issue number", { ...MARKER, issue: 1.5 }],
   ])("refuses %s", (_description, marker) => {
     expect(renderMarker(marker)).toMatchObject({ ok: false });
+  });
+});
+
+describe("findOwnMarker", () => {
+  it("trusts a marker on a comment the App wrote", () => {
+    expect(findOwnMarker({ body: TEXT, author: "greenwright-yorick[bot]" }, "greenwright-yorick")).toEqual(MARKER);
+  });
+
+  it.each([
+    ["a person who copied the marker", "mallory"],
+    ["another App", "other-app[bot]"],
+    ["a person whose name looks like the App's", "greenwright-yorick"],
+  ])("ignores a marker on a comment by %s", (_description, author) => {
+    expect(findOwnMarker({ body: TEXT, author }, "greenwright-yorick")).toBeUndefined();
   });
 });

@@ -48,3 +48,19 @@ export function findMarker(body: string): Marker | undefined {
   // Read back only what could have been written: anything else is not ours.
   return renderMarker(marker).ok ? marker : undefined;
 }
+
+
+/** A comment as GitHub returns it: who wrote it, and what it says. */
+export interface CommentLike {
+  readonly body: string;
+  readonly author: string;
+}
+
+/**
+ * The marker on a comment, but only if the App itself wrote the comment.
+ *
+ * Stub: trusts no comment.
+ */
+export function findOwnMarker(_comment: CommentLike, _appSlug: string): Marker | undefined {
+  return undefined;
+}
