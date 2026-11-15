@@ -24,5 +24,5 @@ export { isLabelName, listLabelledIssues } from "./issues.js";
 export type { IssueList, LabelledIssue } from "./issues.js";
 export { createAppMinter } from "./minter.js";
 export type { AppCredentials } from "./minter.js";
-export { renderMarker } from "./marker.js";
+export { findMarker, renderMarker } from "./marker.js";
 export type { Marker } from "./marker.js";

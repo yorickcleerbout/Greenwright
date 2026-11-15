@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { renderMarker } from "../src/index.js";
+import { findMarker, renderMarker } from "../src/index.js";
 
 const MARKER = { run: "7f3a9c", issue: 42, step: "spec.r2" };
 const TEXT = "<!-- greenwright:v1 run=7f3a9c issue=42 step=spec.r2 -->";
+
+
+describe("findMarker", () => {
+  it("finds the marker in a comment, wherever it is", () => {
+    expect(findMarker(`## Spec ready\n\nPlease review.\n\n${TEXT}`)).toEqual(MARKER);
+  });
+
+  it.each([
+    ["a text without a marker", "Just a comment."],
+    ["two markers (a quote of another comment)", `${TEXT}\n> ${TEXT.replace("spec.r2", "spec.r1")}`],
+    ["a marker of another version", TEXT.replace("greenwright:v1", "greenwright:v2")],
+    ["a marker with an extra field", TEXT.replace(" -->", " admin=yes -->")],
+    ["a marker with a leading zero in the issue number", TEXT.replace("issue=42", "issue=042")],
+  ])("finds none in %s", (_description, body) => {
+    expect(findMarker(body)).toBeUndefined();
+  });
+});
 
 describe("renderMarker", () => {
   it("writes the marker as an HTML comment", () => {

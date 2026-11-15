@@ -27,3 +27,12 @@ export function renderMarker(marker: Marker): Result<string> {
   }
   return { ok: true, value: `<!-- greenwright:v1 run=${marker.run} issue=${marker.issue} step=${marker.step} -->` };
 }
+
+/**
+ * The marker in a text Greenwright wrote, or undefined if there is none.
+ *
+ * Stub: finds nothing.
+ */
+export function findMarker(_body: string): Marker | undefined {
+  return undefined;
+}
