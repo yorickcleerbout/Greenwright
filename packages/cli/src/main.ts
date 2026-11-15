@@ -4,7 +4,13 @@ import { homedir } from "node:os";
 import { runCli } from "./cli.js";
 import { setTimeout as delay } from "node:timers/promises";
 
+// Ctrl+C: `watch` handles it itself, to finish the current poll and say goodbye.
+// Every other command keeps Node's default, which stops the process at once.
+// `once`: a second Ctrl+C falls back to the default and stops immediately.
 const stop = new AbortController();
+if (process.argv[2] === "watch") {
+  process.once("SIGINT", () => stop.abort());
+}
 
 process.exitCode = await runCli(process.argv.slice(2), {
   home: homedir(),
