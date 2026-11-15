@@ -20,3 +20,7 @@ export { createInstallationToken, getRepoInstallation } from "./installation.js"
 export type { AppPermission, Installation, InstallationToken, PermissionLevel, TokenPermissions } from "./installation.js";
 export { createTokenStore } from "./token-store.js";
 export type { MintToken, TokenStore } from "./token-store.js";
+export { listLabelledIssues } from "./issues.js";
+export type { IssueList, LabelledIssue } from "./issues.js";
+export { createAppMinter } from "./minter.js";
+export type { AppCredentials } from "./minter.js";

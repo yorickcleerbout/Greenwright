@@ -11,12 +11,18 @@ export interface GitHubRequest {
   readonly token?: string;
   /** Sent as JSON when present. */
   readonly body?: unknown;
+  /** Query parameters, encoded by URLSearchParams so that no value can break out of its parameter. */
+  readonly query?: Readonly<Record<string, string>>;
+    /** An ETag from an earlier answer: GitHub answers 304 Not Modified if nothing changed since. */
+  readonly ifNoneMatch?: string;
 }
 
 /** What came back: the HTTP status, and the body if it was JSON (otherwise undefined). */
 export interface GitHubResponse {
   readonly status: number;
   readonly body: unknown;
+  /** The answer's ETag, if GitHub sent one: pass it as ifNoneMatch next time. */
+  readonly etag?: string;
 }
 
 /** GitHub's REST API. */
@@ -55,9 +61,20 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
     headers["Content-Type"] = "application/json";
   }
 
+  if (request.ifNoneMatch !== undefined) {
+    headers["If-None-Match"] = request.ifNoneMatch;
+  }
+
+   // The path was checked above; the query is added by URLSearchParams, which
+  // encodes every character that could start a new parameter ("&", "=", "#").
+  const url = new URL(`${API}${request.path}`);
+  for (const [name, value] of Object.entries(request.query ?? {})) {
+    url.searchParams.set(name, value);
+  }
+
   let response: Response;
   try {
-    response = await fetchImpl(`${API}${request.path}`, {
+    response = await fetchImpl(url, {
       method: request.method,
       headers,
       ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
@@ -75,5 +92,6 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
   } catch {
     body = undefined;
   }
-  return { ok: true, value: { status: response.status, body } };
+  const etag = response.headers.get("etag");
+  return { ok: true, value: { status: response.status, body, ...(etag === null ? {} : { etag }) } };
 }

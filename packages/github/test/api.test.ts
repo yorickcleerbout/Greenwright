@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { callGitHub } from "../src/index.js";
 
-/** A stand-in for fetch that records every request and answers with `status` and `body`. */
-function fakeFetch(status: number, body: string) {
+/**
+ * A stand-in for fetch that records every request and answers with `status`,
+ * `body` (null for answers without one, like 304) and response `headers`.
+ */
+function fakeFetch(status: number, body: string | null, headers: Record<string, string> = {}) {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     calls.push({ url: String(input), init });
-    return new Response(body, { status });
+    return new Response(body, { status, headers });
   };
   return { fetchImpl, calls };
 }
@@ -71,5 +74,34 @@ describe("callGitHub", () => {
     };
     const result = callGitHub(failing, { method: "GET", path: "/app", token: "secret-token-for-tests" });
     await expect(result).resolves.toEqual({ ok: false, error: "could not reach GitHub: fetch failed" });
+  });
+
+  
+  it("adds query parameters, encoded so that no value can add another", async () => {
+    const { fetchImpl, calls } = fakeFetch(200, "[]");
+    await callGitHub(fetchImpl, {
+      method: "GET",
+      path: "/repos/acme/shop/issues",
+      token: "t",
+      query: { labels: "wright", state: "open", note: "a&b=c d" },
+    });
+    expect(calls[0]?.url).toBe("https://api.github.com/repos/acme/shop/issues?labels=wright&state=open&note=a%26b%3Dc+d");
+  });
+
+  
+  it("sends an ETag from an earlier answer, and returns the new one", async () => {
+    const { fetchImpl, calls } = fakeFetch(200, "[]", { etag: '"new-etag"' });
+    const result = await callGitHub(fetchImpl, { method: "GET", path: "/app", token: "t", ifNoneMatch: '"old-etag"' });
+
+    expect(new Headers(calls[0]?.init?.headers).get("if-none-match")).toBe('"old-etag"');
+    expect(result).toEqual({ ok: true, value: { status: 200, body: [], etag: '"new-etag"' } });
+  });
+
+  it("returns a 304 Not Modified, which has no body", async () => {
+    const { fetchImpl } = fakeFetch(304, null, { etag: '"same-etag"' });
+    await expect(callGitHub(fetchImpl, { method: "GET", path: "/app", token: "t", ifNoneMatch: '"same-etag"' })).resolves.toEqual({
+      ok: true,
+      value: { status: 304, body: undefined, etag: '"same-etag"' },
+    });
   });
 });
