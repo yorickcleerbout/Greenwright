@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { runCli } from "../src/cli.js";
-import type { InitDeps } from "../src/init.js";
+import { runCli, type CliDeps } from "../src/cli.js";
 
 /** Deps for commands that must fail before touching anything: every call is recorded. */
 function recordingDeps() {
   const printed: string[] = [];
-  const deps: InitDeps = {
+  const deps: CliDeps = {
     home: "/nonexistent-home-for-tests",
     env: {},
     print: (line) => printed.push(line),
@@ -15,6 +14,8 @@ function recordingDeps() {
     browser: () => {
       throw new Error("no command in these tests may start the browser step");
     },
+    sleep: async () => {},
+    signal: new AbortController().signal,
   };
   return { deps, printed };
 }
@@ -54,5 +55,24 @@ describe("runCli", () => {
     const { deps, printed } = recordingDeps();
     expect(await runCli(["check", "--repo", "not-a-repo"], deps)).toBe(2);
     expect(printed[0]).toMatch(/^✗ /);
+  });
+
+  describe("watch", () => {
+    it.each([
+      ["without --repo", ["watch"]],
+      ["with an interval below 10 seconds", ["watch", "--repo", "acme/shop", "--interval", "5"]],
+      ["with an interval that is not a whole number", ["watch", "--repo", "acme/shop", "--interval", "1e3"]],
+      ["with a label GitHub would read as two labels", ["watch", "--repo", "acme/shop", "--label", "wright,bug"]],
+    ])("refuses %s", async (_description, args) => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(args, deps)).toBe(2);
+      expect(printed[0]).toMatch(/^✗ /);
+    });
+
+    it("runs watch, which reports a missing setup instead of calling GitHub", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["watch", "--repo", "acme/shop"], deps)).toBe(1);
+      expect(printed.join("\n")).toContain("run greenwright init first");
+    });
   });
 });

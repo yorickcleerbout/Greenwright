@@ -1,7 +1,11 @@
 // The `greenwright` command: reads the command line and runs the right command.
-import { parseCheckArgs, parseInitArgs } from "./args.js";
+import { parseCheckArgs, parseInitArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
+import { runWatch, type WatchDeps } from "./watch.js";
+
+/** Everything any command needs from the outside world. */
+export type CliDeps = InitDeps & Pick<WatchDeps, "sleep" | "signal">;
 
 const USAGE = [
   "Usage:",
@@ -9,13 +13,15 @@ const USAGE = [
   "  greenwright init --org <organization>         create it for an organization",
   "  greenwright check [--repo <owner/name>]       check this machine's setup with GitHub,",
   "                                                and that Greenwright can act on a repository",
+  "  greenwright watch --repo <owner/name>         report issues that get or lose the trigger label",
+  "        [--label <name>] [--interval <seconds>]   (defaults: wright, every 60 seconds)",
 ].join("\n");
 
 /**
  * Runs the command line `args` and returns the process exit code:
  * 0 for success, 1 when a command failed, 2 when the command line was wrong.
  */
-export async function runCli(args: readonly string[], deps: InitDeps): Promise<number> {
+export async function runCli(args: readonly string[], deps: CliDeps): Promise<number> {
   const [command, ...rest] = args;
 
   if (command === "init") {
@@ -36,6 +42,16 @@ export async function runCli(args: readonly string[], deps: InitDeps): Promise<n
       return 2;
     }
     return runCheck(deps, options.value);
+  }
+
+  if (command === "watch") {
+    const options = parseWatchArgs(rest);
+    if (!options.ok) {
+      deps.print(`✗ ${options.error}`);
+      deps.print(USAGE);
+      return 2;
+    }
+    return runWatch(deps, options.value);
   }
 
   deps.print(USAGE);
