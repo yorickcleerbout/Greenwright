@@ -139,4 +139,24 @@ describe("openStore", () => {
       reopened.close();
     });
   });
+  
+  describe("issue keys", () => {
+    it("treats repository names in any case as the same repository, as GitHub does", async () => {
+      const store = await mustOpen(":memory:");
+      store.track({ repo: "Acme/Shop", number: 7 });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { repo: "acme/shop", state: { kind: "intake" } } });
+      store.close();
+    });
+
+    it.each([
+      ["a repository without an owner", { repo: "shop", number: 7 }],
+      ["a negative issue number", { repo: "acme/shop", number: -1 }],
+      ["a fractional issue number", { repo: "acme/shop", number: 1.5 }],
+    ])("refuses %s", async (_description, key) => {
+      const store = await mustOpen(":memory:");
+      expect(store.track(key)).toMatchObject({ ok: false });
+      expect(store.get(key)).toMatchObject({ ok: false });
+      store.close();
+    });
+  });
 });
