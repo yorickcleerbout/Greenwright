@@ -22,6 +22,16 @@ export interface StoredIssue {
   readonly state: IssueState;
   /** When the state last changed, in milliseconds since 1970. */
   readonly updatedAtMs: number;
+  /** Who holds the issue right now; absent when nobody does (or the last lease expired). */
+  readonly lease?: Lease;
+}
+
+/** A time-limited claim on an issue: while it lasts, only its holder works on the issue. */
+export interface Lease {
+  /** Who holds it, e.g. "laptop:4242:9f3a" (host, process, random part). */
+  readonly holder: string;
+  /** When it ends unless renewed, in milliseconds since 1970. */
+  readonly expiresAtMs: number;
 }
 
 export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -34,6 +44,12 @@ export interface Store {
   track(key: IssueKey): StoreResult<StoredIssue>;
   /** Applies an event through the state machine and saves the result, all or nothing. */
   apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
+    /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
+  acquire(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
+  /** Extends `holder`'s lease by `ttlMs` from now (a heartbeat): only while `holder` still holds it. */
+  renew(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
+  /** Gives the issue up: only `holder` can release its own lease. */
+  release(key: IssueKey, holder: string): StoreResult<undefined>;
   /** Closes the database. */
   close(): void;
 }
@@ -173,6 +189,18 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
         return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
       });
+    },
+
+    acquire() {
+      return fail("not implemented yet");
+    },
+
+    renew() {
+      return fail("not implemented yet");
+    },
+
+    release() {
+      return fail("not implemented yet");
     },
 
     close() {

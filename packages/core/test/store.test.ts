@@ -188,4 +188,68 @@ describe("openStore", () => {
       store.close();
     });
   });
+  
+  describe("leases", () => {
+    const MINUTE = 60_000;
+
+    it("lets one holder take a free issue", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+
+      expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toEqual({
+        ok: true,
+        value: { holder: "worker-a", expiresAtMs: clock.now() + MINUTE },
+      });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { lease: { holder: "worker-a" } } });
+      store.close();
+    });
+
+    it("refuses a second holder while the lease lasts", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE - 1);
+
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("held by worker-a"),
+      });
+      store.close();
+    });
+
+    it("hands the issue to another holder once the lease has run out (a crashed worker)", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE);
+
+      const expired = store.get(SHOP_7);
+      expect(expired.ok && expired.value?.lease).toBeUndefined();
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: true, value: { holder: "worker-b" } });
+      store.close();
+    });
+
+    it("lets the holder take it again, which extends it", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(30_000);
+
+      expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toEqual({
+        ok: true,
+        value: { holder: "worker-a", expiresAtMs: clock.now() + MINUTE },
+      });
+      store.close();
+    });
+
+    it("refuses a lease on an issue it does not track", async () => {
+      const store = await mustOpen(":memory:");
+      expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toMatchObject({ ok: false, error: expect.stringContaining("not tracked") });
+      store.close();
+    });
+  });
 });

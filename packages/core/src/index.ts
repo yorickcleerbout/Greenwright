@@ -3,4 +3,4 @@ export { transition } from "./state-machine.js";
 export type { IssueEvent, IssueState, Transition, WorkingState } from "./state-machine.js";
 export { IssueStateSchema } from "./state-schema.js";
 export { openStore } from "./store.js";
-export type { IssueKey, Store, StoreResult, StoredIssue } from "./store.js";
+export type { IssueKey, Lease, Store, StoreResult, StoredIssue } from "./store.js";
