@@ -26,23 +26,51 @@ const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** A store that mints tokens with `mint`. `now` is the clock; tests pass a fake one. */
 export function createTokenStore(mint: MintToken, now: () => number = Date.now): TokenStore {
   const tokens = new Map<string, InstallationToken>();
+  // Requests to GitHub that are still on their way, so that two callers asking
+  // for the same token at the same moment share one request instead of two.
+  const pending = new Map<string, Promise<Result<InstallationToken>>>();
+  // Counts calls to clear(). A request that started before the latest clear()
+  // may still finish afterwards; its token must not slip back into the store.
+  let generation = 0;
 
   return {
-    async get(repo, permissions) {
+    get(repo, permissions) {
       const key = cacheKey(repo, permissions);
       const cached = tokens.get(key);
       if (cached !== undefined && cached.expiresAtMs - now() > REFRESH_MARGIN_MS) {
-        return { ok: true, value: cached };
+        return Promise.resolve({ ok: true, value: cached });
+      }
+      tokens.delete(key);
+
+      const running = pending.get(key);
+      if (running !== undefined) {
+        return running;
       }
 
-      const result = await mint(repo, permissions);
-      if (result.ok) {
-        tokens.set(key, result.value);
-      }
-      return result;
+      const startedIn = generation;
+      const minting = mint(repo, permissions).then(
+        (result) => {
+          pending.delete(key);
+          // Only successes are kept: after a failure, the next call tries again.
+          if (result.ok && startedIn === generation) {
+            tokens.set(key, result.value);
+          }
+          return result;
+        },
+        (error: unknown): Result<InstallationToken> => {
+          // `mint` should return errors, not throw them; if it throws anyway,
+          // the store must not stay stuck on a broken request.
+          pending.delete(key);
+          return { ok: false, error: `could not get a token: ${error instanceof Error ? error.message : String(error)}` };
+        },
+      );
+      pending.set(key, minting);
+      return minting;
     },
     clear() {
+      generation += 1;
       tokens.clear();
+      pending.clear();
     },
   };
 }
