@@ -1,6 +1,7 @@
 // Reading the arguments of `greenwright init`.
 import { parseArgs } from "node:util";
-import { isGitHubLogin, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
+import { isGitHubLogin, isLabelName, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
+import type { WatchOptions } from "./watch.js";
 
 /** What `greenwright init` was asked to do. */
 export interface InitOptions {
@@ -60,4 +61,53 @@ export function parseCheckArgs(args: readonly string[]): Result<CheckOptions> {
   }
   const repo = parseRepo(values.repo);
   return repo.ok ? { ok: true, value: { repo: repo.value } } : repo;
+}
+
+
+/** Polling more often than this gains nothing and only uses up GitHub's patience. */
+const MIN_INTERVAL_SECONDS = 10;
+const MAX_INTERVAL_SECONDS = 60 * 60;
+
+/** Reads `greenwright watch --repo owner/name [--label wright] [--interval 60]`. Never throws. */
+export function parseWatchArgs(args: readonly string[]): Result<WatchOptions> {
+  let values: { repo?: string | undefined; label?: string | undefined; interval?: string | undefined };
+  try {
+    ({ values } = parseArgs({
+      args: [...args],
+      options: {
+        repo: { type: "string" },
+        label: { type: "string", default: "wright" },
+        interval: { type: "string", default: "60" },
+      },
+      strict: true,
+      allowPositionals: false,
+    }));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+
+  if (values.repo === undefined) {
+    return { ok: false, error: "give the repository to watch with --repo <owner/name>" };
+  }
+  const repo = parseRepo(values.repo);
+  if (!repo.ok) {
+    return repo;
+  }
+
+  const label = values.label ?? "wright";
+  if (!isLabelName(label)) {
+    return { ok: false, error: `"${label}" cannot be used as a label (at most 50 characters, no commas)` };
+  }
+
+  const interval = values.interval ?? "60";
+  const seconds = /^\d+$/.test(interval) ? Number(interval) : Number.NaN;
+  // Written as "not within the range" so that NaN (from "1e3" or "abc") is refused too (Step 5).
+  if (!(seconds >= MIN_INTERVAL_SECONDS && seconds <= MAX_INTERVAL_SECONDS)) {
+    return {
+      ok: false,
+      error: `--interval must be a whole number of seconds from ${MIN_INTERVAL_SECONDS} to ${MAX_INTERVAL_SECONDS}`,
+    };
+  }
+
+  return { ok: true, value: { repo: repo.value, label, intervalMs: seconds * 1000 } };
 }

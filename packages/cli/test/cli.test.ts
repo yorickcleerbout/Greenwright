@@ -56,4 +56,23 @@ describe("runCli", () => {
     expect(await runCli(["check", "--repo", "not-a-repo"], deps)).toBe(2);
     expect(printed[0]).toMatch(/^✗ /);
   });
+
+  describe("watch", () => {
+    it.each([
+      ["without --repo", ["watch"]],
+      ["with an interval below 10 seconds", ["watch", "--repo", "acme/shop", "--interval", "5"]],
+      ["with an interval that is not a whole number", ["watch", "--repo", "acme/shop", "--interval", "1e3"]],
+      ["with a label GitHub would read as two labels", ["watch", "--repo", "acme/shop", "--label", "wright,bug"]],
+    ])("refuses %s", async (_description, args) => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(args, deps)).toBe(2);
+      expect(printed[0]).toMatch(/^✗ /);
+    });
+
+    it("runs watch, which reports a missing setup instead of calling GitHub", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["watch", "--repo", "acme/shop"], deps)).toBe(1);
+      expect(printed.join("\n")).toContain("run greenwright init first");
+    });
+  });
 });
