@@ -49,4 +49,41 @@ describe("openStore", () => {
     expect(store.track(SHOP_7)).toEqual(first);
     store.close();
   });
+
+  describe("apply", () => {
+    it("moves the issue through the state machine and remembers when", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      clock.advance(60_000);
+
+      expect(store.apply(SHOP_7, { type: "intake.actionable" })).toMatchObject({
+        ok: true,
+        value: { state: { kind: "baseline" }, updatedAtMs: clock.now() },
+      });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
+      store.close();
+    });
+
+    it("refuses an event the state machine refuses, and keeps the state", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+
+      expect(store.apply(SHOP_7, { type: "command.approve", specHash: HASH })).toMatchObject({
+        ok: false,
+        error: "command.approve does not apply to an issue in intake",
+      });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "intake" } } });
+      store.close();
+    });
+
+    it("refuses an event for an issue it does not track", async () => {
+      const store = await mustOpen(":memory:");
+      expect(store.apply(SHOP_7, { type: "intake.actionable" })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("not tracked"),
+      });
+      store.close();
+    });
+  });
 });
