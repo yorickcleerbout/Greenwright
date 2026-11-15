@@ -79,7 +79,14 @@ const MIGRATIONS: readonly string[] = [
 const SCHEMA_VERSION = MIGRATIONS.length;
 
 /** One row of the issues table, as node:sqlite returns it. */
-const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.string(), updated_at: z.number() });
+const IssueRow = z.object({
+  repo: z.string(),
+  number: z.number(),
+  state: z.string(),
+  updated_at: z.number(),
+  lease_holder: z.string().nullable(),
+  lease_expires_at: z.number().nullable(),
+});
 
 /** "owner/name" in GitHub's characters, after lower-casing. */
 const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
@@ -121,9 +128,10 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
 }
 
 function createStore(db: DatabaseSync, now: () => number): Store {
-  const select = db.prepare("SELECT repo, number, state, updated_at FROM issues WHERE repo = ? AND number = ?");
+  const select = db.prepare("SELECT repo, number, state, updated_at, lease_holder, lease_expires_at FROM issues WHERE repo = ? AND number = ?");
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
+  const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
 
   const read = (key: Key): StoreResult<StoredIssue | undefined> => {
     const row = select.get(key.repo, key.number);
@@ -137,11 +145,29 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       // rebuilds it from GitHub (ADR-0007).
       return fail(`the stored state of ${key.repo}#${key.number} is damaged; delete the store to rebuild it from GitHub`);
     }
+
+    const { lease_holder: holder, lease_expires_at: expiresAtMs } = parsed.data;
+    // A lease that has run out is no lease at all: anyone may take the issue.
+    const lease = holder !== null && expiresAtMs !== null && expiresAtMs > now() ? { holder, expiresAtMs } : undefined;
     return {
       ok: true,
-      value: { repo: parsed.data.repo, number: parsed.data.number, state: state.data, updatedAtMs: parsed.data.updated_at },
+      value: {
+        repo: parsed.data.repo,
+        number: parsed.data.number,
+        state: state.data,
+        updatedAtMs: parsed.data.updated_at,
+        ...(lease === undefined ? {} : { lease }),
+      },
     };
   };
+
+    /** Gives `holder` the issue until `ttlMs` from now. */
+  const saveLease = (key: Key, holder: string, ttlMs: number): StoreResult<Lease> => {
+    const expiresAtMs = now() + ttlMs;
+    setLease.run(holder, expiresAtMs, key.repo, key.number);
+    return { ok: true, value: { holder, expiresAtMs } };
+  };
+
     /** The issue, or an error if it is not tracked (or its row is damaged). */
   const readTracked = (key: Key): StoreResult<StoredIssue> => {
     const stored = read(key);
@@ -191,8 +217,24 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    acquire() {
-      return fail("not implemented yet");
+    acquire(raw, holder, ttlMs) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        const current = stored.value.lease;
+        if (current !== undefined && current.holder !== holder) {
+          return fail(
+            `${key.value.repo}#${key.value.number} is held by ${current.holder} until ${new Date(current.expiresAtMs).toISOString()}`,
+          );
+        }
+        return saveLease(key.value, holder, ttlMs);
+      });
     },
 
     renew() {
