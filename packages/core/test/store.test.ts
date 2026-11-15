@@ -86,4 +86,57 @@ describe("openStore", () => {
       store.close();
     });
   });
+
+  describe("on disk", () => {
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), "greenwright-store-"));
+    });
+    afterEach(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("remembers every issue after it is closed and opened again", async () => {
+      const path = join(dir, "state.db");
+      const first = await mustOpen(path);
+      first.track(SHOP_7);
+      first.apply(SHOP_7, { type: "intake.actionable" });
+      first.close();
+
+      const second = await mustOpen(path);
+      expect(second.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
+      second.close();
+    });
+
+    it("creates the file so that only its owner can read it", async () => {
+      const path = join(dir, "state.db");
+      (await mustOpen(path)).close();
+      expect((await stat(path)).mode & 0o777).toBe(0o600);
+    });
+
+    it("refuses a store written by a different version of Greenwright", async () => {
+      const path = join(dir, "state.db");
+      const other = new DatabaseSync(path);
+      other.exec("PRAGMA user_version = 99");
+      other.close();
+
+      expect(await openStore(path)).toMatchObject({ ok: false, error: expect.stringContaining("different version") });
+    });
+
+    it("reports a damaged state instead of throwing, and says the store can be rebuilt", async () => {
+      const path = join(dir, "state.db");
+      const store = await mustOpen(path);
+      store.track(SHOP_7);
+      store.close();
+
+      const editor = new DatabaseSync(path);
+      editor.exec(`UPDATE issues SET state = '{"kind":"exploded"}'`);
+      editor.close();
+
+      const reopened = await mustOpen(path);
+      expect(() => reopened.get(SHOP_7)).not.toThrow();
+      expect(reopened.get(SHOP_7)).toMatchObject({ ok: false, error: expect.stringContaining("rebuild it from GitHub") });
+      reopened.close();
+    });
+  });
 });
