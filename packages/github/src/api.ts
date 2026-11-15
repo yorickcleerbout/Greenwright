@@ -57,9 +57,16 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
     headers["Content-Type"] = "application/json";
   }
 
+   // The path was checked above; the query is added by URLSearchParams, which
+  // encodes every character that could start a new parameter ("&", "=", "#").
+  const url = new URL(`${API}${request.path}`);
+  for (const [name, value] of Object.entries(request.query ?? {})) {
+    url.searchParams.set(name, value);
+  }
+
   let response: Response;
   try {
-    response = await fetchImpl(`${API}${request.path}`, {
+    response = await fetchImpl(url, {
       method: request.method,
       headers,
       ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
