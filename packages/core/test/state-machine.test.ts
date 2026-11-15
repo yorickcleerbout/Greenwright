@@ -72,4 +72,18 @@ describe("transition", () => {
       });
     });
   });
+
+  describe("the side roads", () => {
+    it.each<[string, IssueState, IssueEvent, IssueState]>([
+      ["asks the reporter for more information", { kind: "intake" }, { type: "intake.needs-info" }, { kind: "needs-info" }],
+      ["triages again when the reporter replies", { kind: "needs-info" }, { type: "reporter.replied" }, { kind: "intake" }],
+      ["declines an issue that is out of scope", { kind: "intake" }, { type: "intake.declined" }, { kind: "declined" }],
+      ["blocks when the existing tests fail", { kind: "baseline" }, { type: "baseline.red", reason: "2 tests fail" }, { kind: "blocked", reason: "2 tests fail" }],
+      ["checks the baseline again on /wright retry", { kind: "blocked", reason: "2 tests fail" }, { type: "command.retry" }, { kind: "baseline" }],
+      ["builds again when review asks for changes", { kind: "review", specHash: HASH }, { type: "review.changes-requested" }, { kind: "build", specHash: HASH }],
+      ["builds again when the base branch conflicts", { kind: "awaiting-pr-approval", specHash: HASH }, { type: "base.conflicted" }, { kind: "build", specHash: HASH }],
+    ])("%s", (_description, state, event, next) => {
+      expect(transition(state, event)).toEqual({ ok: true, state: next });
+    });
+  });
 });
