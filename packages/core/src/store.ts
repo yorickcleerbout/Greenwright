@@ -89,8 +89,29 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
         const stored = read(key);
         return stored.ok && stored.value !== undefined ? { ok: true, value: stored.value } : { ok: false, error: "not tracked" };
       },
-      apply() {
-        return { ok: false, error: "not implemented yet" };
+            apply(key, event) {
+        // IMMEDIATE takes the write lock at once, so nothing can change the
+        // issue between reading its state and saving the new one.
+        db.exec("BEGIN IMMEDIATE");
+        const stored = read(key);
+        if (!stored.ok || stored.value === undefined) {
+          db.exec("ROLLBACK");
+          return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
+        }
+        const next = transition(stored.value.state, event);
+        if (!next.ok) {
+          db.exec("ROLLBACK");
+          return { ok: false, error: next.error };
+        }
+        const updatedAtMs = now();
+        db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?").run(
+          JSON.stringify(next.state),
+          updatedAtMs,
+          key.repo,
+          key.number,
+        );
+        db.exec("COMMIT");
+        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
       },
       close() {
         db.close();
