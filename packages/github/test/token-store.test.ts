@@ -58,4 +58,30 @@ describe("createTokenStore", () => {
     github.advance(HOUR - 5 * MINUTE);
     expect(await tokenOf(store.get(SHOP, { issues: "write" }))).toBe("token-2");
   });
+
+  describe("shares a token only for exactly the same request", () => {
+    it("keeps different permissions apart, so a read token never serves a write request", async () => {
+      const github = fakeGitHub();
+      const store = createTokenStore(github.mint, github.now);
+
+      expect(await tokenOf(store.get(SHOP, { issues: "read" }))).toBe("token-1");
+      expect(await tokenOf(store.get(SHOP, { issues: "write" }))).toBe("token-2");
+    });
+
+    it("keeps different repositories apart", async () => {
+      const github = fakeGitHub();
+      const store = createTokenStore(github.mint, github.now);
+
+      await store.get(SHOP, { issues: "write" });
+      expect(await tokenOf(store.get({ owner: "acme", name: "billing" }, { issues: "write" }))).toBe("token-2");
+    });
+
+    it("treats permissions in any order, and names in any case, as the same request", async () => {
+      const github = fakeGitHub();
+      const store = createTokenStore(github.mint, github.now);
+
+      await store.get(SHOP, { issues: "write", metadata: "read" });
+      expect(await tokenOf(store.get({ owner: "Acme", name: "Shop" }, { metadata: "read", issues: "write" }))).toBe("token-1");
+    });
+  });
 });
