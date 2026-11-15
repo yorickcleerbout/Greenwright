@@ -237,12 +237,44 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    renew() {
-      return fail("not implemented yet");
+    renew(raw, holder, ttlMs) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Only a lease that is still running can be renewed. Once it has
+        // expired, someone else may already have taken the issue; the old
+        // holder has to acquire it again, and find out.
+        if (stored.value.lease?.holder !== holder) {
+          return fail(`${key.value.repo}#${key.value.number} is not held by ${holder}`);
+        }
+        return saveLease(key.value, holder, ttlMs);
+      });
     },
 
-    release() {
-      return fail("not implemented yet");
+    release(raw, holder) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Checked, so that a holder whose lease expired cannot free an issue
+        // that someone else has taken over in the meantime.
+        if (stored.value.lease?.holder !== holder) {
+          return fail(`${key.value.repo}#${key.value.number} is not held by ${holder}`);
+        }
+        setLease.run(null, null, key.value.repo, key.value.number);
+        return { ok: true, value: undefined };
+      });
     },
 
     close() {
