@@ -84,4 +84,65 @@ describe("createTokenStore", () => {
       expect(await tokenOf(store.get({ owner: "Acme", name: "Shop" }, { metadata: "read", issues: "write" }))).toBe("token-1");
     });
   });
+
+  
+  it("asks GitHub once when two callers want the same token at the same moment", async () => {
+    const github = fakeGitHub();
+    const store = createTokenStore(github.mint, github.now);
+
+    const [first, second] = await Promise.all([store.get(SHOP, { issues: "write" }), store.get(SHOP, { issues: "write" })]);
+    expect([first.ok && first.value.token, second.ok && second.value.token]).toEqual(["token-1", "token-1"]);
+    expect(github.minted).toEqual(["token-1"]);
+  });
+
+  it("does not keep a failure: the next call tries again", async () => {
+    const github = fakeGitHub();
+    let failNext = true;
+    const flaky: MintToken = async (repo, permissions) => {
+      if (failNext) {
+        failNext = false;
+        return { ok: false, error: "GitHub is having a bad day" };
+      }
+      return github.mint(repo, permissions);
+    };
+    const store = createTokenStore(flaky, github.now);
+
+    expect(await store.get(SHOP, { issues: "write" })).toEqual({ ok: false, error: "GitHub is having a bad day" });
+    expect(await tokenOf(store.get(SHOP, { issues: "write" }))).toBe("token-1");
+  });
+
+  it("turns a mint that throws into an error, and recovers from it", async () => {
+    const github = fakeGitHub();
+    let throwNext = true;
+    const broken: MintToken = async (repo, permissions) => {
+      if (throwNext) {
+        throwNext = false;
+        throw new Error("unexpected");
+      }
+      return github.mint(repo, permissions);
+    };
+    const store = createTokenStore(broken, github.now);
+
+    await expect(store.get(SHOP, { issues: "write" })).resolves.toMatchObject({ ok: false });
+    expect(await tokenOf(store.get(SHOP, { issues: "write" }))).toBe("token-1");
+  });
+
+  it("forgets every token when cleared", async () => {
+    const github = fakeGitHub();
+    const store = createTokenStore(github.mint, github.now);
+
+    await store.get(SHOP, { issues: "write" });
+    store.clear();
+    expect(await tokenOf(store.get(SHOP, { issues: "write" }))).toBe("token-2");
+  });
+
+  it("does not keep a token that arrives after the store was cleared", async () => {
+    const github = fakeGitHub();
+    const store = createTokenStore(github.mint, github.now);
+
+    const early = store.get(SHOP, { issues: "write" });
+    store.clear();
+    await early;
+    expect(await tokenOf(store.get(SHOP, { issues: "write" }))).toBe("token-2");
+  });
 });
