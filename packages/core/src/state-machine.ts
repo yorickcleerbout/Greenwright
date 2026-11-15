@@ -51,9 +51,12 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
   switch (state.kind) {
     case "intake":
       if (event.type === "intake.actionable") return to({ kind: "baseline" });
+      if (event.type === "intake.needs-info") return to({ kind: "needs-info" });
+      if (event.type === "intake.declined") return to({ kind: "declined" });
       break;
     case "baseline":
       if (event.type === "baseline.green") return to({ kind: "spec-and-plan" });
+      if (event.type === "baseline.red") return to({ kind: "blocked", reason: event.reason });
       break;
     case "spec-and-plan":
       if (event.type === "spec.ready") {
@@ -71,12 +74,18 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       break;
     case "review":
       if (event.type === "review.passed") return to({ kind: "awaiting-pr-approval", specHash: state.specHash });
+      if (event.type === "review.changes-requested") return to({ kind: "build", specHash: state.specHash });
       break;
     case "awaiting-pr-approval":
       if (event.type === "pr.merged") return to({ kind: "merged" });
+      if (event.type === "base.conflicted") return to({ kind: "build", specHash: state.specHash });
       break;
     case "needs-info":
+      if (event.type === "reporter.replied") return to({ kind: "intake" });
+      break;
     case "blocked":
+      if (event.type === "command.retry") return to({ kind: "baseline" });
+      break;
     case "failed":
     case "merged":
     case "declined":
