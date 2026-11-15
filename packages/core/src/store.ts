@@ -41,6 +41,10 @@ export interface Store {
 /** The database layout this code expects; kept in SQLite's user_version. */
 const SCHEMA_VERSION = 1;
 
+/**
+ * STRICT makes SQLite enforce the column types (by default it would store
+ * text in an INTEGER column without complaint).
+ */
 const SCHEMA = `
   CREATE TABLE issues (
     repo       TEXT    NOT NULL,
@@ -57,65 +61,135 @@ const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.strin
 
 /**
  * Opens the store at `path` (":memory:" for one that lives only as long as
- * the process). `now` is the clock; tests pass a fake one.
+ * the process). `now` is the clock; tests pass a fake one. Never throws.
  */
 export async function openStore(path: string, now: () => number = Date.now): Promise<StoreResult<Store>> {
-  const db = new DatabaseSync(path, { defensive: true });
-  db.exec(SCHEMA);
+  if (path !== ":memory:") {
+    // Create the file for its owner only before SQLite opens it, so it is
+    // never readable by others: it names the repositories Greenwright serves.
+    // "a" creates the file if it is missing and leaves an existing one alone.
+    try {
+      await (await open(path, "a", 0o600)).close();
+    } catch (error) {
+      return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
+    }
+  }
+
+  let db: DatabaseSync;
+  try {
+    // defensive: SQL can then not be used to deliberately corrupt the file.
+    db = new DatabaseSync(path, { defensive: true });
+    const version = z.object({ user_version: z.number() }).parse(db.prepare("PRAGMA user_version").get()).user_version;
+    if (version === 0) {
+      db.exec(`BEGIN; ${SCHEMA} COMMIT;`);
+    } else if (version !== SCHEMA_VERSION) {
+      db.close();
+      return fail(`the store at ${path} was written by a different version of Greenwright (layout ${version})`);
+    }
+  } catch (error) {
+    return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
+  }
+
+  return { ok: true, value: createStore(db, now) };
+}
+
+function createStore(db: DatabaseSync, now: () => number): Store {
+  const select = db.prepare("SELECT repo, number, state, updated_at FROM issues WHERE repo = ? AND number = ?");
+  const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
 
   const read = (key: IssueKey): StoreResult<StoredIssue | undefined> => {
-    const row = db.prepare("SELECT repo, number, state, updated_at FROM issues WHERE repo = ? AND number = ?").get(key.repo, key.number);
+    const row = select.get(key.repo, key.number);
     if (row === undefined) {
       return { ok: true, value: undefined };
     }
-    const parsed = IssueRow.parse(row);
+    const parsed = IssueRow.safeParse(row);
+    const state = parsed.success ? IssueStateSchema.safeParse(parseJson(parsed.data.state)) : undefined;
+    if (!parsed.success || state === undefined || !state.success) {
+      // The store is only a cache: deleting it is always safe, and Greenwright
+      // rebuilds it from GitHub (ADR-0007).
+      return fail(`the stored state of ${key.repo}#${key.number} is damaged; delete the store to rebuild it from GitHub`);
+    }
     return {
       ok: true,
-      value: { repo: parsed.repo, number: parsed.number, state: IssueStateSchema.parse(JSON.parse(parsed.state)), updatedAtMs: parsed.updated_at },
+      value: { repo: parsed.data.repo, number: parsed.data.number, state: state.data, updatedAtMs: parsed.data.updated_at },
     };
   };
 
   return {
-    ok: true,
-    value: {
-      get: read,
-      track(key) {
-        db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(
-          key.repo,
-          key.number,
-          JSON.stringify({ kind: "intake" }),
-          now(),
-        );
+    get(key) {
+      return guarded(() => read(key));
+    },
+
+    track(key) {
+      return guarded(() => {
+        insert.run(key.repo, key.number, JSON.stringify({ kind: "intake" }), now());
         const stored = read(key);
-        return stored.ok && stored.value !== undefined ? { ok: true, value: stored.value } : { ok: false, error: "not tracked" };
-      },
-            apply(key, event) {
+        if (!stored.ok) {
+          return stored;
+        }
+        return stored.value === undefined ? fail("lost the issue it had just tracked") : { ok: true, value: stored.value };
+      });
+    },
+
+    apply(key, event) {
+      return guarded(() => {
         // IMMEDIATE takes the write lock at once, so nothing can change the
         // issue between reading its state and saving the new one.
         db.exec("BEGIN IMMEDIATE");
-        const stored = read(key);
-        if (!stored.ok || stored.value === undefined) {
+        try {
+          const stored = read(key);
+          if (!stored.ok) {
+            db.exec("ROLLBACK");
+            return stored;
+          }
+          if (stored.value === undefined) {
+            db.exec("ROLLBACK");
+            return fail(`${key.repo}#${key.number} is not tracked`);
+          }
+          const next = transition(stored.value.state, event);
+          if (!next.ok) {
+            db.exec("ROLLBACK");
+            return fail(next.error);
+          }
+          const updatedAtMs = now();
+          update.run(JSON.stringify(next.state), updatedAtMs, key.repo, key.number);
+          db.exec("COMMIT");
+          return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
+        } catch (error) {
           db.exec("ROLLBACK");
-          return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
+          throw error;
         }
-        const next = transition(stored.value.state, event);
-        if (!next.ok) {
-          db.exec("ROLLBACK");
-          return { ok: false, error: next.error };
-        }
-        const updatedAtMs = now();
-        db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?").run(
-          JSON.stringify(next.state),
-          updatedAtMs,
-          key.repo,
-          key.number,
-        );
-        db.exec("COMMIT");
-        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
-      },
-      close() {
-        db.close();
-      },
+      });
+    },
+
+    close() {
+      db.close();
     },
   };
+}
+
+/** Runs a database operation; an unexpected SQLite error becomes a result instead of an exception. */
+function guarded<T>(operation: () => StoreResult<T>): StoreResult<T> {
+  try {
+    return operation();
+  } catch (error) {
+    return fail(`the store failed: ${messageOf(error)}`);
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function fail(error: string): { readonly ok: false; readonly error: string } {
+  return { ok: false, error };
 }
