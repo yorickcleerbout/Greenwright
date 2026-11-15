@@ -29,7 +29,7 @@ export function createTokenStore(mint: MintToken, now: () => number = Date.now):
 
   return {
     async get(repo, permissions) {
-      const key = `${repo.owner}/${repo.name}|${JSON.stringify(permissions)}`;
+      const key = cacheKey(repo, permissions);
       const cached = tokens.get(key);
       if (cached !== undefined && cached.expiresAtMs - now() > REFRESH_MARGIN_MS) {
         return { ok: true, value: cached };
@@ -45,4 +45,18 @@ export function createTokenStore(mint: MintToken, now: () => number = Date.now):
       tokens.clear();
     },
   };
+}
+
+
+/**
+ * The cache key: the repository in lower case (GitHub ignores case in names),
+ * and the permissions sorted by name, so {issues, metadata} and {metadata,
+ * issues} are the same request. Different permissions never share a token.
+ */
+function cacheKey(repo: RepoRef, permissions: TokenPermissions): string {
+  const sorted = Object.entries(permissions)
+    .map(([name, level]) => `${name}:${level}`)
+    .sort()
+    .join(",");
+  return `${repo.owner.toLowerCase()}/${repo.name.toLowerCase()}|${sorted}`;
 }
