@@ -18,13 +18,31 @@ export interface TokenStore {
 }
 
 /**
- * A store that mints tokens with `mint`. `now` is the clock; tests pass a fake one.
- *
- * Stub: hands out nothing.
+ * A token is replaced once it has 5 minutes or less left: enough margin for a
+ * slow request that starts with the token to finish before GitHub refuses it.
  */
-export function createTokenStore(_mint: MintToken, _now: () => number = Date.now): TokenStore {
+const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+
+/** A store that mints tokens with `mint`. `now` is the clock; tests pass a fake one. */
+export function createTokenStore(mint: MintToken, now: () => number = Date.now): TokenStore {
+  const tokens = new Map<string, InstallationToken>();
+
   return {
-    get: async () => ({ ok: false, error: "not implemented yet" }),
-    clear: () => {},
+    async get(repo, permissions) {
+      const key = `${repo.owner}/${repo.name}|${JSON.stringify(permissions)}`;
+      const cached = tokens.get(key);
+      if (cached !== undefined && cached.expiresAtMs - now() > REFRESH_MARGIN_MS) {
+        return { ok: true, value: cached };
+      }
+
+      const result = await mint(repo, permissions);
+      if (result.ok) {
+        tokens.set(key, result.value);
+      }
+      return result;
+    },
+    clear() {
+      tokens.clear();
+    },
   };
 }
