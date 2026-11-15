@@ -13,11 +13,17 @@ export interface Marker {
   readonly step: string;
 }
 
+const RUN = /^[a-z0-9]{4,32}$/;
+const STEP = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+
 /**
  * The marker as an HTML comment, invisible when GitHub renders the text.
- *
- * Stub: refuses every marker.
+ * Only plain values are allowed, so no value can end the comment early
+ * ("-->") or make two markers look like one.
  */
-export function renderMarker(_marker: Marker): Result<string> {
-  return { ok: false, error: "not implemented yet" };
+export function renderMarker(marker: Marker): Result<string> {
+  if (!RUN.test(marker.run) || !STEP.test(marker.step) || !Number.isSafeInteger(marker.issue) || marker.issue <= 0) {
+    return { ok: false, error: `not a valid marker: ${JSON.stringify(marker)}` };
+  }
+  return { ok: true, value: `<!-- greenwright:v1 run=${marker.run} issue=${marker.issue} step=${marker.step} -->` };
 }
