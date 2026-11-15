@@ -38,12 +38,63 @@ export interface Store {
   close(): void;
 }
 
+/** The database layout this code expects; kept in SQLite's user_version. */
+const SCHEMA_VERSION = 1;
+
+const SCHEMA = `
+  CREATE TABLE issues (
+    repo       TEXT    NOT NULL,
+    number     INTEGER NOT NULL,
+    state      TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (repo, number)
+  ) STRICT;
+  PRAGMA user_version = ${SCHEMA_VERSION};
+`;
+
+/** One row of the issues table, as node:sqlite returns it. */
+const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.string(), updated_at: z.number() });
+
 /**
  * Opens the store at `path` (":memory:" for one that lives only as long as
  * the process). `now` is the clock; tests pass a fake one.
- *
- * Stub: refuses to open anything.
  */
-export async function openStore(_path: string, _now: () => number = Date.now): Promise<StoreResult<Store>> {
-  return { ok: false, error: "not implemented yet" };
+export async function openStore(path: string, now: () => number = Date.now): Promise<StoreResult<Store>> {
+  const db = new DatabaseSync(path, { defensive: true });
+  db.exec(SCHEMA);
+
+  const read = (key: IssueKey): StoreResult<StoredIssue | undefined> => {
+    const row = db.prepare("SELECT repo, number, state, updated_at FROM issues WHERE repo = ? AND number = ?").get(key.repo, key.number);
+    if (row === undefined) {
+      return { ok: true, value: undefined };
+    }
+    const parsed = IssueRow.parse(row);
+    return {
+      ok: true,
+      value: { repo: parsed.repo, number: parsed.number, state: IssueStateSchema.parse(JSON.parse(parsed.state)), updatedAtMs: parsed.updated_at },
+    };
+  };
+
+  return {
+    ok: true,
+    value: {
+      get: read,
+      track(key) {
+        db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(
+          key.repo,
+          key.number,
+          JSON.stringify({ kind: "intake" }),
+          now(),
+        );
+        const stored = read(key);
+        return stored.ok && stored.value !== undefined ? { ok: true, value: stored.value } : { ok: false, error: "not tracked" };
+      },
+      apply() {
+        return { ok: false, error: "not implemented yet" };
+      },
+      close() {
+        db.close();
+      },
+    },
+  };
 }
