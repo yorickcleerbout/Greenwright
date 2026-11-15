@@ -58,9 +58,9 @@ export interface CommentLike {
 
 /**
  * The marker on a comment, but only if the App itself wrote the comment.
- *
- * Stub: trusts no comment.
+ * Anyone can paste a marker into their own comment; GitHub shows the App's
+ * comments as written by "<slug>[bot]", a name no person can take.
  */
-export function findOwnMarker(_comment: CommentLike, _appSlug: string): Marker | undefined {
-  return undefined;
+export function findOwnMarker(comment: CommentLike, appSlug: string): Marker | undefined {
+  return comment.author === `${appSlug}[bot]` ? findMarker(comment.body) : undefined;
 }
