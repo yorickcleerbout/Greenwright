@@ -40,4 +40,36 @@ describe("transition", () => {
       error: `${event.type} does not apply to an issue in ${state.kind}`,
     });
   });
+
+  describe("the spec gate", () => {
+    it("goes straight to build when the spec needs no approval", () => {
+      expect(transition({ kind: "spec-and-plan" }, { type: "spec.ready", specHash: HASH, needsApproval: false })).toEqual({
+        ok: true,
+        state: { kind: "build", specHash: HASH },
+      });
+    });
+
+    it("accepts an approval by the 12-character prefix shown in the approval request", () => {
+      expect(
+        transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.approve", specHash: HASH.slice(0, 12) }),
+      ).toEqual({ ok: true, state: { kind: "build", specHash: HASH } });
+    });
+
+    it.each([
+      ["another spec", "000000000000"],
+      ["a prefix shorter than 12 characters", HASH.slice(0, 11)],
+    ])("refuses an approval for %s (ADR-0005)", (_description, approved) => {
+      expect(transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.approve", specHash: approved })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("does not match"),
+      });
+    });
+
+    it("goes back to spec writing on /wright revise", () => {
+      expect(transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.revise" })).toEqual({
+        ok: true,
+        state: { kind: "spec-and-plan" },
+      });
+    });
+  });
 });
