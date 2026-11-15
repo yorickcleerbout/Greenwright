@@ -310,5 +310,20 @@ describe("openStore", () => {
       expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { lease: { holder: "worker-b" } } });
       store.close();
     });
+
+    it.each([
+      ["an empty holder name", "", MINUTE],
+      ["a holder name with a space", "worker a", MINUTE],
+      ["a holder name that is too long", "w".repeat(101), MINUTE],
+      ["a lease of no time", "worker-a", 0],
+      ["a fractional lease", "worker-a", 1.5],
+      ["a lease longer than an hour", "worker-a", 60 * MINUTE + 1],
+      ["NaN as lease time", "worker-a", Number.NaN],
+    ])("refuses %s", async (_description, holder, ttlMs) => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      expect(store.acquire(SHOP_7, holder, ttlMs)).toMatchObject({ ok: false });
+      store.close();
+    });
   });
 });
