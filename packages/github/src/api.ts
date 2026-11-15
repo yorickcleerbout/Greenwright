@@ -61,6 +61,10 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
     headers["Content-Type"] = "application/json";
   }
 
+  if (request.ifNoneMatch !== undefined) {
+    headers["If-None-Match"] = request.ifNoneMatch;
+  }
+
    // The path was checked above; the query is added by URLSearchParams, which
   // encodes every character that could start a new parameter ("&", "=", "#").
   const url = new URL(`${API}${request.path}`);
@@ -88,5 +92,6 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
   } catch {
     body = undefined;
   }
-  return { ok: true, value: { status: response.status, body } };
+  const etag = response.headers.get("etag");
+  return { ok: true, value: { status: response.status, body, ...(etag === null ? {} : { etag }) } };
 }
