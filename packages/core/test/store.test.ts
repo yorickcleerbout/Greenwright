@@ -114,6 +114,35 @@ describe("openStore", () => {
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     });
 
+        it("creates a new store with the current layout, version 2", async () => {
+      const path = join(dir, "state.db");
+      (await mustOpen(path)).close();
+
+      const inspector = new DatabaseSync(path);
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      inspector.close();
+    });
+
+    it("upgrades a store from layout 1, keeping every issue", async () => {
+      const path = join(dir, "state.db");
+      const old = new DatabaseSync(path);
+      old.exec(`
+        CREATE TABLE issues (repo TEXT NOT NULL, number INTEGER NOT NULL, state TEXT NOT NULL,
+                             updated_at INTEGER NOT NULL, PRIMARY KEY (repo, number)) STRICT;
+        INSERT INTO issues VALUES ('acme/shop', 7, '{"kind":"baseline"}', 0);
+        PRAGMA user_version = 1;
+      `);
+      old.close();
+
+      const store = await mustOpen(path);
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
+      store.close();
+
+      const inspector = new DatabaseSync(path);
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      inspector.close();
+    });
+
     it("refuses a store written by a different version of Greenwright", async () => {
       const path = join(dir, "state.db");
       const other = new DatabaseSync(path);
