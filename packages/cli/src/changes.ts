@@ -8,10 +8,14 @@ export interface IssueChanges {
 }
 
 /**
- * Compares the issues labelled before with the issues labelled now.
- *
- * Stub: reports no changes.
+ * Compares the issues labelled before with the issues labelled now. Issues
+ * are matched by number, not by title: a renamed issue is the same issue.
  */
-export function compareIssues(_before: readonly LabelledIssue[], _after: readonly LabelledIssue[]): IssueChanges {
-  return { added: [], removed: [] };
+export function compareIssues(before: readonly LabelledIssue[], after: readonly LabelledIssue[]): IssueChanges {
+  const beforeNumbers = new Set(before.map((issue) => issue.number));
+  const afterNumbers = new Set(after.map((issue) => issue.number));
+  return {
+    added: after.filter((issue) => !beforeNumbers.has(issue.number)),
+    removed: before.filter((issue) => !afterNumbers.has(issue.number)),
+  };
 }
