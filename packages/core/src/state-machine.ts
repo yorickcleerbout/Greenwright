@@ -46,11 +46,38 @@ export type Transition =
   | { readonly ok: true; readonly state: IssueState }
   | { readonly ok: false; readonly error: string };
 
-/**
- * Applies `event` to `state`.
- *
- * Stub: refuses every event.
- */
+/** Applies `event` to `state`. Never throws: an event that does not fit is refused. */
 export function transition(state: IssueState, event: IssueEvent): Transition {
+  switch (state.kind) {
+    case "intake":
+      if (event.type === "intake.actionable") return to({ kind: "baseline" });
+      break;
+    case "baseline":
+      if (event.type === "baseline.green") return to({ kind: "spec-and-plan" });
+      break;
+    case "spec-and-plan":
+      if (event.type === "spec.ready") return to({ kind: "awaiting-spec-approval", specHash: event.specHash });
+      break;
+    case "awaiting-spec-approval":
+      if (event.type === "command.approve") return to({ kind: "build", specHash: state.specHash });
+      break;
+    case "build":
+      if (event.type === "pr.opened") return to({ kind: "review", specHash: state.specHash });
+      break;
+    case "review":
+      if (event.type === "review.passed") return to({ kind: "awaiting-pr-approval", specHash: state.specHash });
+      break;
+    case "awaiting-pr-approval":
+      if (event.type === "pr.merged") return to({ kind: "merged" });
+      break;
+  }
+  return refuse(state, event);
+}
+
+function to(state: IssueState): Transition {
+  return { ok: true, state };
+}
+
+function refuse(state: IssueState, event: IssueEvent): Transition {
   return { ok: false, error: `${event.type} does not apply to an issue in ${state.kind}` };
 }
