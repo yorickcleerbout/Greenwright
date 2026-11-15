@@ -1,0 +1,220 @@
+// Greenwright's memory: the state of every issue it tracks, kept in SQLite.
+// The store is a cache (ADR-0007): GitHub stays the source of truth, and a
+// deleted store can be rebuilt from it. Uses Node's built-in node:sqlite, so
+// there is no native add-on to compile and no install script to run.
+import { open } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { IssueStateSchema } from "./state-schema.js";
+import { transition, type IssueEvent, type IssueState } from "./state-machine.js";
+
+/** Which issue: "owner/name" and the issue number. */
+export interface IssueKey {
+  readonly repo: string;
+  readonly number: number;
+}
+
+/** An issue as the store remembers it. */
+export interface StoredIssue {
+  /** "owner/name" in lower case: GitHub ignores case in repository names. */
+  readonly repo: string;
+  readonly number: number;
+  readonly state: IssueState;
+  /** When the state last changed, in milliseconds since 1970. */
+  readonly updatedAtMs: number;
+}
+
+export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+
+/** The store's operations. All of them are synchronous: node:sqlite runs queries directly. */
+export interface Store {
+  /** The issue as stored, or undefined if Greenwright has never seen it. */
+  get(key: IssueKey): StoreResult<StoredIssue | undefined>;
+  /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
+  track(key: IssueKey): StoreResult<StoredIssue>;
+  /** Applies an event through the state machine and saves the result, all or nothing. */
+  apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
+  /** Closes the database. */
+  close(): void;
+}
+
+/** The database layout this code expects; kept in SQLite's user_version. */
+const SCHEMA_VERSION = 1;
+
+/**
+ * STRICT makes SQLite enforce the column types (by default it would store
+ * text in an INTEGER column without complaint).
+ */
+const SCHEMA = `
+  CREATE TABLE issues (
+    repo       TEXT    NOT NULL,
+    number     INTEGER NOT NULL,
+    state      TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (repo, number)
+  ) STRICT;
+  PRAGMA user_version = ${SCHEMA_VERSION};
+`;
+
+/** One row of the issues table, as node:sqlite returns it. */
+const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.string(), updated_at: z.number() });
+
+/** "owner/name" in GitHub's characters, after lower-casing. */
+const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
+/**
+ * Opens the store at `path` (":memory:" for one that lives only as long as
+ * the process). `now` is the clock; tests pass a fake one. Never throws.
+ */
+export async function openStore(path: string, now: () => number = Date.now): Promise<StoreResult<Store>> {
+  if (path !== ":memory:") {
+    // Create the file for its owner only before SQLite opens it, so it is
+    // never readable by others: it names the repositories Greenwright serves.
+    // "a" creates the file if it is missing and leaves an existing one alone.
+    try {
+      await (await open(path, "a", 0o600)).close();
+    } catch (error) {
+      return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
+    }
+  }
+
+  let db: DatabaseSync;
+  try {
+    // defensive: SQL can then not be used to deliberately corrupt the file.
+    db = new DatabaseSync(path, { defensive: true });
+    const version = z.object({ user_version: z.number() }).parse(db.prepare("PRAGMA user_version").get()).user_version;
+    if (version === 0) {
+      db.exec(`BEGIN; ${SCHEMA} COMMIT;`);
+    } else if (version !== SCHEMA_VERSION) {
+      db.close();
+      return fail(`the store at ${path} was written by a different version of Greenwright (layout ${version})`);
+    }
+  } catch (error) {
+    return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
+  }
+
+  return { ok: true, value: createStore(db, now) };
+}
+
+function createStore(db: DatabaseSync, now: () => number): Store {
+  const select = db.prepare("SELECT repo, number, state, updated_at FROM issues WHERE repo = ? AND number = ?");
+  const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
+
+  const read = (key: Key): StoreResult<StoredIssue | undefined> => {
+    const row = select.get(key.repo, key.number);
+    if (row === undefined) {
+      return { ok: true, value: undefined };
+    }
+    const parsed = IssueRow.safeParse(row);
+    const state = parsed.success ? IssueStateSchema.safeParse(parseJson(parsed.data.state)) : undefined;
+    if (!parsed.success || state === undefined || !state.success) {
+      // The store is only a cache: deleting it is always safe, and Greenwright
+      // rebuilds it from GitHub (ADR-0007).
+      return fail(`the stored state of ${key.repo}#${key.number} is damaged; delete the store to rebuild it from GitHub`);
+    }
+    return {
+      ok: true,
+      value: { repo: parsed.data.repo, number: parsed.data.number, state: state.data, updatedAtMs: parsed.data.updated_at },
+    };
+  };
+
+  return {
+     get(raw) {
+      const key = normaliseKey(raw);
+      return key.ok ? guarded(() => read(key.value)) : key;
+    },
+
+    track(raw) {
+        const key = normaliseKey(raw);
+        if (!key.ok) {
+            return key;
+        }
+      return guarded(() => {
+        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), now());
+        const stored = read(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        return stored.value === undefined ? fail("lost the issue it had just tracked") : { ok: true, value: stored.value };
+      });
+    },
+
+    apply(raw, event) {
+        const key = normaliseKey(raw);
+        if (!key.ok) {
+            return key;
+        }
+      return guarded(() => {
+        // IMMEDIATE takes the write lock at once, so nothing can change the
+        // issue between reading its state and saving the new one.
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          const stored = read(key.value);
+          if (!stored.ok) {
+            db.exec("ROLLBACK");
+            return stored;
+          }
+          if (stored.value === undefined) {
+            db.exec("ROLLBACK");
+            return fail(`${key.value.repo}#${key.value.number} is not tracked`);
+          }
+          const next = transition(stored.value.state, event);
+          if (!next.ok) {
+            db.exec("ROLLBACK");
+            return fail(next.error);
+          }
+          const updatedAtMs = now();
+          update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
+          db.exec("COMMIT");
+          return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      });
+    },
+
+    close() {
+      db.close();
+    },
+  };
+}
+
+/** A key that has been checked: lower-case "owner/name" and a positive issue number. */
+interface Key {
+  readonly repo: string;
+  readonly number: number;
+}
+
+function normaliseKey(key: IssueKey): StoreResult<Key> {
+  const repo = key.repo.toLowerCase();
+  if (!REPO.test(repo) || !Number.isSafeInteger(key.number) || key.number <= 0) {
+    return fail(`"${key.repo}#${key.number}" is not an issue as owner/name#number`);
+  }
+  return { ok: true, value: { repo, number: key.number } };
+}
+
+/** Runs a database operation; an unexpected SQLite error becomes a result instead of an exception. */
+function guarded<T>(operation: () => StoreResult<T>): StoreResult<T> {
+  try {
+    return operation();
+  } catch (error) {
+    return fail(`the store failed: ${messageOf(error)}`);
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function fail(error: string): { readonly ok: false; readonly error: string } {
+  return { ok: false, error };
+}
