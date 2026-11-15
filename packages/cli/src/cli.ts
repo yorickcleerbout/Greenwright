@@ -2,6 +2,10 @@
 import { parseCheckArgs, parseInitArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
+import type { WatchDeps } from "./watch.js";
+
+/** Everything any command needs from the outside world. */
+export type CliDeps = InitDeps & Pick<WatchDeps, "sleep" | "signal">;
 
 const USAGE = [
   "Usage:",
@@ -15,7 +19,7 @@ const USAGE = [
  * Runs the command line `args` and returns the process exit code:
  * 0 for success, 1 when a command failed, 2 when the command line was wrong.
  */
-export async function runCli(args: readonly string[], deps: InitDeps): Promise<number> {
+export async function runCli(args: readonly string[], deps: CliDeps): Promise<number> {
   const [command, ...rest] = args;
 
   if (command === "init") {

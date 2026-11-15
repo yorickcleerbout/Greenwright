@@ -35,6 +35,15 @@ const IssueSchema = z.object({
 const MAX_LABEL_LENGTH = 50;
 
 /**
+ * Whether `label` can be used to list issues: not empty, within GitHub's
+ * length limit, and without a comma (GitHub reads the labels parameter as a
+ * comma-separated list, so a comma would silently turn one label into two).
+ */
+export function isLabelName(label: string): boolean {
+  return label.length > 0 && label.length <= MAX_LABEL_LENGTH && !label.includes(",");
+}
+
+/**
  * Lists the open issues labelled `label` in `repo`, oldest first. With the
  * ETag from the previous call, GitHub answers "unchanged" when nothing
  * changed, and that answer does not count against the rate limit.
@@ -47,9 +56,8 @@ export async function listLabelledIssues(
   etag: string | undefined,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Result<IssueList>> {
-  // GitHub reads the labels parameter as a comma-separated list, so a comma
-  // in a label name would silently turn one label into two.
-  if (label.length === 0 || label.length > MAX_LABEL_LENGTH || label.includes(",")) {
+
+  if (!isLabelName(label)) {
     return { ok: false, error: `"${label}" cannot be used as a label name` };
   }
 
