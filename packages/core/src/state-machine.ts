@@ -46,8 +46,24 @@ export type Transition =
   | { readonly ok: true; readonly state: IssueState }
   | { readonly ok: false; readonly error: string };
 
+/** States after which nothing more happens: the run is over. */
+const FINISHED: ReadonlySet<IssueState["kind"]> = new Set(["merged", "declined", "cancelled"]);
+
 /** Applies `event` to `state`. Never throws: an event that does not fit is refused. */
 export function transition(state: IssueState, event: IssueEvent): Transition {
+  // Once a run is over, nothing changes it again, not even a cancel or a retry.
+  if (FINISHED.has(state.kind)) {
+    return refuse(state, event);
+  }
+  // A maintainer can stop any run that is not over yet.
+  if (event.type === "command.cancel") {
+    return to({ kind: "cancelled" });
+  }
+  // A run can only fail where work is happening; the failure remembers where,
+  // so that /wright retry can resume there.
+  if (event.type === "run.failed") {
+    return isWorking(state) ? to({ kind: "failed", from: state, reason: event.reason }) : refuse(state, event);
+  }
   switch (state.kind) {
     case "intake":
       if (event.type === "intake.actionable") return to({ kind: "baseline" });
@@ -87,6 +103,8 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       if (event.type === "command.retry") return to({ kind: "baseline" });
       break;
     case "failed":
+      if (event.type === "command.retry") return to(state.from);
+      break;
     case "merged":
     case "declined":
     case "cancelled":
@@ -118,6 +136,10 @@ function approve(waiting: string, approved: string): Transition {
 
 function assertNever(value: never): never {
   throw new Error(`unexpected state ${JSON.stringify(value)}`);
+}
+
+function isWorking(state: IssueState): state is WorkingState {
+  return ["intake", "baseline", "spec-and-plan", "build", "review"].includes(state.kind);
 }
 
 function to(state: IssueState): Transition {
