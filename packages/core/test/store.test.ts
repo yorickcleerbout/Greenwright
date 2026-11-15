@@ -251,5 +251,64 @@ describe("openStore", () => {
       expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toMatchObject({ ok: false, error: expect.stringContaining("not tracked") });
       store.close();
     });
+
+    it("extends the lease when its holder renews it in time (a heartbeat)", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(45_000);
+
+      expect(store.renew(SHOP_7, "worker-a", MINUTE)).toEqual({
+        ok: true,
+        value: { holder: "worker-a", expiresAtMs: clock.now() + MINUTE },
+      });
+      clock.advance(45_000);
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: false });
+      store.close();
+    });
+
+    it("refuses a renewal from anyone but the holder", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+
+      expect(store.renew(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: false, error: expect.stringContaining("not held by worker-b") });
+      store.close();
+    });
+
+    it("refuses a renewal once the lease has run out: the holder must take the issue again", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE);
+
+      expect(store.renew(SHOP_7, "worker-a", MINUTE)).toMatchObject({ ok: false });
+      store.close();
+    });
+
+    it("frees the issue when its holder releases it", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+
+      expect(store.release(SHOP_7, "worker-a")).toEqual({ ok: true, value: undefined });
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: true, value: { holder: "worker-b" } });
+      store.close();
+    });
+
+    it("refuses a release by a holder whose lease ran out, and keeps the new holder's lease", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE);
+      store.acquire(SHOP_7, "worker-b", MINUTE);
+
+      expect(store.release(SHOP_7, "worker-a")).toMatchObject({ ok: false });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { lease: { holder: "worker-b" } } });
+      store.close();
+    });
   });
 });
