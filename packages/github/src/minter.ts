@@ -11,14 +11,23 @@ export interface AppCredentials {
 }
 
 /**
- * A MintToken that asks GitHub for tokens as this App.
- *
- * Stub: refuses every request.
+ * A MintToken that asks GitHub for tokens as this App. Each call signs a new
+ * JWT: it lives for the few requests of one mint and is never kept.
  */
 export function createAppMinter(
-  _credentials: AppCredentials,
-  _fetchImpl: typeof fetch = fetch,
-  _now: () => number = Date.now,
+  credentials: AppCredentials,
+  fetchImpl: typeof fetch = fetch,
+  now: () => number = Date.now,
 ): MintToken {
-  return async () => ({ ok: false, error: "not implemented yet" });
+  return async (repo, permissions) => {
+    const jwt = createAppJwt(credentials.appId, credentials.privateKey, now());
+    if (!jwt.ok) {
+      return jwt;
+    }
+    const installation = await getRepoInstallation(jwt.value, repo, fetchImpl);
+    if (!installation.ok) {
+      return installation;
+    }
+    return createInstallationToken(jwt.value, installation.value, repo, permissions, fetchImpl);
+  };
 }
