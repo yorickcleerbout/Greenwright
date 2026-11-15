@@ -11,9 +11,11 @@ Each ADR records one significant decision: the context, the decision, its conseq
 | [0005](0005-approval-binding-and-frozen-inputs.md) | Spec approval bound to a hash; frozen builder inputs | Accepted |
 | [0006](0006-onboarding-and-config-versioning.md) | Onboarding PR, double opt-in, versioned config and pinned presets | Accepted |
 | [0007](0007-idempotent-github-writes.md) | GitHub as source of truth with idempotent, marked writes | Accepted |
-| [0008](0008-tdd-verification-with-junit-reports.md) | TDD verification with a baseline check and JUnit reports | Accepted |
+| [0008](0008-tdd-verification-with-junit-reports.md) | TDD verification with a baseline check and JUnit reports | Accepted, amended by 0011 |
 | [0009](0009-license-apache-2-and-dco.md) | Apache-2.0 license and DCO sign-off | Accepted |
 | [0010](0010-project-name-greenwright.md) | Project name: Greenwright | Accepted |
+| [0011](0011-red-commits-may-add-declaration-stubs.md) | Red commits may add declaration stubs | Accepted (amends 0008) |
+| [0012](0012-built-in-sqlite-store.md) | Node's built-in SQLite for the store | Accepted |
 
 ## Template
 

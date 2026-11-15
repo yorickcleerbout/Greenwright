@@ -1,6 +1,6 @@
 # 0008. TDD verification with a baseline check and JUnit reports
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR-0011](0011-red-commits-may-add-declaration-stubs.md)
 - Date: 2026-11-13
 
 ## Context

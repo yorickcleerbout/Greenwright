@@ -61,7 +61,7 @@ This document lists what Greenwright protects, who might attack it, where the tr
 | T3 | Unauthorized user triggers Greenwright | Label honored only if the timeline shows a triage+ actor (orchestrator); repo must be in host config and onboarding PR merged (double opt-in) | A compromised triager account can start runs, bounded by budgets |
 | T4 | Command spoofing (edited comments, quoted commands, commands on fork PRs) | Only new comments parsed; strict line-start parsing outside quotes and code; permission checked at processing time; fork PRs ignored (commands module) | None known |
 | T5 | Spec changed after approval (TOCTOU) | Approval names a spec hash; any change invalidates it; builder receives the hashed artifacts (orchestrator, ADR-0005) | None known |
-| T6 | Approval or review gate forged by another actor | Check runs required with the App as source via rulesets (ADR-0004); `doctor` verifies the ruleset | Repos that skip the ruleset are unprotected; `doctor` warns loudly |
+| T6 | Approval or review gate forged by another actor | Check runs required with the App as source via rulesets (ADR-0004); `doctor` verifies the ruleset | Repos that skip the ruleset, and private repos on GitHub's free plans (where rulesets are not enforced), are unprotected: anyone with write access can merge without the checks. `doctor` reports the gates as advisory and `auto` merge is refused there |
 
 ### Sandbox, host and exfiltration
 
