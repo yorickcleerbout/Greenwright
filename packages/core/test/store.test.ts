@@ -114,6 +114,35 @@ describe("openStore", () => {
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     });
 
+        it("creates a new store with the current layout, version 2", async () => {
+      const path = join(dir, "state.db");
+      (await mustOpen(path)).close();
+
+      const inspector = new DatabaseSync(path);
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      inspector.close();
+    });
+
+    it("upgrades a store from layout 1, keeping every issue", async () => {
+      const path = join(dir, "state.db");
+      const old = new DatabaseSync(path);
+      old.exec(`
+        CREATE TABLE issues (repo TEXT NOT NULL, number INTEGER NOT NULL, state TEXT NOT NULL,
+                             updated_at INTEGER NOT NULL, PRIMARY KEY (repo, number)) STRICT;
+        INSERT INTO issues VALUES ('acme/shop', 7, '{"kind":"baseline"}', 0);
+        PRAGMA user_version = 1;
+      `);
+      old.close();
+
+      const store = await mustOpen(path);
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
+      store.close();
+
+      const inspector = new DatabaseSync(path);
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      inspector.close();
+    });
+
     it("refuses a store written by a different version of Greenwright", async () => {
       const path = join(dir, "state.db");
       const other = new DatabaseSync(path);
@@ -156,6 +185,144 @@ describe("openStore", () => {
       const store = await mustOpen(":memory:");
       expect(store.track(key)).toMatchObject({ ok: false });
       expect(store.get(key)).toMatchObject({ ok: false });
+      store.close();
+    });
+  });
+  
+  describe("leases", () => {
+    const MINUTE = 60_000;
+
+    it("lets one holder take a free issue", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+
+      expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toEqual({
+        ok: true,
+        value: { holder: "worker-a", expiresAtMs: clock.now() + MINUTE },
+      });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { lease: { holder: "worker-a" } } });
+      store.close();
+    });
+
+    it("refuses a second holder while the lease lasts", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE - 1);
+
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("held by worker-a"),
+      });
+      store.close();
+    });
+
+    it("hands the issue to another holder once the lease has run out (a crashed worker)", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE);
+
+      const expired = store.get(SHOP_7);
+      expect(expired.ok && expired.value?.lease).toBeUndefined();
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: true, value: { holder: "worker-b" } });
+      store.close();
+    });
+
+    it("lets the holder take it again, which extends it", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(30_000);
+
+      expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toEqual({
+        ok: true,
+        value: { holder: "worker-a", expiresAtMs: clock.now() + MINUTE },
+      });
+      store.close();
+    });
+
+    it("refuses a lease on an issue it does not track", async () => {
+      const store = await mustOpen(":memory:");
+      expect(store.acquire(SHOP_7, "worker-a", MINUTE)).toMatchObject({ ok: false, error: expect.stringContaining("not tracked") });
+      store.close();
+    });
+
+    it("extends the lease when its holder renews it in time (a heartbeat)", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(45_000);
+
+      expect(store.renew(SHOP_7, "worker-a", MINUTE)).toEqual({
+        ok: true,
+        value: { holder: "worker-a", expiresAtMs: clock.now() + MINUTE },
+      });
+      clock.advance(45_000);
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: false });
+      store.close();
+    });
+
+    it("refuses a renewal from anyone but the holder", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+
+      expect(store.renew(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: false, error: expect.stringContaining("not held by worker-b") });
+      store.close();
+    });
+
+    it("refuses a renewal once the lease has run out: the holder must take the issue again", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE);
+
+      expect(store.renew(SHOP_7, "worker-a", MINUTE)).toMatchObject({ ok: false });
+      store.close();
+    });
+
+    it("frees the issue when its holder releases it", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+
+      expect(store.release(SHOP_7, "worker-a")).toEqual({ ok: true, value: undefined });
+      expect(store.acquire(SHOP_7, "worker-b", MINUTE)).toMatchObject({ ok: true, value: { holder: "worker-b" } });
+      store.close();
+    });
+
+    it("refuses a release by a holder whose lease ran out, and keeps the new holder's lease", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      store.acquire(SHOP_7, "worker-a", MINUTE);
+      clock.advance(MINUTE);
+      store.acquire(SHOP_7, "worker-b", MINUTE);
+
+      expect(store.release(SHOP_7, "worker-a")).toMatchObject({ ok: false });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { lease: { holder: "worker-b" } } });
+      store.close();
+    });
+
+    it.each([
+      ["an empty holder name", "", MINUTE],
+      ["a holder name with a space", "worker a", MINUTE],
+      ["a holder name that is too long", "w".repeat(101), MINUTE],
+      ["a lease of no time", "worker-a", 0],
+      ["a fractional lease", "worker-a", 1.5],
+      ["a lease longer than an hour", "worker-a", 60 * MINUTE + 1],
+      ["NaN as lease time", "worker-a", Number.NaN],
+    ])("refuses %s", async (_description, holder, ttlMs) => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      expect(store.acquire(SHOP_7, holder, ttlMs)).toMatchObject({ ok: false });
       store.close();
     });
   });

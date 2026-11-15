@@ -22,6 +22,16 @@ export interface StoredIssue {
   readonly state: IssueState;
   /** When the state last changed, in milliseconds since 1970. */
   readonly updatedAtMs: number;
+  /** Who holds the issue right now; absent when nobody does (or the last lease expired). */
+  readonly lease?: Lease;
+}
+
+/** A time-limited claim on an issue: while it lasts, only its holder works on the issue. */
+export interface Lease {
+  /** Who holds it, e.g. "laptop:4242:9f3a" (host, process, random part). */
+  readonly holder: string;
+  /** When it ends unless renewed, in milliseconds since 1970. */
+  readonly expiresAtMs: number;
 }
 
 export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -34,30 +44,55 @@ export interface Store {
   track(key: IssueKey): StoreResult<StoredIssue>;
   /** Applies an event through the state machine and saves the result, all or nothing. */
   apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
+    /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
+  acquire(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
+  /** Extends `holder`'s lease by `ttlMs` from now (a heartbeat): only while `holder` still holds it. */
+  renew(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
+  /** Gives the issue up: only `holder` can release its own lease. */
+  release(key: IssueKey, holder: string): StoreResult<undefined>;
   /** Closes the database. */
   close(): void;
 }
 
-/** The database layout this code expects; kept in SQLite's user_version. */
-const SCHEMA_VERSION = 1;
-
 /**
+ * How to get from each layout to the next: MIGRATIONS[n] turns layout n into
+ * layout n + 1. A new store is simply an old one with nothing in it, so it
+ * takes the same steps, and every step is exercised by every new store.
  * STRICT makes SQLite enforce the column types (by default it would store
  * text in an INTEGER column without complaint).
  */
-const SCHEMA = `
-  CREATE TABLE issues (
-    repo       TEXT    NOT NULL,
-    number     INTEGER NOT NULL,
-    state      TEXT    NOT NULL,
-    updated_at INTEGER NOT NULL,
-    PRIMARY KEY (repo, number)
-  ) STRICT;
-  PRAGMA user_version = ${SCHEMA_VERSION};
-`;
+const MIGRATIONS: readonly string[] = [
+  // 0 → 1: the issues and their states.
+  `CREATE TABLE issues (
+     repo       TEXT    NOT NULL,
+     number     INTEGER NOT NULL,
+     state      TEXT    NOT NULL,
+     updated_at INTEGER NOT NULL,
+     PRIMARY KEY (repo, number)
+   ) STRICT;`,
+  // 1 → 2: who holds each issue, and until when (a lease).
+  `ALTER TABLE issues ADD COLUMN lease_holder TEXT;
+   ALTER TABLE issues ADD COLUMN lease_expires_at INTEGER;`,
+];
+
+/** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
+const SCHEMA_VERSION = MIGRATIONS.length;
 
 /** One row of the issues table, as node:sqlite returns it. */
-const IssueRow = z.object({ repo: z.string(), number: z.number(), state: z.string(), updated_at: z.number() });
+const IssueRow = z.object({
+  repo: z.string(),
+  number: z.number(),
+  state: z.string(),
+  updated_at: z.number(),
+  lease_holder: z.string().nullable(),
+  lease_expires_at: z.number().nullable(),
+});
+
+/** A lease holder's name: short, and only characters that are safe in logs and messages. */
+const HOLDER = /^[A-Za-z0-9._:-]{1,100}$/;
+
+/** The longest lease Greenwright gives out. A worker that disappears blocks an issue at most this long. */
+const MAX_LEASE_MS = 60 * 60 * 1000;
 
 /** "owner/name" in GitHub's characters, after lower-casing. */
 const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
@@ -82,11 +117,14 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
     // defensive: SQL can then not be used to deliberately corrupt the file.
     db = new DatabaseSync(path, { defensive: true });
     const version = z.object({ user_version: z.number() }).parse(db.prepare("PRAGMA user_version").get()).user_version;
-    if (version === 0) {
-      db.exec(`BEGIN; ${SCHEMA} COMMIT;`);
-    } else if (version !== SCHEMA_VERSION) {
+      if (version > SCHEMA_VERSION) {
       db.close();
       return fail(`the store at ${path} was written by a different version of Greenwright (layout ${version})`);
+    }
+    // Each step runs in its own transaction, together with the new version
+    // number, so a store is never left half-way between two layouts.
+    for (let from = version; from < SCHEMA_VERSION; from += 1) {
+      db.exec(`BEGIN; ${MIGRATIONS[from]} PRAGMA user_version = ${from + 1}; COMMIT;`);
     }
   } catch (error) {
     return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
@@ -96,9 +134,10 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
 }
 
 function createStore(db: DatabaseSync, now: () => number): Store {
-  const select = db.prepare("SELECT repo, number, state, updated_at FROM issues WHERE repo = ? AND number = ?");
+  const select = db.prepare("SELECT repo, number, state, updated_at, lease_holder, lease_expires_at FROM issues WHERE repo = ? AND number = ?");
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
+  const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
 
   const read = (key: Key): StoreResult<StoredIssue | undefined> => {
     const row = select.get(key.repo, key.number);
@@ -112,12 +151,37 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       // rebuilds it from GitHub (ADR-0007).
       return fail(`the stored state of ${key.repo}#${key.number} is damaged; delete the store to rebuild it from GitHub`);
     }
+
+    const { lease_holder: holder, lease_expires_at: expiresAtMs } = parsed.data;
+    // A lease that has run out is no lease at all: anyone may take the issue.
+    const lease = holder !== null && expiresAtMs !== null && expiresAtMs > now() ? { holder, expiresAtMs } : undefined;
     return {
       ok: true,
-      value: { repo: parsed.data.repo, number: parsed.data.number, state: state.data, updatedAtMs: parsed.data.updated_at },
+      value: {
+        repo: parsed.data.repo,
+        number: parsed.data.number,
+        state: state.data,
+        updatedAtMs: parsed.data.updated_at,
+        ...(lease === undefined ? {} : { lease }),
+      },
     };
   };
 
+    /** Gives `holder` the issue until `ttlMs` from now. */
+  const saveLease = (key: Key, holder: string, ttlMs: number): StoreResult<Lease> => {
+    const expiresAtMs = now() + ttlMs;
+    setLease.run(holder, expiresAtMs, key.repo, key.number);
+    return { ok: true, value: { holder, expiresAtMs } };
+  };
+
+    /** The issue, or an error if it is not tracked (or its row is damaged). */
+  const readTracked = (key: Key): StoreResult<StoredIssue> => {
+    const stored = read(key);
+    if (!stored.ok) {
+      return stored;
+    }
+    return stored.value === undefined ? fail(`${key.repo}#${key.number} is not tracked`) : { ok: true, value: stored.value };
+  };
   return {
      get(raw) {
       const key = normaliseKey(raw);
@@ -144,33 +208,90 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         if (!key.ok) {
             return key;
         }
-      return guarded(() => {
-        // IMMEDIATE takes the write lock at once, so nothing can change the
-        // issue between reading its state and saving the new one.
-        db.exec("BEGIN IMMEDIATE");
-        try {
-          const stored = read(key.value);
-          if (!stored.ok) {
-            db.exec("ROLLBACK");
-            return stored;
-          }
-          if (stored.value === undefined) {
-            db.exec("ROLLBACK");
-            return fail(`${key.value.repo}#${key.value.number} is not tracked`);
-          }
-          const next = transition(stored.value.state, event);
-          if (!next.ok) {
-            db.exec("ROLLBACK");
-            return fail(next.error);
-          }
-          const updatedAtMs = now();
-          update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
-          db.exec("COMMIT");
-          return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
-        } catch (error) {
-          db.exec("ROLLBACK");
-          throw error;
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
         }
+        const next = transition(stored.value.state, event);
+        if (!next.ok) {
+          return fail(next.error);
+        }
+        const updatedAtMs = now();
+        update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
+        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
+      });
+    },
+
+    acquire(raw, holder, ttlMs) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      const checked = checkLease(holder, ttlMs);
+      if (!checked.ok) {
+        return checked;
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        const current = stored.value.lease;
+        if (current !== undefined && current.holder !== holder) {
+          return fail(
+            `${key.value.repo}#${key.value.number} is held by ${current.holder} until ${new Date(current.expiresAtMs).toISOString()}`,
+          );
+        }
+        return saveLease(key.value, holder, ttlMs);
+      });
+    },
+
+    renew(raw, holder, ttlMs) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      const checked = checkLease(holder, ttlMs);
+      if (!checked.ok) {
+        return checked;
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Only a lease that is still running can be renewed. Once it has
+        // expired, someone else may already have taken the issue; the old
+        // holder has to acquire it again, and find out.
+        if (stored.value.lease?.holder !== holder) {
+          return fail(`${key.value.repo}#${key.value.number} is not held by ${holder}`);
+        }
+        return saveLease(key.value, holder, ttlMs);
+      });
+    },
+
+    release(raw, holder) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      const checked = checkLease(holder, 1);
+      if (!checked.ok) {
+        return checked;
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Checked, so that a holder whose lease expired cannot free an issue
+        // that someone else has taken over in the meantime.
+        if (stored.value.lease?.holder !== holder) {
+          return fail(`${key.value.repo}#${key.value.number} is not held by ${holder}`);
+        }
+        setLease.run(null, null, key.value.repo, key.value.number);
+        return { ok: true, value: undefined };
       });
     },
 
@@ -192,6 +313,39 @@ function normaliseKey(key: IssueKey): StoreResult<Key> {
     return fail(`"${key.repo}#${key.number}" is not an issue as owner/name#number`);
   }
   return { ok: true, value: { repo, number: key.number } };
+}
+
+/** A lease request that makes sense: a valid holder name, and a whole number of milliseconds up to an hour. */
+function checkLease(holder: string, ttlMs: number): StoreResult<undefined> {
+  if (!HOLDER.test(holder)) {
+    return fail(`"${holder}" is not a valid lease holder name`);
+  }
+  // "Not within range" on purpose, so that NaN is refused too (Step 5).
+  if (!(Number.isSafeInteger(ttlMs) && ttlMs > 0 && ttlMs <= MAX_LEASE_MS)) {
+    return fail(`a lease lasts from 1 millisecond to ${MAX_LEASE_MS / 60_000} minutes, not ${ttlMs}`);
+  }
+  return { ok: true, value: undefined };
+}
+
+/**
+ * Runs `operation` in a transaction: saved if it returns a success, undone
+ * if it returns an error or throws. IMMEDIATE takes the write lock at once,
+ * so nothing can change the data between the operation's reads and writes.
+ * An unexpected SQLite error becomes a result, like everywhere in the store.
+ */
+function transaction<T>(db: DatabaseSync, operation: () => StoreResult<T>): StoreResult<T> {
+  return guarded(() => {
+    db.exec("BEGIN IMMEDIATE");
+    let result: StoreResult<T>;
+    try {
+      result = operation();
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    db.exec(result.ok ? "COMMIT" : "ROLLBACK");
+    return result;
+  });
 }
 
 /** Runs a database operation; an unexpected SQLite error becomes a result instead of an exception. */
