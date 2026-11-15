@@ -28,11 +28,23 @@ export function renderMarker(marker: Marker): Result<string> {
   return { ok: true, value: `<!-- greenwright:v1 run=${marker.run} issue=${marker.issue} step=${marker.step} -->` };
 }
 
+
+/** Exactly what renderMarker writes, and nothing looser. */
+const MARKER = /<!-- greenwright:v1 run=([a-z0-9]{4,32}) issue=([1-9][0-9]{0,15}) step=([a-z0-9][a-z0-9.-]{0,63}) -->/g;
+
 /**
  * The marker in a text Greenwright wrote, or undefined if there is none.
- *
- * Stub: finds nothing.
+ * A text with more than one marker (say, a comment quoting another one) is
+ * ambiguous, so it counts as having none.
  */
-export function findMarker(_body: string): Marker | undefined {
-  return undefined;
+export function findMarker(body: string): Marker | undefined {
+  const found = [...body.matchAll(MARKER)];
+  const [match] = found;
+  if (found.length !== 1 || match === undefined) {
+    return undefined;
+  }
+  const [, run = "", issue = "", step = ""] = match;
+  const marker = { run, issue: Number(issue), step };
+  // Read back only what could have been written: anything else is not ours.
+  return renderMarker(marker).ok ? marker : undefined;
 }
