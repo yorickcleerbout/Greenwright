@@ -1,0 +1,47 @@
+// The agents: the parts of Greenwright that do the work in each working state
+// (Section 5). Here they are an interface, plus stand-ins that return fixed
+// answers. Real agents, which call an AI model inside a sandbox, replace the
+// stand-ins once the sandbox and proxies exist; the orchestrator does not
+// change when they do.
+
+/** The issue an agent works on. More (title, body, comments) arrives with real agents. */
+export interface AgentIssue {
+  readonly repo: string;
+  readonly number: number;
+}
+
+/** What intake decided about an issue. */
+export type IntakeVerdict = "actionable" | "needs-info" | "declined";
+
+/** What checking the existing tests found. */
+export type BaselineResult = { readonly green: true } | { readonly green: false; readonly reason: string };
+
+/** What review decided about the pull request. */
+export type ReviewVerdict = "passed" | "changes-requested";
+
+/** One method per working state. Each may throw; the orchestrator turns that into a failed run. */
+export interface Agents {
+  intake(issue: AgentIssue): Promise<IntakeVerdict>;
+  baseline(issue: AgentIssue): Promise<BaselineResult>;
+  /** The spec and plan, as text; the orchestrator computes its hash. */
+  specAndPlan(issue: AgentIssue): Promise<string>;
+  /** Builds the approved spec and opens the pull request. */
+  build(issue: AgentIssue, specHash: string): Promise<void>;
+  review(issue: AgentIssue, specHash: string): Promise<ReviewVerdict>;
+}
+
+/**
+ * Stand-in agents with fixed answers: every issue is actionable, the tests
+ * are green, the spec is a short placeholder, and review passes. `overrides`
+ * replaces single agents, which is how tests try other answers.
+ */
+export function createStubAgents(overrides: Partial<Agents> = {}): Agents {
+  return {
+    intake: async () => "actionable",
+    baseline: async () => ({ green: true }),
+    specAndPlan: async (issue) => `Placeholder spec for ${issue.repo}#${issue.number}: no AI agent has written a real one yet.`,
+    build: async () => {},
+    review: async () => "passed",
+    ...overrides,
+  };
+}
