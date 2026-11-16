@@ -271,4 +271,51 @@ describe("runWatch", () => {
     expect(world.printed.join("\n")).toContain("✗ Store:");
     expect(world.ifNoneMatch).toEqual([]);
   });
+  
+  describe("the status comment", () => {
+    it("posts a status comment on an issue it picks up, with a token that may write issues", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.writes).toHaveLength(1);
+      expect(world.writes[0]?.method).toBe("POST");
+      expect(world.writes[0]?.body).toMatch(
+        /^### Greenwright: Picked up\n\n.+\n\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
+      );
+      expect(world.printed).toContain("    status comment posted on #7");
+    });
+
+    it("finds its status comment again after a restart, and updates it instead of posting another", async () => {
+      const first = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+      await runWatch(first.deps, OPTIONS);
+
+      const second = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { comments: first.comments });
+      await runWatch(second.deps, OPTIONS);
+      expect(second.writes.map((write) => write.method)).toEqual(["PATCH"]);
+      expect(second.printed).toContain("    status comment updated on #7");
+    });
+
+    it("tries again on the next poll when writing the status comment fails", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+      ]);
+      const realFetch = world.deps.fetch;
+      let failOnce = true;
+      const deps: WatchDeps = {
+        ...world.deps,
+        fetch: async (input, init) => {
+          if (failOnce && (init?.method ?? "GET") === "POST" && String(input).endsWith("/issues/7/comments")) {
+            failOnce = false;
+            return new Response(JSON.stringify({ message: "Server Error" }), { status: 500 });
+          }
+          return realFetch(input, init);
+        },
+      };
+
+      await runWatch(deps, OPTIONS);
+      expect(world.ifNoneMatch.slice(0, 2)).toEqual([null, null]);
+      expect(world.writes.map((write) => write.method)).toEqual(["POST"]);
+    });
+  });
 });
