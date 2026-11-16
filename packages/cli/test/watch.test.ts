@@ -14,9 +14,12 @@ const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
   publicKeyEncoding: { type: "spki", format: "pem" },
 });
 
-const TOKEN = "ghs_123456_eyJ0ZXN0LW9ubHkiOiJub3QgYSByZWFsIHRva2VuIn0.test-only-signature";
+/** Two test-only tokens: the fake GitHub hands out one per kind of permission. */
+const READ_TOKEN = "ghs_123456_test-only-issues-read";
+const WRITE_TOKEN = "ghs_123456_test-only-issues-write";
 const SHOP = { owner: "acme", name: "shop" };
 const OPTIONS = { repo: SHOP, label: "wright", intervalMs: 60_000 };
+const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" } };
 
 const issue = (number: number, title = `Issue ${number}`) => ({
   number,
@@ -24,6 +27,12 @@ const issue = (number: number, title = `Issue ${number}`) => ({
   html_url: `https://github.com/acme/shop/issues/${number}`,
   user: { login: "dana" },
 });
+
+/** Who may do what in the fake repository. */
+const PEOPLE: Record<string, { role_name: string; user: { permissions: Record<string, boolean> } }> = {
+  tara: { role_name: "triage", user: { permissions: { pull: true, triage: true } } },
+  rita: { role_name: "read", user: { permissions: { pull: true } } },
+};
 
 /** A temporary home with the files `greenwright init` would have written. */
 let home: string;
@@ -43,15 +52,28 @@ afterEach(async () => {
 /** One scripted answer to the issue list: a status, a body (null for 304), and an ETag. */
 type Answer = { status: number; body: unknown; etag?: string };
 
+/** What the fake repository holds besides the issue list. */
+interface World {
+  /** Who added the label to each issue; tara (triage) unless set. */
+  labelledBy?: Record<number, string>;
+  /** Comments already on each issue. */
+  comments?: Record<number, { id: number; body: string; user: { login: string } }[]>;
+}
+
 /**
- * A fake GitHub that hands out tokens and answers the issue list from a
- * script, one answer per poll. When the script runs out, it stops the watch,
- * as Ctrl+C would. `sleep` records every wait instead of waiting.
+ * A fake GitHub. The issue list answers from a script, one answer per poll;
+ * when the script runs out, the fake stops the watch, as Ctrl+C would. It
+ * also answers the App, tokens (one per permission set), issue events,
+ * permission checks and comments, and it keeps the comments it is sent.
+ * Writing comments needs the write token, as on GitHub.
  */
-function fakeWorld(script: Answer[]) {
+function fakeWorld(script: Answer[], world: World = {}) {
   const printed: string[] = [];
   const sleeps: number[] = [];
   const ifNoneMatch: (string | null)[] = [];
+  const writes: { method: string; url: string; body: string }[] = [];
+  const comments = structuredClone(world.comments ?? {});
+  let nextCommentId = 1000;
   const controller = new AbortController();
   const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers });
@@ -60,30 +82,38 @@ function fakeWorld(script: Answer[]) {
     home,
     env: {},
     signal: controller.signal,
+    leaseHolder: "test-host:1:abcd",
     print: (line) => printed.push(line),
     sleep: async (ms) => {
       sleeps.push(ms);
     },
     fetch: async (input, init) => {
       const url = String(input);
-      if (url === "https://api.github.com/repos/acme/shop/installation") {
+      const method = init?.method ?? "GET";
+      const bearer = (new Headers(init?.headers).get("authorization") ?? "").replace(/^Bearer /, "");
+      const base = "https://api.github.com";
+
+      if (url === `${base}/app`) {
+        return reply(200, APP);
+      }
+      if (url === `${base}/repos/acme/shop/installation`) {
         return reply(200, { id: 4242, account: { login: "acme" } });
       }
-      if (url === "https://api.github.com/app/installations/4242/access_tokens") {
+      if (url === `${base}/app/installations/4242/access_tokens`) {
+        const asked = JSON.parse(String(init?.body)) as { permissions: { issues?: string } };
         return reply(201, {
-          token: TOKEN,
+          token: asked.permissions.issues === "write" ? WRITE_TOKEN : READ_TOKEN,
           expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
-          permissions: { metadata: "read", issues: "read" },
+          permissions: { metadata: "read", ...asked.permissions },
           repository_selection: "selected",
           repositories: [{ name: "shop" }],
         });
       }
-      if (url.startsWith("https://api.github.com/repos/acme/shop/issues?")) {
-        const headers = new Headers(init?.headers);
-        if (headers.get("authorization") !== `Bearer ${TOKEN}`) {
+      if (url.startsWith(`${base}/repos/acme/shop/issues?`)) {
+        if (bearer !== READ_TOKEN) {
           return reply(401, { message: "Bad credentials" });
         }
-        ifNoneMatch.push(headers.get("if-none-match"));
+        ifNoneMatch.push(new Headers(init?.headers).get("if-none-match"));
         const answer = script.shift();
         if (answer === undefined) {
           controller.abort();
@@ -91,14 +121,50 @@ function fakeWorld(script: Answer[]) {
         }
         return reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
       }
+
+      const events = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/events\?per_page=100$/.exec(url);
+      if (events !== null) {
+        const login = world.labelledBy?.[Number(events[1])] ?? "tara";
+        return reply(200, [{ event: "labeled", actor: { login }, label: { name: "wright" } }]);
+      }
+      const permission = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/collaborators\/([^/]+)\/permission$/.exec(url);
+      if (permission !== null) {
+        const person = PEOPLE[permission[1] ?? ""];
+        return person === undefined ? reply(404, { message: "Not Found" }) : reply(200, { permission: "read", ...person });
+      }
+
+      const list = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/comments(\?per_page=100)?$/.exec(url);
+      if (list !== null) {
+        const number = Number(list[1]);
+        if (method === "GET") {
+          return reply(200, comments[number] ?? []);
+        }
+        if (bearer !== WRITE_TOKEN) {
+          return reply(403, { message: "Resource not accessible by integration" });
+        }
+        const body = (JSON.parse(String(init?.body)) as { body: string }).body;
+        writes.push({ method, url, body });
+        const created = { id: (nextCommentId += 1), body, user: { login: `${APP.slug}[bot]` } };
+        comments[number] = [...(comments[number] ?? []), created];
+        return reply(201, created);
+      }
+      const edit = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/comments\/(\d+)$/.exec(url);
+      if (edit !== null && method === "PATCH") {
+        if (bearer !== WRITE_TOKEN) {
+          return reply(403, { message: "Resource not accessible by integration" });
+        }
+        const body = (JSON.parse(String(init?.body)) as { body: string }).body;
+        writes.push({ method, url, body });
+        return reply(200, { id: Number(edit[1]), body });
+      }
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, sleeps, ifNoneMatch };
+  return { deps, printed, sleeps, ifNoneMatch, writes, comments };
 }
 
 describe("runWatch", () => {
-  it("reports the issues labelled at the start, then new ones and ones that lose the label", async () => {
+  it("picks up issues whose label a triager added, and reports new ones and ones that lose the label", async () => {
     const world = fakeWorld([
       { status: 200, body: [issue(7)], etag: '"e1"' },
       { status: 304, body: null },
@@ -107,14 +173,36 @@ describe("runWatch", () => {
     ]);
 
     expect(await runWatch(world.deps, OPTIONS)).toBe(0);
-    expect(world.printed).toEqual([
+    expect(world.printed.filter((line) => !line.startsWith("    status comment"))).toEqual([
       'Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)',
-      "1 issue(s) labelled already",
-      "  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]",
-      "+ labelled: #9 Issue 9 (by dana) https://github.com/acme/shop/issues/9 [intake]",
+      "1 issue(s) labelled",
+      "+ picked up: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
+      "+ picked up: #9 Issue 9 (by dana) https://github.com/acme/shop/issues/9 [intake]; label added by tara (triage)",
       "- no longer labelled: #7",
       "Stopped watching.",
     ]);
+  });
+
+  it("ignores an issue whose label was added by someone who may not start runs, and says so once", async () => {
+    const world = fakeWorld(
+      [
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        { status: 200, body: [issue(7, "Renamed")], etag: '"e2"' },
+      ],
+      { labelledBy: { 7: "rita" } },
+    );
+
+    await runWatch(world.deps, OPTIONS);
+    expect(world.printed.filter((line) => line.includes("ignored"))).toEqual([
+      "  ignored: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7; label added by rita (read), who may not start runs",
+      "  ignored: #7 Renamed (by dana) https://github.com/acme/shop/issues/7; label added by rita (read), who may not start runs",
+    ]);
+    expect(world.writes).toEqual([]);
+
+    const opened = await openStore(join(home, ".greenwright", "state.db"));
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.value.get({ repo: "acme/shop", number: 7 })).toEqual({ ok: true, value: undefined });
+    opened.value.close();
   });
 
   it("sends each answer's ETag with the next poll, and waits the interval between polls", async () => {
@@ -147,18 +235,11 @@ describe("runWatch", () => {
     const world = fakeWorld([{ status: 200, body: [issue(7, "Fix\u001b[2J\u001b]52;c;ZXZpbA==\u0007 me")], etag: '"e1"' }]);
 
     await runWatch(world.deps, OPTIONS);
-        expect(world.printed[2]).toBe("  #7 Fix\uFFFD[2J\uFFFD]52;c;ZXZpbA==\uFFFD me (by dana) https://github.com/acme/shop/issues/7 [intake]");
+    expect(world.printed[2]).toBe(
+      "+ picked up: #7 Fix\uFFFD[2J\uFFFD]52;c;ZXZpbA==\uFFFD me (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
+    );
   });
 
-  it("stops at once, without calling GitHub, when the setup is incomplete", async () => {
-    await rm(join(home, ".greenwright", "config.yml"));
-    const world = fakeWorld([]);
-
-    expect(await runWatch(world.deps, OPTIONS)).toBe(1);
-    expect(world.printed.join("\n")).toContain("run greenwright init first");
-    expect(world.ifNoneMatch).toEqual([]);
-  });
-  
   it("remembers the issues it tracked, and their states, across restarts", async () => {
     await runWatch(fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]).deps, OPTIONS);
 
@@ -173,6 +254,15 @@ describe("runWatch", () => {
     expect(second.printed[2]).toBe("  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [baseline]");
   });
 
+  it("stops at once, without calling GitHub, when the setup is incomplete", async () => {
+    await rm(join(home, ".greenwright", "config.yml"));
+    const world = fakeWorld([]);
+
+    expect(await runWatch(world.deps, OPTIONS)).toBe(1);
+    expect(world.printed.join("\n")).toContain("run greenwright init first");
+    expect(world.ifNoneMatch).toEqual([]);
+  });
+
   it("stops at once, without calling GitHub, when the store cannot be opened", async () => {
     await mkdir(join(home, ".greenwright", "state.db"));
     const world = fakeWorld([]);
@@ -180,5 +270,52 @@ describe("runWatch", () => {
     expect(await runWatch(world.deps, OPTIONS)).toBe(1);
     expect(world.printed.join("\n")).toContain("✗ Store:");
     expect(world.ifNoneMatch).toEqual([]);
+  });
+  
+  describe("the status comment", () => {
+    it("posts a status comment on an issue it picks up, with a token that may write issues", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.writes).toHaveLength(1);
+      expect(world.writes[0]?.method).toBe("POST");
+      expect(world.writes[0]?.body).toMatch(
+        /^### Greenwright: Picked up\n\n.+\n\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
+      );
+      expect(world.printed).toContain("    status comment posted on #7");
+    });
+
+    it("finds its status comment again after a restart, and updates it instead of posting another", async () => {
+      const first = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+      await runWatch(first.deps, OPTIONS);
+
+      const second = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { comments: first.comments });
+      await runWatch(second.deps, OPTIONS);
+      expect(second.writes.map((write) => write.method)).toEqual(["PATCH"]);
+      expect(second.printed).toContain("    status comment updated on #7");
+    });
+
+    it("tries again on the next poll when writing the status comment fails", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+      ]);
+      const realFetch = world.deps.fetch;
+      let failOnce = true;
+      const deps: WatchDeps = {
+        ...world.deps,
+        fetch: async (input, init) => {
+          if (failOnce && (init?.method ?? "GET") === "POST" && String(input).endsWith("/issues/7/comments")) {
+            failOnce = false;
+            return new Response(JSON.stringify({ message: "Server Error" }), { status: 500 });
+          }
+          return realFetch(input, init);
+        },
+      };
+
+      await runWatch(deps, OPTIONS);
+      expect(world.ifNoneMatch.slice(0, 2)).toEqual([null, null]);
+      expect(world.writes.map((write) => write.method)).toEqual(["POST"]);
+    });
   });
 });
