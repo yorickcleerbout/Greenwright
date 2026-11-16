@@ -141,16 +141,22 @@ export interface LabelTrust {
 
 /**
  * Whether the trigger label on the issue was added by someone with triage
- * permission or more.
- *
- * Stub: trusts no label.
+ * permission or more. Never throws; any doubt is an error, never "trusted".
  */
 export async function checkLabelTrust(
-  _token: string,
-  _repo: RepoRef,
-  _issue: number,
-  _label: string,
-  _fetchImpl: typeof fetch = fetch,
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  label: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<LabelTrust>> {
-  return { ok: false, error: "not implemented yet" };
+  const actor = await findLabelActor(token, repo, issue, label, fetchImpl);
+  if (!actor.ok) {
+    return actor;
+  }
+  const access = await getRepoAccess(token, repo, actor.value, fetchImpl);
+  if (!access.ok) {
+    return access;
+  }
+  return { ok: true, value: { trusted: access.value.canTriage, actor: actor.value, role: access.value.role } };
 }
