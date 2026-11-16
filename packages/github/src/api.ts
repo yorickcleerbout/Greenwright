@@ -4,7 +4,7 @@ import type { Result } from "./result.js";
 
 /** A request to GitHub's REST API. */
 export interface GitHubRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "PATCH";
   /** The API path, e.g. "/app"; it is checked before anything is sent. */
   readonly path: string;
   /** A JWT or token for the Authorization header; omitted for unauthenticated calls. */
