@@ -26,3 +26,4 @@ export { createAppMinter } from "./minter.js";
 export type { AppCredentials } from "./minter.js";
 export { findMarker, findOwnMarker, renderMarker } from "./marker.js";
 export type { CommentLike, Marker } from "./marker.js";
+export { findLabelActor } from "./trust.js";
