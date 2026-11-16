@@ -108,16 +108,58 @@ export async function findStatusComment(
   return { ok: true, value: undefined };
 }
 
+
+const CreatedComment = z.object({ id: z.number().int().positive() });
+
 /**
  * Writes the issue's status comment: updates the existing one, or creates it.
+ * The token needs issues: write. Never throws.
  *
- * Stub: writes nothing.
+ * Two writers at the same moment could both find no comment and both create
+ * one; the lease on the issue (Step 12) is what makes sure there is only one
+ * writer.
  */
 export async function upsertStatusComment(
-  _target: StatusTarget,
-  _run: string,
-  _status: Status,
-  _fetchImpl: typeof fetch = fetch,
+  target: StatusTarget,
+  run: string,
+  status: Status,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<{ readonly id: number; readonly created: boolean }>> {
-  return { ok: false, error: "not implemented yet" };
+  const { repo, issue, token } = target;
+  const body = renderStatusComment(status, run, issue);
+  if (!body.ok) {
+    return body;
+  }
+  const existing = await findStatusComment(target, fetchImpl);
+  if (!existing.ok) {
+    return existing;
+  }
+
+  const response =
+    existing.value === undefined
+      ? await callGitHub(fetchImpl, {
+          method: "POST",
+          path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/comments`,
+          token,
+          body: { body: body.value },
+        })
+      : await callGitHub(fetchImpl, {
+          method: "PATCH",
+          path: `/repos/${repo.owner}/${repo.name}/issues/comments/${existing.value}`,
+          token,
+          body: { body: body.value },
+        });
+  if (!response.ok) {
+    return response;
+  }
+
+  const expected = existing.value === undefined ? 201 : 200;
+  if (response.value.status !== expected) {
+    return { ok: false, error: `GitHub refused to write the status comment on ${repo.owner}/${repo.name}#${issue} (HTTP ${response.value.status})` };
+  }
+  const written = CreatedComment.safeParse(response.value.body);
+  if (!written.success) {
+    return { ok: false, error: "GitHub's answer did not describe a comment" };
+  }
+  return { ok: true, value: { id: written.data.id, created: existing.value === undefined } };
 }
