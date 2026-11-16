@@ -65,3 +65,25 @@ export async function findLabelActor(
   }
   return { ok: true, value: latest.actor.login };
 }
+
+/** What someone may do in a repository, as far as starting runs is concerned. */
+export interface RepoAccess {
+  /** Triage permission or more: triage, write (push), maintain or admin. */
+  readonly canTriage: boolean;
+  /** GitHub's name for their role, for messages ("triage", "write", a custom role...). */
+  readonly role: string;
+}
+
+/**
+ * What `login` may do in `repo`.
+ *
+ * Stub: nobody may do anything.
+ */
+export async function getRepoAccess(
+  _token: string,
+  _repo: RepoRef,
+  _login: string,
+  _fetchImpl: typeof fetch = fetch,
+): Promise<Result<RepoAccess>> {
+  return { ok: false, error: "not implemented yet" };
+}

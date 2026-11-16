@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findLabelActor } from "../src/index.js";
+import { findLabelActor, getRepoAccess } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 
@@ -56,5 +56,39 @@ describe("findLabelActor", () => {
   ])("refuses to name anyone when %s", async (_description, events) => {
     const github = fakeGitHub({ [EVENTS]: { status: 200, body: events } });
     expect(await findLabelActor("token", SHOP, 7, "wright", github.fetchImpl)).toMatchObject({ ok: false });
+  });
+});
+
+
+describe("getRepoAccess", () => {
+  it.each([
+    ["triage (which GitHub's legacy field reports as read)", access("triage", { pull: true, triage: true }, "read"), true],
+    ["write", access("write", { pull: true, triage: true, push: true }, "write"), true],
+    ["admin", access("admin", { pull: true, triage: true, push: true, maintain: true, admin: true }, "admin"), true],
+    ["read", access("read", { pull: true, triage: false }, "read"), false],
+    ["a custom role without triage", access("security-reviewer", { pull: true }, "read"), false],
+  ])("decides on %s", async (_description, answer, canTriage) => {
+    const github = fakeGitHub({ [permissionUrl("dana")]: { status: 200, body: answer } });
+    expect(await getRepoAccess("token", SHOP, "dana", github.fetchImpl)).toEqual({
+      ok: true,
+      value: { canTriage, role: answer.role_name },
+    });
+  });
+
+  it("treats someone who is not a collaborator as having no access", async () => {
+    const github = fakeGitHub({});
+    expect(await getRepoAccess("token", SHOP, "mallory", github.fetchImpl)).toEqual({
+      ok: true,
+      value: { canTriage: false, role: "none" },
+    });
+  });
+
+  it("never counts an App or bot account, and does not even ask", async () => {
+    const github = fakeGitHub({});
+    expect(await getRepoAccess("token", SHOP, "github-actions[bot]", github.fetchImpl)).toEqual({
+      ok: true,
+      value: { canTriage: false, role: "not a person" },
+    });
+    expect(github.asked).toEqual([]);
   });
 });
