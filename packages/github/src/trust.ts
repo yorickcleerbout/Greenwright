@@ -7,17 +7,61 @@ import { isGitHubLogin } from "./registration.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
+
+const IssueEvent = z.object({
+  event: z.string(),
+  // null when the account that acted was deleted.
+  actor: z.object({ login: z.string() }).nullable(),
+  label: z.object({ name: z.string() }).optional(),
+});
+
+/** One page of issue events; a full page means there may be more. */
+const EVENTS_PER_PAGE = 100;
+
 /**
- * The person who most recently added `label` to the issue.
- *
- * Stub: finds nobody.
+ * The person who most recently added `label` to the issue: the one whose
+ * action put the label there now. Never throws.
  */
 export async function findLabelActor(
-  _token: string,
-  _repo: RepoRef,
-  _issue: number,
-  _label: string,
-  _fetchImpl: typeof fetch = fetch,
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  label: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<string>> {
-  return { ok: false, error: "not implemented yet" };
+  const where = `${repo.owner}/${repo.name}#${issue}`;
+  const response = await callGitHub(fetchImpl, {
+    method: "GET",
+    path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/events`,
+    token,
+    query: { per_page: String(EVENTS_PER_PAGE) },
+  });
+  if (!response.ok) {
+    return response;
+  }
+  if (response.value.status !== 200) {
+    return { ok: false, error: `GitHub answered the event list for ${where} with HTTP ${response.value.status}` };
+  }
+  const parsed = z.array(IssueEvent).safeParse(response.value.body);
+  if (!parsed.success) {
+    return { ok: false, error: `GitHub's answer for ${where} was not a list of events` };
+  }
+
+  // Events come oldest first, so a full page may not hold the newest ones.
+  // Rather than guess who added the label, refuse: a person can re-add it.
+  if (parsed.data.length >= EVENTS_PER_PAGE) {
+    return { ok: false, error: `${where} has too many events to tell who added the label; remove and re-add it` };
+  }
+
+  // GitHub treats label names without regard to case.
+  const wanted = label.toLowerCase();
+  const added = parsed.data.filter((event) => event.event === "labeled" && event.label?.name.toLowerCase() === wanted);
+  const latest = added.at(-1);
+  if (latest === undefined) {
+    return { ok: false, error: `nobody added the label "${label}" to ${where}` };
+  }
+  if (latest.actor === null) {
+    return { ok: false, error: `the account that added the label to ${where} no longer exists` };
+  }
+  return { ok: true, value: latest.actor.login };
 }
