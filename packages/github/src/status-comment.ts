@@ -54,14 +54,56 @@ export interface StatusTarget {
   readonly appSlug: string;
 }
 
+
+const IssueComment = z.object({
+  id: z.number().int().positive(),
+  body: z.string().nullable(),
+  // null when the author's account was deleted.
+  user: z.object({ login: z.string() }).nullable(),
+});
+
+/** One page of comments; a full page means there may be more. */
+const COMMENTS_PER_PAGE = 100;
+
 /**
  * The id of the issue's status comment, or undefined if there is none yet.
- *
- * Stub: finds nothing.
+ * Only the App's own comments count (findOwnMarker), and only a marker for
+ * this issue and the status step. Never throws.
  */
 export async function findStatusComment(
-  _target: StatusTarget,
-  _fetchImpl: typeof fetch = fetch,
+  target: StatusTarget,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<number | undefined>> {
-  return { ok: false, error: "not implemented yet" };
+  const { repo, issue } = target;
+  const where = `${repo.owner}/${repo.name}#${issue}`;
+  const response = await callGitHub(fetchImpl, {
+    method: "GET",
+    path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/comments`,
+    token: target.token,
+    query: { per_page: String(COMMENTS_PER_PAGE) },
+  });
+  if (!response.ok) {
+    return response;
+  }
+  if (response.value.status !== 200) {
+    return { ok: false, error: `GitHub answered the comment list for ${where} with HTTP ${response.value.status}` };
+  }
+  const parsed = z.array(IssueComment).safeParse(response.value.body);
+  if (!parsed.success) {
+    return { ok: false, error: `GitHub's answer for ${where} was not a list of comments` };
+  }
+
+  const ours = parsed.data.find((comment) => {
+    const marker = findOwnMarker({ body: comment.body ?? "", author: comment.user?.login ?? "" }, target.appSlug);
+    return marker !== undefined && marker.issue === issue && marker.step === STATUS_STEP;
+  });
+  if (ours !== undefined) {
+    return { ok: true, value: ours.id };
+  }
+  // Not on a full page: it may be on the next one. Refuse rather than post a
+  // second status comment.
+  if (parsed.data.length >= COMMENTS_PER_PAGE) {
+    return { ok: false, error: `${where} has too many comments to be sure there is no status comment yet` };
+  }
+  return { ok: true, value: undefined };
 }
