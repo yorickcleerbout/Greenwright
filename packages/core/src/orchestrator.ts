@@ -120,16 +120,32 @@ export interface RunOutcome {
 }
 
 /**
+ * The most steps in one go. A run through every working state takes five;
+ * review sending work back to build repeats two. The limit stops a loop that
+ * would otherwise never end (say, review and build disagreeing for ever).
+ */
+const MAX_STEPS = 20;
+
+/**
  * Runs steps until the issue waits for a person, its run is over, or
- * something fails.
- *
- * Stub: runs nothing.
+ * something fails. Never throws.
  */
 export async function runUntilIdle(
-  _store: Store,
-  _key: IssueKey,
-  _agents: Agents,
-  _options: StepOptions,
+  store: Store,
+  key: IssueKey,
+  agents: Agents,
+  options: StepOptions,
 ): Promise<StoreResult<RunOutcome>> {
-  return { ok: false, error: "not implemented yet" };
+  const moves: { from: IssueState; to: IssueState }[] = [];
+  for (let step = 0; step < MAX_STEPS; step += 1) {
+    const outcome = await runStep(store, key, agents, options);
+    if (!outcome.ok) {
+      return outcome;
+    }
+    if (outcome.value.kind === "idle") {
+      return { ok: true, value: { moves, state: outcome.value.state } };
+    }
+    moves.push({ from: outcome.value.from, to: outcome.value.to });
+  }
+  return { ok: false, error: `${key.repo}#${key.number} did not settle after ${MAX_STEPS} steps` };
 }
