@@ -74,16 +74,60 @@ export interface RepoAccess {
   readonly role: string;
 }
 
+
+const PermissionAnswer = z.object({
+  role_name: z.string(),
+  user: z.object({
+    permissions: z.object({
+      triage: z.boolean().optional(),
+      push: z.boolean().optional(),
+      maintain: z.boolean().optional(),
+      admin: z.boolean().optional(),
+    }),
+  }),
+});
+
 /**
- * What `login` may do in `repo`.
+ * What `login` may do in `repo`. Never throws.
  *
- * Stub: nobody may do anything.
+ * The answer's top-level "permission" field is NOT used: it only knows the
+ * old levels (admin, write, read, none) and reports a triager as "read".
+ * The per-capability flags in user.permissions say what someone can do.
  */
 export async function getRepoAccess(
-  _token: string,
-  _repo: RepoRef,
-  _login: string,
-  _fetchImpl: typeof fetch = fetch,
+  token: string,
+  repo: RepoRef,
+  login: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<Result<RepoAccess>> {
-  return { ok: false, error: "not implemented yet" };
+  // Only people have a repository role. App and bot accounts ("name[bot]")
+  // and anything else that is not a GitHub user name never count.
+  if (!isGitHubLogin(login)) {
+    return { ok: true, value: { canTriage: false, role: "not a person" } };
+  }
+
+  const response = await callGitHub(fetchImpl, {
+    method: "GET",
+    path: `/repos/${repo.owner}/${repo.name}/collaborators/${login}/permission`,
+    token,
+  });
+  if (!response.ok) {
+    return response;
+  }
+  if (response.value.status === 404) {
+    // Not a collaborator at all.
+    return { ok: true, value: { canTriage: false, role: "none" } };
+  }
+  if (response.value.status !== 200) {
+    return { ok: false, error: `GitHub answered the permission check for ${login} with HTTP ${response.value.status}` };
+  }
+
+  const parsed = PermissionAnswer.safeParse(response.value.body);
+  if (!parsed.success) {
+    return { ok: false, error: `GitHub's answer did not say what ${login} may do` };
+  }
+  const { triage, push, maintain, admin } = parsed.data.user.permissions;
+  // `=== true`: a missing flag counts as "no", never as "yes".
+  const canTriage = triage === true || push === true || maintain === true || admin === true;
+  return { ok: true, value: { canTriage, role: parsed.data.role_name } };
 }
