@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findLabelActor, getRepoAccess } from "../src/index.js";
+import { findLabelActor, getRepoAccess, checkLabelTrust } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 
@@ -90,5 +90,37 @@ describe("getRepoAccess", () => {
       value: { canTriage: false, role: "not a person" },
     });
     expect(github.asked).toEqual([]);
+  });
+});
+
+describe("checkLabelTrust", () => {
+  it("trusts a label added by a triager", async () => {
+    const github = fakeGitHub({
+      [EVENTS]: { status: 200, body: [labelEvent("labeled", "tara")] },
+      [permissionUrl("tara")]: { status: 200, body: access("triage", { pull: true, triage: true }) },
+    });
+    expect(await checkLabelTrust("token", SHOP, 7, "wright", github.fetchImpl)).toEqual({
+      ok: true,
+      value: { trusted: true, actor: "tara", role: "triage" },
+    });
+  });
+
+  it("does not trust a label added by someone who may only read", async () => {
+    const github = fakeGitHub({
+      [EVENTS]: { status: 200, body: [labelEvent("labeled", "rita")] },
+      [permissionUrl("rita")]: { status: 200, body: access("read", { pull: true }) },
+    });
+    expect(await checkLabelTrust("token", SHOP, 7, "wright", github.fetchImpl)).toEqual({
+      ok: true,
+      value: { trusted: false, actor: "rita", role: "read" },
+    });
+  });
+
+  it("passes on why it could not tell", async () => {
+    const github = fakeGitHub({ [EVENTS]: { status: 200, body: [] } });
+    expect(await checkLabelTrust("token", SHOP, 7, "wright", github.fetchImpl)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("nobody added the label"),
+    });
   });
 });

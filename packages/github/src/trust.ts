@@ -131,3 +131,26 @@ export async function getRepoAccess(
   const canTriage = triage === true || push === true || maintain === true || admin === true;
   return { ok: true, value: { canTriage, role: parsed.data.role_name } };
 }
+
+/** Whether a label may start a run, and who added it. */
+export interface LabelTrust {
+  readonly trusted: boolean;
+  readonly actor: string;
+  readonly role: string;
+}
+
+/**
+ * Whether the trigger label on the issue was added by someone with triage
+ * permission or more.
+ *
+ * Stub: trusts no label.
+ */
+export async function checkLabelTrust(
+  _token: string,
+  _repo: RepoRef,
+  _issue: number,
+  _label: string,
+  _fetchImpl: typeof fetch = fetch,
+): Promise<Result<LabelTrust>> {
+  return { ok: false, error: "not implemented yet" };
+}
