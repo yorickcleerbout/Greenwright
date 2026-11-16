@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createStubAgents, openStore, runStep, type Store } from "../src/index.js";
+import { createStubAgents, openStore, runStep, runUntilIdle, type Store } from "../src/index.js";
 
 const SHOP_7 = { repo: "acme/shop", number: 7 };
 const OPTIONS = { holder: "test-host:1:abcd", specApproval: true };
@@ -146,5 +146,33 @@ describe("runStep when no agent should run", () => {
     expect(ran).toEqual([]);
     store.close();
   });
+  });
+});
+
+describe("runUntilIdle", () => {
+  it("walks a new issue to the spec approval gate, and stops there", async () => {
+    const store = await storeWith();
+    expect(await runUntilIdle(store, SHOP_7, recordingAgents().agents, OPTIONS)).toEqual({
+      ok: true,
+      value: {
+        moves: [
+          { from: { kind: "intake" }, to: { kind: "baseline" } },
+          { from: { kind: "baseline" }, to: { kind: "spec-and-plan" } },
+          { from: { kind: "spec-and-plan" }, to: { kind: "awaiting-spec-approval", specHash: SPEC_HASH } },
+        ],
+        state: { kind: "awaiting-spec-approval", specHash: SPEC_HASH },
+      },
+    });
+    store.close();
+  });
+
+  it("stops a loop that never settles", async () => {
+    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" }, { type: "spec.ready", specHash: SPEC_HASH, needsApproval: false });
+    const { agents } = recordingAgents({ review: async () => "changes-requested" });
+    expect(await runUntilIdle(store, SHOP_7, agents, OPTIONS)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("did not settle after 20 steps"),
+    });
+    store.close();
   });
 });

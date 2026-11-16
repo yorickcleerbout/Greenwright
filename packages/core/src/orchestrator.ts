@@ -112,3 +112,24 @@ function hashOf(spec: string): string {
 function assertNever(value: never): never {
   throw new Error(`unexpected state ${JSON.stringify(value)}`);
 }
+
+/** Where a run of steps ended, and the moves on the way. */
+export interface RunOutcome {
+  readonly moves: readonly { readonly from: IssueState; readonly to: IssueState }[];
+  readonly state: IssueState;
+}
+
+/**
+ * Runs steps until the issue waits for a person, its run is over, or
+ * something fails.
+ *
+ * Stub: runs nothing.
+ */
+export async function runUntilIdle(
+  _store: Store,
+  _key: IssueKey,
+  _agents: Agents,
+  _options: StepOptions,
+): Promise<StoreResult<RunOutcome>> {
+  return { ok: false, error: "not implemented yet" };
+}
