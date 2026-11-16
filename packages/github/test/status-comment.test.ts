@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderStatusComment } from "../src/index.js";
+import { renderStatusComment, findStatusComment } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const PICKED_UP = { headline: "Picked up", detail: "Greenwright is reading the issue." };
@@ -37,5 +37,33 @@ describe("renderStatusComment", () => {
     ["an unclosed HTML comment, which would hide the marker", { ...PICKED_UP, detail: "see <!-- here" }],
   ])("refuses %s", (_description, status) => {
     expect(renderStatusComment(status, "7f3a9c", 7)).toMatchObject({ ok: false });
+  });
+});
+
+describe("findStatusComment", () => {
+  it("finds the App's own status comment for this issue among the others", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: {
+        status: 200,
+        body: [
+          comment(1, "dana", `Copied: ${MARKER}`),
+          comment(2, "greenwright-yorick[bot]", MARKER.replace("step=status", "step=spec.r1")),
+          comment(3, "greenwright-yorick[bot]", MARKER.replace("issue=7", "issue=8")),
+          comment(4, "greenwright-yorick[bot]", BODY),
+        ],
+      },
+    });
+    expect(await findStatusComment(TARGET, github.fetchImpl)).toEqual({ ok: true, value: 4 });
+  });
+
+  it("finds none on an issue without one", async () => {
+    const github = fakeGitHub({ [`GET ${COMMENTS}`]: { status: 200, body: [comment(1, "dana", "Hello")] } });
+    expect(await findStatusComment(TARGET, github.fetchImpl)).toEqual({ ok: true, value: undefined });
+  });
+
+  it("refuses to say 'none' when the page is full and it may be on the next", async () => {
+    const full = Array.from({ length: 100 }, (_, index) => comment(index + 1, "dana", "Hello"));
+    const github = fakeGitHub({ [`GET ${COMMENTS}`]: { status: 200, body: full } });
+    expect(await findStatusComment(TARGET, github.fetchImpl)).toMatchObject({ ok: false });
   });
 });

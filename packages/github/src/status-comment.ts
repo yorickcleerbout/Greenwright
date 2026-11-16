@@ -43,3 +43,25 @@ export function renderStatusComment(status: Status, run: string, issue: number):
   }
   return { ok: true, value: `### Greenwright: ${headline}\n\n${detail}\n\n${marker.value}` };
 }
+
+
+/** Where the issue's comments are, and who Greenwright is on GitHub. */
+export interface StatusTarget {
+  readonly token: string;
+  readonly repo: RepoRef;
+  readonly issue: number;
+  /** The App's slug (from GET /app): its comments are written by "<slug>[bot]". */
+  readonly appSlug: string;
+}
+
+/**
+ * The id of the issue's status comment, or undefined if there is none yet.
+ *
+ * Stub: finds nothing.
+ */
+export async function findStatusComment(
+  _target: StatusTarget,
+  _fetchImpl: typeof fetch = fetch,
+): Promise<Result<number | undefined>> {
+  return { ok: false, error: "not implemented yet" };
+}
