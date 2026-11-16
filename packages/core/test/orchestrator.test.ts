@@ -65,3 +65,47 @@ describe("runStep", () => {
     store.close();
   });
 });
+
+describe("runStep in the other working states", () => {
+  it("blocks the run when the existing tests fail", async () => {
+    const store = await storeWith({ type: "intake.actionable" });
+    const { agents } = recordingAgents({ baseline: async () => ({ green: false, reason: "2 tests fail" }) });
+    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({
+      ok: true,
+      value: { to: { kind: "blocked", reason: "2 tests fail" } },
+    });
+    store.close();
+  });
+
+  it("hashes the spec, and waits for approval when the gate is on", async () => {
+    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+    expect(await runStep(store, SHOP_7, recordingAgents().agents, OPTIONS)).toMatchObject({
+      ok: true,
+      value: { to: { kind: "awaiting-spec-approval", specHash: SPEC_HASH } },
+    });
+    store.close();
+  });
+
+  it("goes straight to build when the gate is off", async () => {
+    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+    expect(await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, specApproval: false })).toMatchObject({
+      ok: true,
+      value: { to: { kind: "build", specHash: SPEC_HASH } },
+    });
+    store.close();
+  });
+
+  it("builds the approved spec, then reviews it", async () => {
+    const store = await storeWith(
+      { type: "intake.actionable" },
+      { type: "baseline.green" },
+      { type: "spec.ready", specHash: SPEC_HASH, needsApproval: false },
+    );
+    const { agents, ran } = recordingAgents({ review: async () => "changes-requested" });
+
+    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: { kind: "review", specHash: SPEC_HASH } } });
+    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: { kind: "build", specHash: SPEC_HASH } } });
+    expect(ran).toEqual(["build", "review"]);
+    store.close();
+  });
+});
