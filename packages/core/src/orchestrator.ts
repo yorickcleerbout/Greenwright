@@ -27,10 +27,42 @@ const STEP_LEASE_MS = 10 * 60_000;
 
 /**
  * Runs the agent for the issue's current state, if it has one, and records
- * the result.
- *
- * Stub: does nothing.
+ * the result. Holds the issue's lease from reading the state to recording the
+ * result, so no other process works on it meanwhile. Never throws.
  */
-export async function runStep(_store: Store, _key: IssueKey, _agents: Agents, _options: StepOptions): Promise<StoreResult<StepOutcome>> {
-  return { ok: false, error: "not implemented yet" };
+export async function runStep(store: Store, key: IssueKey, agents: Agents, options: StepOptions): Promise<StoreResult<StepOutcome>> {
+  const lease = store.acquire(key, options.holder, STEP_LEASE_MS);
+  if (!lease.ok) {
+    return lease;
+  }
+  try {
+    const stored = store.get(key);
+    if (!stored.ok) {
+      return stored;
+    }
+    if (stored.value === undefined) {
+      return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
+    }
+    const from = stored.value.state;
+    const event = await work(from, { repo: stored.value.repo, number: stored.value.number }, agents, options);
+    if (event === undefined) {
+      return { ok: true, value: { kind: "idle", state: from } };
+    }
+    const applied = store.apply(key, event);
+    return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
+  } finally {
+    store.release(key, options.holder);
+  }
+}
+
+/** The event that the agent for `state` produces, or undefined if no agent works in that state. */
+async function work(state: IssueState, issue: { repo: string; number: number }, agents: Agents, options: StepOptions): Promise<IssueEvent | undefined> {
+  switch (state.kind) {
+    case "intake": {
+      const verdict = await agents.intake(issue);
+      return { type: `intake.${verdict}` as const };
+    }
+    default:
+      return undefined;
+  }
 }
