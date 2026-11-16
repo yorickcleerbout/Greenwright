@@ -20,6 +20,8 @@ export type WatchDeps = CheckDeps & {
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Aborted when the user presses Ctrl+C. */
   readonly signal: AbortSignal;
+  /** This process's name in leases (declared now, used from the next cycle). */
+  readonly leaseHolder?: string;
 };
 
 /** What `greenwright watch` was asked to do. */
