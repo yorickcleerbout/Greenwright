@@ -107,3 +107,17 @@ export async function findStatusComment(
   }
   return { ok: true, value: undefined };
 }
+
+/**
+ * Writes the issue's status comment: updates the existing one, or creates it.
+ *
+ * Stub: writes nothing.
+ */
+export async function upsertStatusComment(
+  _target: StatusTarget,
+  _run: string,
+  _status: Status,
+  _fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly id: number; readonly created: boolean }>> {
+  return { ok: false, error: "not implemented yet" };
+}

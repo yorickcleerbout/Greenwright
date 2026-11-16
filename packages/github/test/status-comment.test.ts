@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderStatusComment, findStatusComment } from "../src/index.js";
+import { renderStatusComment, findStatusComment, upsertStatusComment } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const PICKED_UP = { headline: "Picked up", detail: "Greenwright is reading the issue." };
@@ -65,5 +65,55 @@ describe("findStatusComment", () => {
     const full = Array.from({ length: 100 }, (_, index) => comment(index + 1, "dana", "Hello"));
     const github = fakeGitHub({ [`GET ${COMMENTS}`]: { status: 200, body: full } });
     expect(await findStatusComment(TARGET, github.fetchImpl)).toMatchObject({ ok: false });
+  });
+});
+
+describe("upsertStatusComment", () => {
+  it("creates the status comment when there is none", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: { status: 200, body: [] },
+      ["POST https://api.github.com/repos/acme/shop/issues/7/comments"]: { status: 201, body: { id: 99 } },
+    });
+
+    expect(await upsertStatusComment(TARGET, "7f3a9c", PICKED_UP, github.fetchImpl)).toEqual({
+      ok: true,
+      value: { id: 99, created: true },
+    });
+    expect(github.requests.at(-1)).toEqual({
+      method: "POST",
+      url: "https://api.github.com/repos/acme/shop/issues/7/comments",
+      body: { body: BODY },
+    });
+  });
+
+  it("updates the existing status comment instead of adding another", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: { status: 200, body: [comment(4, "greenwright-yorick[bot]", BODY)] },
+      ["PATCH https://api.github.com/repos/acme/shop/issues/comments/4"]: { status: 200, body: { id: 4 } },
+    });
+    const later = { headline: "Waiting for spec approval", detail: "A maintainer can approve the spec." };
+
+    expect(await upsertStatusComment(TARGET, "7f3a9c", later, github.fetchImpl)).toEqual({
+      ok: true,
+      value: { id: 4, created: false },
+    });
+    expect(github.requests.map((request) => request.method)).toEqual(["GET", "PATCH"]);
+  });
+
+  it("writes nothing when the status itself is refused", async () => {
+    const github = fakeGitHub({});
+    expect(await upsertStatusComment(TARGET, "7f3a9c", { ...PICKED_UP, headline: "" }, github.fetchImpl)).toMatchObject({ ok: false });
+    expect(github.requests).toEqual([]);
+  });
+
+  it("reports GitHub's refusal to write", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: { status: 200, body: [] },
+      ["POST https://api.github.com/repos/acme/shop/issues/7/comments"]: { status: 403, body: { message: "Resource not accessible by integration" } },
+    });
+    expect(await upsertStatusComment(TARGET, "7f3a9c", PICKED_UP, github.fetchImpl)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("HTTP 403"),
+    });
   });
 });
