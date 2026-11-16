@@ -19,11 +19,27 @@ export interface Status {
 /** The marker step that identifies the status comment. */
 const STATUS_STEP = "status";
 
+
+/** The longest headline; it is a title, not a paragraph. */
+const MAX_HEADLINE_LENGTH = 80;
+
 /**
- * The text of the status comment, ending with its marker.
- *
- * Stub: refuses.
+ * The text of the status comment, ending with its marker. The text must not
+ * contain HTML comment syntax: a second marker in it would make the comment
+ * unrecognisable (findMarker refuses two), and Greenwright would then post
+ * a new status comment on every retry.
  */
-export function renderStatusComment(_status: Status, _run: string, _issue: number): Result<string> {
-  return { ok: false, error: "not implemented yet" };
+export function renderStatusComment(status: Status, run: string, issue: number): Result<string> {
+  const { headline, detail } = status;
+  if (headline.length === 0 || headline.length > MAX_HEADLINE_LENGTH || /[\r\n]/.test(headline)) {
+    return { ok: false, error: "a status headline is one line of at most 80 characters" };
+  }
+  if (/<!--|-->/.test(headline) || /<!--|-->/.test(detail)) {
+    return { ok: false, error: "a status may not contain HTML comments" };
+  }
+  const marker = renderMarker({ run, issue, step: STATUS_STEP });
+  if (!marker.ok) {
+    return marker;
+  }
+  return { ok: true, value: `### Greenwright: ${headline}\n\n${detail}\n\n${marker.value}` };
 }
