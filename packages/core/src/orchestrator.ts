@@ -55,44 +55,52 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
   }
 }
 
-/** The event that the agent for `state` produces, or undefined if no agent works in that state. */
+/**
+ * The event that the agent for `state` produces, or undefined if no agent
+ * works in that state. An agent that throws produces run.failed: the state
+ * machine remembers where, and /wright retry resumes there.
+ */
 async function work(
   state: IssueState,
   issue: { readonly repo: string; readonly number: number },
   agents: Agents,
   options: StepOptions,
 ): Promise<IssueEvent | undefined> {
-  switch (state.kind) {
-    case "intake": {
-      const verdict = await agents.intake(issue);
-      return { type: `intake.${verdict}` as const };
+ try {
+    switch (state.kind) {
+        case "intake": {
+            const verdict = await agents.intake(issue);
+            return { type: `intake.${verdict}` as const };
+        }
+        case "baseline": {
+            const result = await agents.baseline(issue);
+            return result.green ? { type: "baseline.green" } : { type: "baseline.red", reason: result.reason };
+        }
+        case "spec-and-plan": {
+            const spec = await agents.specAndPlan(issue);
+            return { type: "spec.ready", specHash: hashOf(spec), needsApproval: options.specApproval };
+        }
+        case "build":
+            await agents.build(issue, state.specHash);
+            return { type: "pr.opened" };
+        case "review": {
+            const verdict = await agents.review(issue, state.specHash);
+            return verdict === "passed" ? { type: "review.passed" } : { type: "review.changes-requested" };
+        }
+        case "needs-info":
+        case "declined":
+        case "blocked":
+        case "awaiting-spec-approval":
+        case "awaiting-pr-approval":
+        case "merged":
+        case "failed":
+        case "cancelled":
+        return undefined;
+        default:
+        return assertNever(state);
     }
-    case "baseline": {
-      const result = await agents.baseline(issue);
-      return result.green ? { type: "baseline.green" } : { type: "baseline.red", reason: result.reason };
-    }
-    case "spec-and-plan": {
-      const spec = await agents.specAndPlan(issue);
-      return { type: "spec.ready", specHash: hashOf(spec), needsApproval: options.specApproval };
-    }
-    case "build":
-      await agents.build(issue, state.specHash);
-      return { type: "pr.opened" };
-    case "review": {
-      const verdict = await agents.review(issue, state.specHash);
-      return verdict === "passed" ? { type: "review.passed" } : { type: "review.changes-requested" };
-    }
-    case "needs-info":
-    case "declined":
-    case "blocked":
-    case "awaiting-spec-approval":
-    case "awaiting-pr-approval":
-    case "merged":
-    case "failed":
-    case "cancelled":
-      return undefined;
-    default:
-      return assertNever(state);
+  } catch (error) {
+    return { type: "run.failed", reason: `the ${state.kind} agent failed: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
