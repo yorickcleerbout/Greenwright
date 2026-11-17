@@ -129,9 +129,9 @@ export async function getRepoAccess(
     return { ok: false, error: `GitHub's answer did not say what ${login} may do` };
   }
   const { triage, push, maintain, admin } = parsed.data.user.permissions;
-  // `=== true`: a missing flag counts as "no", never as "yes".
-  const canTriage = triage === true || push === true || maintain === true || admin === true;
-  return { ok: true, value: { canTriage, canWrite: false, role: parsed.data.role_name } };
+  const canWrite = push === true || maintain === true || admin === true;
+  const canTriage = canWrite || triage === true;
+  return { ok: true, value: { canTriage, canWrite, role: parsed.data.role_name } };
 }
 
 /** Whether a label may start a run, and who added it. */
