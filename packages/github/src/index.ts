@@ -32,3 +32,5 @@ export { findStatusComment, renderStatusComment, upsertStatusComment } from "./s
 export type { Status, StatusTarget } from "./status-comment.js";
 export { listNewComments } from "./comments.js";
 export type { CommentCursor, NewComment } from "./comments.js";
+export { reactToComment } from "./reactions.js";
+export type { Reaction } from "./reactions.js";
