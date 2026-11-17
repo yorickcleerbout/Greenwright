@@ -24,6 +24,14 @@ export interface StoredIssue {
   readonly updatedAtMs: number;
   /** Who holds the issue right now; absent when nobody does (or the last lease expired). */
   readonly lease?: Lease;
+  /** Where reading the issue's comments continues: only later comments can hold commands. */
+  readonly commentCursor: CommentCursor;
+}
+
+/** Where reading comments continues: after this comment id, created at or after this time (ISO 8601). */
+export interface CommentCursor {
+  readonly afterId: number;
+  readonly since: string;
 }
 
 /** A time-limited claim on an issue: while it lasts, only its holder works on the issue. */
@@ -50,6 +58,8 @@ export interface Store {
   renew(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
   /** Gives the issue up: only `holder` can release its own lease. */
   release(key: IssueKey, holder: string): StoreResult<undefined>;
+  /** Moves the issue's comment cursor forward, past comments that have been handled. Never backwards. */
+  advanceCommentCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
   /** Closes the database. */
   close(): void;
 }
@@ -162,6 +172,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         number: parsed.data.number,
         state: state.data,
         updatedAtMs: parsed.data.updated_at,
+        commentCursor: { afterId: 0, since: "" },
         ...(lease === undefined ? {} : { lease }),
       },
     };
@@ -293,6 +304,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         setLease.run(null, null, key.value.repo, key.value.number);
         return { ok: true, value: undefined };
       });
+    },
+
+    advanceCommentCursor() {
+      return fail("not implemented yet");
     },
 
     close() {

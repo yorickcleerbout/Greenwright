@@ -34,7 +34,13 @@ describe("openStore", () => {
     expect(store.get(SHOP_7)).toEqual({ ok: true, value: undefined });
     expect(store.track(SHOP_7)).toEqual({
       ok: true,
-      value: { repo: "acme/shop", number: 7, state: { kind: "intake" }, updatedAtMs: clock.now() },
+      value: {
+        repo: "acme/shop",
+        number: 7,
+        state: { kind: "intake" },
+        updatedAtMs: clock.now(),
+        commentCursor: { afterId: 0, since: new Date(clock.now()).toISOString() },
+      },
     });
     expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "intake" } } });
     store.close();
@@ -114,16 +120,16 @@ describe("openStore", () => {
       expect((await stat(path)).mode & 0o777).toBe(0o600);
     });
 
-        it("creates a new store with the current layout, version 2", async () => {
+        it("creates a new store with the current layout, version 3", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
       inspector.close();
     });
 
-    it("upgrades a store from layout 1, keeping every issue", async () => {
+    it("upgrades a store from layout 1, keeping every issue, and reads its comments from the upgrade on", async () => {
       const path = join(dir, "state.db");
       const old = new DatabaseSync(path);
       old.exec(`
@@ -135,11 +141,15 @@ describe("openStore", () => {
       old.close();
 
       const store = await mustOpen(path);
-      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
+      const upgraded = store.get(SHOP_7);
+      expect(upgraded).toMatchObject({ ok: true, value: { state: { kind: "baseline" }, commentCursor: { afterId: 0 } } });
+      // The cursor starts at the moment of the upgrade, not at the beginning of time.
+      const since = upgraded.ok ? Date.parse(upgraded.value?.commentCursor.since ?? "") : Number.NaN;
+      expect(Math.abs(since - Date.now())).toBeLessThan(60_000);
       store.close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
       inspector.close();
     });
 
@@ -323,6 +333,38 @@ describe("openStore", () => {
       const store = await mustOpen(":memory:");
       store.track(SHOP_7);
       expect(store.acquire(SHOP_7, holder, ttlMs)).toMatchObject({ ok: false });
+      store.close();
+    });
+  });
+  
+  describe("the comment cursor", () => {
+    it("moves forward past handled comments, and is remembered", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      const forward = { afterId: 105, since: "2030-01-01T00:00:00.000Z" };
+
+      expect(store.advanceCommentCursor(SHOP_7, forward)).toEqual({ ok: true, value: forward });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { commentCursor: forward } });
+      store.close();
+    });
+
+    it.each([
+      ["an older comment id", { afterId: 99, since: "2030-01-01T00:00:00.000Z" }],
+      ["an earlier time", { afterId: 105, since: "2020-01-01T00:00:00.000Z" }],
+    ])("never moves back to %s, so no command is carried out twice", async (_description, back) => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      store.advanceCommentCursor(SHOP_7, { afterId: 100, since: "2030-01-01T00:00:00.000Z" });
+
+      expect(store.advanceCommentCursor(SHOP_7, back)).toMatchObject({ ok: false, error: expect.stringContaining("only moves forward") });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { commentCursor: { afterId: 100 } } });
+      store.close();
+    });
+
+    it("refuses a cursor that is not a comment id and a time", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      expect(store.advanceCommentCursor(SHOP_7, { afterId: 1, since: "yesterday" })).toMatchObject({ ok: false });
       store.close();
     });
   });
