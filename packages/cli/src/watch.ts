@@ -11,7 +11,7 @@ import {
   readPrivateKey,
   resolveHomePath,
 } from "@greenwright/config";
-import { leaseHolderName, openStore, type IssueKey, type IssueState } from "@greenwright/core";
+import { leaseHolderName, openStore, type Agents, type IssueKey, type IssueState } from "@greenwright/core";
 import {
   checkLabelTrust,
   createAppJwt,
@@ -36,6 +36,8 @@ export type WatchDeps = CheckDeps & {
   readonly signal: AbortSignal;
   /** This process's name in leases; made from the host and process id unless given (tests give one). */
   readonly leaseHolder?: string;
+  /** The agents that work on issues; the stand-ins unless given (tests give others). */
+  readonly agents?: Agents;
 };
 
 /** What `greenwright watch` was asked to do. */

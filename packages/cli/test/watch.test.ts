@@ -1,9 +1,9 @@
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
-import { openStore } from "@greenwright/core";
+import { createStubAgents, openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runWatch, type WatchDeps } from "../src/watch.js";
 
@@ -20,6 +20,12 @@ const WRITE_TOKEN = "ghs_123456_test-only-issues-write";
 const SHOP = { owner: "acme", name: "shop" };
 const OPTIONS = { repo: SHOP, label: "wright", intervalMs: 60_000 };
 const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" } };
+
+/** The 12-character hash of the stand-in spec for issue #7, as the status comment shows it. */
+const STUB_SPEC_7 = createHash("sha256")
+  .update("Placeholder spec for acme/shop#7: no AI agent has written a real one yet.")
+  .digest("hex")
+  .slice(0, 12);
 
 const issue = (number: number, title = `Issue ${number}`) => ({
   number,
@@ -173,7 +179,7 @@ describe("runWatch", () => {
     ]);
 
     expect(await runWatch(world.deps, OPTIONS)).toBe(0);
-    expect(world.printed.filter((line) => !line.startsWith("    status comment"))).toEqual([
+    expect(world.printed.filter((line) => !line.startsWith("    "))).toEqual([
       'Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)',
       "1 issue(s) labelled",
       "+ picked up: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
@@ -240,18 +246,12 @@ describe("runWatch", () => {
     );
   });
 
-  it("remembers the issues it tracked, and their states, across restarts", async () => {
+    it("remembers the issues it tracked, and their states, across restarts", async () => {
     await runWatch(fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]).deps, OPTIONS);
-
-    // Between two runs, the issue moves on (later steps will do this themselves).
-    const opened = await openStore(join(home, ".greenwright", "state.db"));
-    if (!opened.ok) throw new Error(opened.error);
-    expect(opened.value.apply({ repo: "acme/shop", number: 7 }, { type: "intake.actionable" })).toMatchObject({ ok: true });
-    opened.value.close();
 
     const second = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
     await runWatch(second.deps, OPTIONS);
-    expect(second.printed[2]).toBe("  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [baseline]");
+    expect(second.printed[2]).toBe("  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [awaiting-spec-approval]");
   });
 
   it("stops at once, without calling GitHub, when the setup is incomplete", async () => {
@@ -280,7 +280,7 @@ describe("runWatch", () => {
       expect(world.writes).toHaveLength(1);
       expect(world.writes[0]?.method).toBe("POST");
       expect(world.writes[0]?.body).toMatch(
-        /^### Greenwright: Picked up\n\n.+\n\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
+        /^### Greenwright: Waiting for spec approval\n\n.+\n\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
       );
       expect(world.printed).toContain("    status comment posted on #7");
     });
@@ -316,6 +316,29 @@ describe("runWatch", () => {
       await runWatch(deps, OPTIONS);
       expect(world.ifNoneMatch.slice(0, 2)).toEqual([null, null]);
       expect(world.writes.map((write) => write.method)).toEqual(["POST"]);
+    });
+  });
+  
+  describe("the agents", () => {
+    it("work on a picked-up issue until it waits for spec approval, and the status says how to approve", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
+      expect(world.writes.at(-1)?.body).toContain(`\`/wright approve ${STUB_SPEC_7}\``);
+    });
+
+    it("show a failed run in the status comment, with how to resume it", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+      const agents = createStubAgents({
+        baseline: async () => {
+          throw new Error("the sandbox did not start");
+        },
+      });
+
+      await runWatch({ ...world.deps, agents }, OPTIONS);
+      expect(world.printed).toContain("    #7: intake → baseline → failed");
+      expect(world.writes.at(-1)?.body).toMatch(/^### Greenwright: Failed during baseline\n\nthe baseline agent failed: the sandbox did not start/);
     });
   });
 });
