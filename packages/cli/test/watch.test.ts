@@ -38,6 +38,7 @@ const issue = (number: number, title = `Issue ${number}`) => ({
 const PEOPLE: Record<string, { role_name: string; user: { permissions: Record<string, boolean> } }> = {
   tara: { role_name: "triage", user: { permissions: { pull: true, triage: true } } },
   rita: { role_name: "read", user: { permissions: { pull: true } } },
+  wanda: { role_name: "write", user: { permissions: { pull: true, triage: true, push: true } } },
 };
 
 /** A temporary home with the files `greenwright init` would have written. */
@@ -55,15 +56,21 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** One scripted answer to the issue list: a status, a body (null for 304), and an ETag. */
-type Answer = { status: number; body: unknown; etag?: string };
+/**
+ * One scripted answer to the issue list: a status, a body (null for 304), an
+ * ETag, and comments that people write on issues just before this poll.
+ */
+type Answer = { status: number; body: unknown; etag?: string; newComments?: Record<number, { author: string; body: string }[]> };
+
+/** A comment as the fake GitHub keeps it. */
+type FakeComment = { id: number; body: string; user: { login: string }; created_at: string };
 
 /** What the fake repository holds besides the issue list. */
 interface World {
   /** Who added the label to each issue; tara (triage) unless set. */
   labelledBy?: Record<number, string>;
   /** Comments already on each issue. */
-  comments?: Record<number, { id: number; body: string; user: { login: string } }[]>;
+  comments?: Record<number, FakeComment[]>;
 }
 
 /**
@@ -78,8 +85,15 @@ function fakeWorld(script: Answer[], world: World = {}) {
   const sleeps: number[] = [];
   const ifNoneMatch: (string | null)[] = [];
   const writes: { method: string; url: string; body: string }[] = [];
-  const comments = structuredClone(world.comments ?? {});
+  const reactions: { commentId: number; content: string }[] = [];
+  const comments: Record<number, FakeComment[]> = structuredClone(world.comments ?? {});
   let nextCommentId = 1000;
+  /** Adds a comment, written now, as GitHub would. */
+  const addComment = (number: number, login: string, body: string): FakeComment => {
+    const created = { id: (nextCommentId += 1), body, user: { login }, created_at: new Date().toISOString() };
+    comments[number] = [...(comments[number] ?? []), created];
+    return created;
+  };
   const controller = new AbortController();
   const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers });
@@ -125,6 +139,11 @@ function fakeWorld(script: Answer[], world: World = {}) {
           controller.abort();
           return reply(304, null);
         }
+        for (const [number, written] of Object.entries(answer.newComments ?? {})) {
+          for (const { author, body } of written) {
+            addComment(Number(number), author, body);
+          }
+        }
         return reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
       }
 
@@ -139,7 +158,17 @@ function fakeWorld(script: Answer[], world: World = {}) {
         return person === undefined ? reply(404, { message: "Not Found" }) : reply(200, { permission: "read", ...person });
       }
 
-      const list = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/comments(\?per_page=100)?$/.exec(url);
+      const reaction = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/comments\/(\d+)\/reactions$/.exec(url);
+      if (reaction !== null && method === "POST") {
+        if (bearer !== WRITE_TOKEN) {
+          return reply(403, { message: "Resource not accessible by integration" });
+        }
+        const content = (JSON.parse(String(init?.body)) as { content: string }).content;
+        reactions.push({ commentId: Number(reaction[1]), content });
+        return reply(201, { id: 1, content });
+      }
+
+      const list = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/comments(\?.*)?$/.exec(url);
       if (list !== null) {
         const number = Number(list[1]);
         if (method === "GET") {
@@ -150,9 +179,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
         }
         const body = (JSON.parse(String(init?.body)) as { body: string }).body;
         writes.push({ method, url, body });
-        const created = { id: (nextCommentId += 1), body, user: { login: `${APP.slug}[bot]` } };
-        comments[number] = [...(comments[number] ?? []), created];
-        return reply(201, created);
+        return reply(201, addComment(number, `${APP.slug}[bot]`, body));;
       }
       const edit = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/comments\/(\d+)$/.exec(url);
       if (edit !== null && method === "PATCH") {
@@ -166,7 +193,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, sleeps, ifNoneMatch, writes, comments };
+  return { deps, printed, sleeps, ifNoneMatch, writes, reactions, comments };
 }
 
 describe("runWatch", () => {
@@ -339,6 +366,77 @@ describe("runWatch", () => {
       await runWatch({ ...world.deps, agents }, OPTIONS);
       expect(world.printed).toContain("    #7: intake → baseline → failed");
       expect(world.writes.at(-1)?.body).toMatch(/^### Greenwright: Failed during baseline\n\nthe baseline agent failed: the sandbox did not start/);
+    });
+  });
+  
+  describe("commands in comments", () => {
+    /** A first poll that picks #7 up (it walks to the approval gate), then one with `comments` written. */
+    const pollsWith = (comments: { author: string; body: string }[], extra: Answer[] = []): Answer[] => [
+      { status: 200, body: [issue(7)], etag: '"e1"' },
+      { status: 200, body: [issue(7)], etag: '"e2"', newComments: { 7: comments } },
+      ...extra,
+    ];
+
+    it("carries out an approval from someone with write access, and the agents take the issue on", async () => {
+      const world = fakeWorld(pollsWith([{ author: "wanda", body: `/wright approve ${STUB_SPEC_7}` }]));
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain("  #7: /wright approve from wanda carried out [build]");
+      expect(world.printed).toContain("    #7: build → review → awaiting-pr-approval");
+      expect(world.reactions).toEqual([{ commentId: 1002, content: "+1" }]);
+      expect(world.writes.at(-1)).toMatchObject({ method: "PATCH" });
+      expect(world.writes.at(-1)?.body).toMatch(/^### Greenwright: Waiting for pull request approval/);
+    });
+
+    it("refuses an approval from someone who may only triage", async () => {
+      const world = fakeWorld(pollsWith([{ author: "tara", body: `/wright approve ${STUB_SPEC_7}` }]));
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain("  #7: /wright approve from tara refused: it needs write permission (triage)");
+      expect(world.reactions).toEqual([{ commentId: 1002, content: "-1" }]);
+      expect(world.printed.some((line) => line.includes("awaiting-pr-approval"))).toBe(false);
+    });
+
+    it("refuses an approval for another spec (ADR-0005)", async () => {
+      const world = fakeWorld(pollsWith([{ author: "wanda", body: "/wright approve 000000000000" }]));
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.reactions).toEqual([{ commentId: 1002, content: "-1" }]);
+      expect(world.printed.find((line) => line.includes("/wright approve from wanda"))).toContain("does not match");
+    });
+
+    it("answers a /wright line it cannot read with a confused reaction", async () => {
+      const world = fakeWorld(pollsWith([{ author: "wanda", body: "/wright aprove 3f9c2e1a7b4d" }]));
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.reactions).toEqual([{ commentId: 1002, content: "confused" }]);
+    });
+
+    it("leaves ordinary comments alone, and never reads its own status comment as a command", async () => {
+      const world = fakeWorld(pollsWith([{ author: "dana", body: "Thanks, looking forward to it!" }]));
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.reactions).toEqual([]);
+    });
+
+    it("carries out each command once, however often it polls", async () => {
+      const world = fakeWorld(
+        pollsWith(
+          [{ author: "wanda", body: `/wright approve ${STUB_SPEC_7}` }],
+          [{ status: 200, body: [issue(7, "Renamed")], etag: '"e3"' }],
+        ),
+      );
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.reactions).toHaveLength(1);
+    });
+
+    it("refreshes the status comment on /wright status from a triager", async () => {
+      const world = fakeWorld(pollsWith([{ author: "tara", body: "/wright status" }]));
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.reactions).toEqual([{ commentId: 1002, content: "+1" }]);
+      expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH"]);
     });
   });
 });
