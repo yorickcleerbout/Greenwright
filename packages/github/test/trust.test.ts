@@ -61,17 +61,18 @@ describe("findLabelActor", () => {
 
 
 describe("getRepoAccess", () => {
-  it.each([
-    ["triage (which GitHub's legacy field reports as read)", access("triage", { pull: true, triage: true }, "read"), true],
-    ["write", access("write", { pull: true, triage: true, push: true }, "write"), true],
-    ["admin", access("admin", { pull: true, triage: true, push: true, maintain: true, admin: true }, "admin"), true],
-    ["read", access("read", { pull: true, triage: false }, "read"), false],
-    ["a custom role without triage", access("security-reviewer", { pull: true }, "read"), false],
-  ])("decides on %s", async (_description, answer, canTriage) => {
+    it.each([
+    ["triage (which GitHub's legacy field reports as read)", access("triage", { pull: true, triage: true }, "read"), true, false],
+    ["write", access("write", { pull: true, triage: true, push: true }, "write"), true, true],
+    ["maintain", access("maintain", { pull: true, triage: true, push: true, maintain: true }, "write"), true, true],
+    ["admin", access("admin", { pull: true, triage: true, push: true, maintain: true, admin: true }, "admin"), true, true],
+    ["read", access("read", { pull: true, triage: false }, "read"), false, false],
+    ["a custom role without triage", access("security-reviewer", { pull: true }, "read"), false, false],
+  ])("decides on %s", async (_description, answer, canTriage, canWrite) => {
     const github = fakeGitHub({ [permissionUrl("dana")]: { status: 200, body: answer } });
     expect(await getRepoAccess("token", SHOP, "dana", github.fetchImpl)).toEqual({
       ok: true,
-      value: { canTriage, role: answer.role_name },
+      value: { canTriage, canWrite, role: answer.role_name },
     });
   });
 
@@ -79,7 +80,7 @@ describe("getRepoAccess", () => {
     const github = fakeGitHub({});
     expect(await getRepoAccess("token", SHOP, "mallory", github.fetchImpl)).toEqual({
       ok: true,
-      value: { canTriage: false, role: "none" },
+      value: { canTriage: false, canWrite: false, role: "none" },
     });
   });
 
@@ -87,7 +88,7 @@ describe("getRepoAccess", () => {
     const github = fakeGitHub({});
     expect(await getRepoAccess("token", SHOP, "github-actions[bot]", github.fetchImpl)).toEqual({
       ok: true,
-      value: { canTriage: false, role: "not a person" },
+      value: { canTriage: false, canWrite: false, role: "not a person" },
     });
     expect(github.asked).toEqual([]);
   });
