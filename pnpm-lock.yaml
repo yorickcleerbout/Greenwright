@@ -26,6 +26,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@greenwright/commands':
+        specifier: workspace:*
+        version: link:../commands
       '@greenwright/config':
         specifier: workspace:*
         version: link:../config
