@@ -12,7 +12,9 @@ import {
   readPrivateKey,
   resolveHomePath,
 } from "@greenwright/config";
+import { parseCommand } from "@greenwright/commands";
 import {
+  commandAction,
   createStubAgents,
   leaseHolderName,
   openStore,
@@ -27,9 +29,14 @@ import {
   createAppMinter,
   createTokenStore,
   getApp,
+  getRepoAccess,
   listLabelledIssues,
+  listNewComments,
+  reactToComment,
   upsertStatusComment,
   type LabelledIssue,
+  type NewComment,
+  type Reaction,
   type RepoRef,
 } from "@greenwright/github";
 import { compareIssues } from "./changes.js";
@@ -237,13 +244,28 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
       // Let the agents work until the issue waits for a person, then write
       // the status, but only if the state changed since this process last wrote it.
-      const state = await advance(key);
+      let state = await advance(key);
       if (state === undefined) {
         return false;
       }
-      if (written.get(issue.number) === JSON.stringify(state)) {
-        return true;
+
+    // Commands written since last time. Read after the agents have run, so
+    // that an approval written while the spec was being written finds the
+    // issue at the gate it is meant for.
+    const commands = await readCommands(key, readToken);
+    if (commands === undefined) {
+      return false;
+    }
+    if (commands.moved) {
+      state = await advance(key);
+      if (state === undefined) {
+        return false;
       }
+    }
+
+    if (!commands.statusRequested && written.get(issue.number) === JSON.stringify(state)) {
+      return true;
+    }
       const ok = await writeStatus(key, state);
       if (ok) {
         written.set(issue.number, JSON.stringify(state));
@@ -266,6 +288,114 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       return run.value.state;
     }
 
+        /**
+     * Reads the issue's new comments and carries out the /wright commands in
+     * them, oldest first. Returns whether any command moved the issue and
+     * whether someone asked for the status, or undefined after printing why
+     * the comments could not be read (they are then read again next time).
+     */
+    async function readCommands(
+      key: IssueKey,
+      readToken: string,
+    ): Promise<{ moved: boolean; statusRequested: boolean } | undefined> {
+      const stored = store.get(key);
+      if (!stored.ok || stored.value === undefined) {
+        print(`✗ #${key.number}: ${stored.ok ? "not tracked" : stored.error}`);
+        return undefined;
+      }
+      const comments = await listNewComments(readToken, repo, key.number, stored.value.commentCursor, deps.fetch);
+      if (!comments.ok) {
+        print(`✗ #${key.number}: ${comments.error}`);
+        return undefined;
+      }
+
+      let moved = false;
+      let statusRequested = false;
+      for (const comment of comments.value) {
+        const outcome = await carryOut(key, comment, readToken);
+        if (outcome === undefined) {
+          // Could not decide (say, GitHub did not answer the permission check):
+          // stop here, without moving the cursor, and read this comment again.
+          return undefined;
+        }
+        // The cursor moves past the comment before the reaction is added: a
+        // reaction that fails is only cosmetic, but a command carried out
+        // twice would not be.
+        const advanced = store.advanceCommentCursor(key, { afterId: comment.id, since: comment.createdAt });
+        if (!advanced.ok) {
+          print(`✗ #${key.number}: ${advanced.error}`);
+          return undefined;
+        }
+        if (outcome.note !== undefined) {
+          print(outcome.note);
+        }
+        if (outcome.reaction !== undefined) {
+          await react(key.number, comment.id, outcome.reaction);
+        }
+        moved ||= outcome.moved;
+        statusRequested ||= outcome.statusRequested;
+      }
+      return { moved, statusRequested };
+    }
+
+    /** What one comment asks for, and whether it is carried out. Undefined when it cannot be decided now. */
+    async function carryOut(
+      key: IssueKey,
+      comment: NewComment,
+      readToken: string,
+    ): Promise<{ note?: string; reaction?: Reaction; moved: boolean; statusRequested: boolean } | undefined> {
+      const nothing = { moved: false, statusRequested: false };
+      // Greenwright's own comments (its status comment, for one) are never commands.
+      if (comment.author === `${appSlug}[bot]`) {
+        return nothing;
+      }
+      const who = printable(comment.author);
+      const parsed = parseCommand(comment.body);
+      if (!parsed.ok) {
+        return parsed.error.reason === "no-command"
+          ? nothing
+          : { ...nothing, reaction: "confused", note: `  #${key.number}: could not read the command from ${who} (${parsed.error.reason})` };
+      }
+
+      const { name } = parsed.command;
+      const action = commandAction(parsed.command);
+      const access = await getRepoAccess(readToken, repo, comment.author, deps.fetch);
+      if (!access.ok) {
+        print(`✗ #${key.number}: ${access.error}`);
+        return undefined;
+      }
+      const allowed = action.requires === "write" ? access.value.canWrite : access.value.canTriage;
+      if (!allowed) {
+        return {
+          ...nothing,
+          reaction: "-1",
+          note: `  #${key.number}: /wright ${name} from ${who} refused: it needs ${action.requires} permission (${printable(access.value.role)})`,
+        };
+      }
+      if (action.event === undefined) {
+        return { moved: false, statusRequested: true, reaction: "+1", note: `  #${key.number}: /wright ${name} from ${who}` };
+      }
+      const applied = store.apply(key, action.event);
+      if (!applied.ok) {
+        return { ...nothing, reaction: "-1", note: `  #${key.number}: /wright ${name} from ${who} refused: ${applied.error}` };
+      }
+      return {
+        moved: true,
+        statusRequested: false,
+        reaction: "+1",
+        note: `  #${key.number}: /wright ${name} from ${who} carried out [${applied.value.state.kind}]`,
+      };
+    }
+
+    /** Adds a reaction to a comment. A failure is printed, and otherwise ignored: the command itself stands. */
+    async function react(issueNumber: number, commentId: number, reaction: Reaction): Promise<void> {
+      const token = await tokens.get(repo, { issues: "write" });
+      const reacted = token.ok ? await reactToComment(token.value.token, repo, commentId, reaction, deps.fetch) : token;
+      if (!reacted.ok) {
+        print(`✗ #${issueNumber}: could not react to comment ${commentId}: ${reacted.error}`);
+      }
+    }
+    
     /** Writes the issue's status comment while holding its lease. */
     async function writeStatus(key: IssueKey, state: IssueState): Promise<boolean> {
       const lease = store.acquire(key, holder, LEASE_MS);
