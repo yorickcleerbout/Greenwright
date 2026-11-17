@@ -70,6 +70,8 @@ export async function findLabelActor(
 export interface RepoAccess {
   /** Triage permission or more: triage, write (push), maintain or admin. */
   readonly canTriage: boolean;
+  /** Write permission or more: write (push), maintain or admin. */
+  readonly canWrite: boolean;
   /** GitHub's name for their role, for messages ("triage", "write", a custom role...). */
   readonly role: string;
 }
@@ -103,7 +105,7 @@ export async function getRepoAccess(
   // Only people have a repository role. App and bot accounts ("name[bot]")
   // and anything else that is not a GitHub user name never count.
   if (!isGitHubLogin(login)) {
-    return { ok: true, value: { canTriage: false, role: "not a person" } };
+        return { ok: true, value: { canTriage: false, canWrite: false, role: "not a person" } };
   }
 
   const response = await callGitHub(fetchImpl, {
@@ -116,7 +118,7 @@ export async function getRepoAccess(
   }
   if (response.value.status === 404) {
     // Not a collaborator at all.
-    return { ok: true, value: { canTriage: false, role: "none" } };
+    return { ok: true, value: { canTriage: false, canWrite: false, role: "none" } };
   }
   if (response.value.status !== 200) {
     return { ok: false, error: `GitHub answered the permission check for ${login} with HTTP ${response.value.status}` };
@@ -127,9 +129,9 @@ export async function getRepoAccess(
     return { ok: false, error: `GitHub's answer did not say what ${login} may do` };
   }
   const { triage, push, maintain, admin } = parsed.data.user.permissions;
-  // `=== true`: a missing flag counts as "no", never as "yes".
-  const canTriage = triage === true || push === true || maintain === true || admin === true;
-  return { ok: true, value: { canTriage, role: parsed.data.role_name } };
+  const canWrite = push === true || maintain === true || admin === true;
+  const canTriage = canWrite || triage === true;
+  return { ok: true, value: { canTriage, canWrite, role: parsed.data.role_name } };
 }
 
 /** Whether a label may start a run, and who added it. */

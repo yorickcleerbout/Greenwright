@@ -52,6 +52,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@greenwright/commands':
+        specifier: workspace:*
+        version: link:../commands
       '@greenwright/policy':
         specifier: workspace:*
         version: link:../policy
