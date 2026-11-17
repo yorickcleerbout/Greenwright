@@ -11,10 +11,27 @@ export interface CommandAction {
 }
 
 /**
- * What `command` asks for.
- *
- * Stub: needs write access, and does nothing.
+ * What `command` asks for. Everything that changes a run needs write
+ * permission; asking for the status only needs triage. The state machine
+ * still decides whether the event fits the issue's current state.
  */
-export function commandAction(_command: Command): CommandAction {
-  return { requires: "write" };
+export function commandAction(command: Command): CommandAction {
+  switch (command.name) {
+    case "approve":
+      return { requires: "write", event: { type: "command.approve", specHash: command.specHash } };
+    case "revise":
+      return { requires: "write", event: { type: "command.revise" } };
+    case "retry":
+      return { requires: "write", event: { type: "command.retry" } };
+    case "cancel":
+      return { requires: "write", event: { type: "command.cancel" } };
+    case "status":
+      return { requires: "triage" };
+    default:
+      return assertNever(command);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`unexpected command ${JSON.stringify(value)}`);
 }
