@@ -1,6 +1,7 @@
 // `greenwright watch`: polls one repository for issues with the trigger label.
 // An issue whose label was added by someone with triage permission or more is
-// tracked in the store and gets a status comment; any other label is ignored.
+// tracked in the store; the agents work on it until it waits for a person,
+// and its status comment says where it is. Any other label is ignored.
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import {
@@ -11,7 +12,15 @@ import {
   readPrivateKey,
   resolveHomePath,
 } from "@greenwright/config";
-import { leaseHolderName, openStore, type Agents, type IssueKey, type IssueState } from "@greenwright/core";
+import {
+  createStubAgents,
+  leaseHolderName,
+  openStore,
+  runUntilIdle,
+  type Agents,
+  type IssueKey,
+  type IssueState,
+} from "@greenwright/core";
 import {
   checkLabelTrust,
   createAppJwt,
@@ -22,10 +31,10 @@ import {
   upsertStatusComment,
   type LabelledIssue,
   type RepoRef,
-  type Status,
 } from "@greenwright/github";
 import { compareIssues } from "./changes.js";
 import type { CheckDeps } from "./check.js";
+import { statusFor } from "./status-text.js";
 import { printable } from "./terminal.js";
 
 /** What `greenwright watch` needs from the outside world. */
@@ -102,6 +111,11 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     const appSlug = app.value.slug;
     const holder = deps.leaseHolder ?? leaseHolderName(hostname(), process.pid, randomBytes(4).toString("hex"));
 
+    const agents = deps.agents ?? createStubAgents();
+    // Every spec waits for a maintainer's approval until repository config
+    // (Step 7) is read here; approval on is the safe default (Section 9.3).
+    const stepOptions = { holder, specApproval: true };
+
     // Tokens are minted on demand and reused while fresh (Step 10): one that
     // can only read issues for listing and checking, and one that can write
     // issues, used only for the status comment.
@@ -112,8 +126,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     let current: readonly LabelledIssue[] | undefined;
     let etag: string | undefined;
     let failures = 0;
-    // Issues whose status comment was written while this process runs.
-    const announced = new Set<number>();
+
+    // What each issue's status comment said when this process last wrote it.
+    const written = new Map<number, string>();
     // The last note printed about an issue that is not tracked, so it is not repeated on every change.
     const notes = new Map<number, string>();
 
@@ -163,7 +178,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       for (const issue of changes.removed) {
         print(`- no longer labelled: #${issue.number}`);
-        announced.delete(issue.number);
+        written.delete(issue.number);
         notes.delete(issue.number);
       }
       current = list.value.issues;
@@ -180,8 +195,15 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
     /**
      * Handles one labelled issue: checks the label of an issue that is not
-     * tracked yet, and makes sure a tracked one has its status comment.
-     * Returns false when something failed that is worth retrying.
+     * tracked yet, lets the agents work on a tracked one until it waits, and
+     * keeps its status comment up to date. Returns false when something
+     * failed that is worth retrying.
+     */
+        /**
+     * Handles one labelled issue: checks the label of an issue that is not
+     * tracked yet, lets the agents work on a tracked one until it waits, and
+     * keeps its status comment up to date. Returns false when something
+     * failed that is worth retrying.
      */
     async function handle(issue: LabelledIssue, fresh: boolean, readToken: string): Promise<boolean> {
       const key: IssueKey = { repo: fullName, number: issue.number };
@@ -191,7 +213,6 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         return false;
       }
 
-      let state: IssueState;
       if (stored.value === undefined) {
         const trust = await checkLabelTrust(readToken, repo, issue.number, label, deps.fetch);
         if (!trust.ok) {
@@ -209,23 +230,40 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           return false;
         }
         notes.delete(issue.number);
-        state = tracked.value.state;
-        print(`+ picked up: ${describeIssue(issue)} [${state.kind}]; label added by ${printable(actor)} (${printable(role)})`);
-      } else {
-        state = stored.value.state;
-        if (fresh) {
-          print(`  ${describeIssue(issue)} [${state.kind}]`);
-        }
+        print(`+ picked up: ${describeIssue(issue)} [${tracked.value.state.kind}]; label added by ${printable(actor)} (${printable(role)})`);
+      } else if (fresh) {
+        print(`  ${describeIssue(issue)} [${stored.value.state.kind}]`);
       }
 
-      if (announced.has(issue.number)) {
+      // Let the agents work until the issue waits for a person, then write
+      // the status, but only if the state changed since this process last wrote it.
+      const state = await advance(key);
+      if (state === undefined) {
+        return false;
+      }
+      if (written.get(issue.number) === JSON.stringify(state)) {
         return true;
       }
-      const written = await writeStatus(key, state);
-      if (written) {
-        announced.add(issue.number);
+      const ok = await writeStatus(key, state);
+      if (ok) {
+        written.set(issue.number, JSON.stringify(state));
       }
-      return written;
+      return ok;
+    }
+
+    /** Lets the agents work on the issue until it waits; returns where it ended, or undefined after printing why not. */
+    async function advance(key: IssueKey): Promise<IssueState | undefined> {
+      const run = await runUntilIdle(store, key, agents, stepOptions);
+      if (!run.ok) {
+        print(`✗ #${key.number}: ${run.error}`);
+        return undefined;
+      }
+      const [firstMove] = run.value.moves;
+      if (firstMove !== undefined) {
+        const path = [firstMove.from, ...run.value.moves.map((move) => move.to)].map((state) => state.kind);
+        print(`    #${key.number}: ${path.join(" → ")}`);
+      }
+      return run.value.state;
     }
 
     /** Writes the issue's status comment while holding its lease. */
@@ -243,12 +281,12 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         }
         const run = randomBytes(4).toString("hex");
         const target = { token: token.value.token, repo, issue: key.number, appSlug };
-        const written = await upsertStatusComment(target, run, statusFor(state), deps.fetch);
-        if (!written.ok) {
-          print(`✗ #${key.number}: ${written.error}`);
+        const result = await upsertStatusComment(target, run, statusFor(state), deps.fetch);
+        if (!result.ok) {
+          print(`✗ #${key.number}: ${result.error}`);
           return false;
         }
-        print(`    status comment ${written.value.created ? "posted" : "updated"} on #${key.number}`);
+        print(`    status comment ${result.value.created ? "posted" : "updated"} on #${key.number}`);
         return true;
       } finally {
         store.release(key, holder);
@@ -266,17 +304,6 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     // However watching ends, the database is closed properly.
     store.close();
   }
-}
-
-/** What the status comment says for a state. */
-function statusFor(state: IssueState): Status {
-  if (state.kind === "intake") {
-    return {
-      headline: "Picked up",
-      detail: "Greenwright has picked up this issue and will read it next. Nothing is needed from you yet.",
-    };
-  }
-  return { headline: `In progress: ${state.kind}`, detail: "Greenwright is working on this issue." };
 }
 
 /** One line about an issue; everything that came from GitHub is made safe to print. */
