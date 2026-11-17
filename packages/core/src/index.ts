@@ -9,3 +9,5 @@ export { createStubAgents } from "./agents.js";
 export type { AgentIssue, Agents, BaselineResult, IntakeVerdict, ReviewVerdict } from "./agents.js";
 export { runStep, runUntilIdle } from "./orchestrator.js";
 export type { RunOutcome, StepOptions, StepOutcome } from "./orchestrator.js";
+export { commandAction } from "./commands.js";
+export type { CommandAction } from "./commands.js";
