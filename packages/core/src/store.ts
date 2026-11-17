@@ -83,6 +83,12 @@ const MIGRATIONS: readonly string[] = [
   // 1 → 2: who holds each issue, and until when (a lease).
   `ALTER TABLE issues ADD COLUMN lease_holder TEXT;
    ALTER TABLE issues ADD COLUMN lease_expires_at INTEGER;`,
+  // 2 → 3: where reading each issue's comments continues. Issues tracked
+  // before this layout start at the moment of the upgrade: their older
+  // comments were never read as commands, and are not read now.
+  `ALTER TABLE issues ADD COLUMN comments_after_id INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE issues ADD COLUMN comments_since TEXT NOT NULL DEFAULT '';
+   UPDATE issues SET comments_since = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -96,6 +102,8 @@ const IssueRow = z.object({
   updated_at: z.number(),
   lease_holder: z.string().nullable(),
   lease_expires_at: z.number().nullable(),
+  comments_after_id: z.number(),
+  comments_since: z.iso.datetime(),
 });
 
 /** A lease holder's name: short, and only characters that are safe in logs and messages. */
@@ -144,9 +152,10 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
 }
 
 function createStore(db: DatabaseSync, now: () => number): Store {
-  const select = db.prepare("SELECT repo, number, state, updated_at, lease_holder, lease_expires_at FROM issues WHERE repo = ? AND number = ?");
-  const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  const select = db.prepare(`SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since FROM issues WHERE repo = ? AND number = ?`);
+  const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
+  const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
 
   const read = (key: Key): StoreResult<StoredIssue | undefined> => {
@@ -172,7 +181,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         number: parsed.data.number,
         state: state.data,
         updatedAtMs: parsed.data.updated_at,
-        commentCursor: { afterId: 0, since: "" },
+        commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
         ...(lease === undefined ? {} : { lease }),
       },
     };
@@ -205,7 +214,8 @@ function createStore(db: DatabaseSync, now: () => number): Store {
             return key;
         }
       return guarded(() => {
-        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), now());
+        const trackedAt = now();
+        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, new Date(trackedAt).toISOString());
         const stored = read(key.value);
         if (!stored.ok) {
           return stored;
@@ -306,8 +316,28 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    advanceCommentCursor() {
-      return fail("not implemented yet");
+    advanceCommentCursor(raw, cursor) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      if (!Number.isSafeInteger(cursor.afterId) || Number.isNaN(Date.parse(cursor.since))) {
+        return fail("a comment cursor needs a comment id and an ISO 8601 time");
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Never backwards: going back would read handled commands again, and
+        // an approval or a cancel must never be carried out twice.
+        const current = stored.value.commentCursor;
+        if (cursor.afterId < current.afterId || Date.parse(cursor.since) < Date.parse(current.since)) {
+          return fail(`the comment cursor of ${key.value.repo}#${key.value.number} only moves forward`);
+        }
+        setCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
+        return { ok: true, value: cursor };
+      });
     },
 
     close() {
