@@ -116,10 +116,18 @@ describe("runCli", () => {
       ["another sandbox command", ["sandbox", "run", "--image", "x"]],
       ["no image", ["sandbox", "test"]],
       ["an extra word", ["sandbox", "test", "--image", "x", "extra"]],
+      ["no image for the egress test", ["sandbox", "test-egress"]],
     ])("refuses %s", async (_description, args) => {
       const { deps, printed } = recordingDeps();
       expect(await runCli(args, deps)).toBe(2);
       expect(printed[0]).toMatch(/^✗ /);
+    });
+
+    it("runs the egress test, which reports a machine without a container runtime", async () => {
+      const { deps, printed } = recordingDeps();
+      const noRuntime = async (command: string) => ({ ok: false as const, error: `could not start ${command}` });
+      expect(await runCli(["sandbox", "test-egress", "--image", `docker.io/library/node@sha256:${"e".repeat(64)}`], { ...deps, run: noRuntime })).toBe(1);
+      expect(printed.join("\n")).toContain("install Podman");
     });
 
     it("runs the sandbox test, which reports a machine without a container runtime", async () => {

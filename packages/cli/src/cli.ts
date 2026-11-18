@@ -7,6 +7,7 @@ import { runWatch, type WatchDeps } from "./watch.js";
 import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
 import { runSandboxTest } from "./sandbox-test.js";
+import { runEgressTest } from "./egress-test.js";
 
 /** Everything any command needs from the outside world. */
 export type CliDeps = InitDeps &
@@ -28,6 +29,8 @@ const USAGE = [
   "                                                or propose one in a pull request",
   "  greenwright sandbox test --image <image@sha256:...>",
   "                                                check that the sandbox holds on this machine",
+  "  greenwright sandbox test-egress --image <node-image@sha256:...>",
+  "                                                check that the egress proxy holds",
 ].join("\n");
 
 /**
@@ -83,7 +86,10 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       deps.print(USAGE);
       return 2;
     }
-    return runSandboxTest({ print: deps.print, run: deps.run ?? runProcess }, options.value.image);
+    const testDeps = { print: deps.print, run: deps.run ?? runProcess };
+    return options.value.command === "test"
+      ? runSandboxTest(testDeps, options.value.image)
+      : runEgressTest(testDeps, options.value.image);
   }
 
   if (command === "watch") {
