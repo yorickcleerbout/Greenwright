@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { runSandbox, type ProcessOutcome, type RunProcess, type SandboxRequest } from "../src/index.js";
+
+const PODMAN = { command: "podman" } as const;
+const REQUEST: SandboxRequest = {
+  profile: "verifier",
+  name: "greenwright-verify-1",
+  image: `ghcr.io/greenwright/node@sha256:${"c".repeat(64)}`,
+  command: ["npm", "test"],
+  workspace: "/srv/ws",
+  dependencies: "/srv/deps",
+};
+
+/** A fake runtime: `run` answers with `outcome`, everything else succeeds. Records every call. */
+function fakeRuntime(outcome: ProcessOutcome) {
+  const calls: { args: readonly string[]; timeoutMs: number }[] = [];
+  const run: RunProcess = async (_command, args, options) => {
+    calls.push({ args, timeoutMs: options.timeoutMs });
+    return args[0] === "run" ? outcome : { ok: true, value: { exitCode: 0, stdout: "", stderr: "", timedOut: false, truncated: false } };
+  };
+  return { run, calls };
+}
+
+const finished = (exitCode: number, timedOut = false): ProcessOutcome => ({
+  ok: true,
+  value: { exitCode: timedOut ? null : exitCode, stdout: "tests ran", stderr: "", timedOut, truncated: false },
+});
+
+describe("runSandbox", () => {
+  it("runs the hardened container with the time limit, and returns what it printed", async () => {
+    const { run, calls } = fakeRuntime(finished(0));
+
+    expect(await runSandbox(PODMAN, REQUEST, run, { timeoutMs: 600_000 })).toEqual(finished(0));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args.slice(0, 4)).toEqual(["run", "--rm", "--name", "greenwright-verify-1"]);
+    expect(calls[0]?.args).toContain("--read-only");
+    expect(calls[0]?.timeoutMs).toBe(600_000);
+  });
+
+  it("returns a failing command's exit code like any other result", async () => {
+    const { run } = fakeRuntime(finished(1));
+    expect(await runSandbox(PODMAN, REQUEST, run, { timeoutMs: 600_000 })).toMatchObject({ ok: true, value: { exitCode: 1 } });
+  });
+
+  it("removes the container by name when the time limit runs out", async () => {
+    const { run, calls } = fakeRuntime(finished(0, true));
+
+    expect(await runSandbox(PODMAN, REQUEST, run, { timeoutMs: 1000 })).toMatchObject({ ok: true, value: { timedOut: true } });
+    expect(calls.map((call) => call.args.join(" "))).toEqual([expect.stringMatching(/^run /), "rm --force greenwright-verify-1"]);
+  });
+
+  it("starts nothing for a request the sandbox rules refuse", async () => {
+    const { run, calls } = fakeRuntime(finished(0));
+    expect(await runSandbox(PODMAN, { ...REQUEST, image: "node:latest" }, run, { timeoutMs: 1000 })).toMatchObject({ ok: false });
+    expect(calls).toEqual([]);
+  });
+});

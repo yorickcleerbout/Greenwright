@@ -9,3 +9,5 @@ export { detectRuntime } from "./runtime.js";
 export type { Runtime, RuntimeOutcome } from "./runtime.js";
 export { ensureNetworks } from "./networks.js";
 export type { NetworkOutcome } from "./networks.js";
+export { runSandbox } from "./run.js";
+export type { SandboxOutcome } from "./run.js";
