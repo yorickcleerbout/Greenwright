@@ -57,12 +57,53 @@ export function isAllowedDestination(destination: Destination, allowlist: readon
   return allowlist.some((allowed) => allowed.toLowerCase().replace(/\.$/, "") === destination.host);
 }
 
+
+/**
+ * Addresses that are not on the public internet: this machine, private and
+ * shared networks, link-local (including cloud metadata services at
+ * 169.254.169.254), multicast and reserved ranges, in IPv4 and IPv6.
+ */
+const NOT_PUBLIC = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const) {
+  NOT_PUBLIC.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+  ["::", 128],
+  ["::1", 128],
+  ["64:ff9b::", 96],
+  ["100::", 64],
+  ["2001:db8::", 32],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+] as const) {
+  NOT_PUBLIC.addSubnet(network, prefix, "ipv6");
+}
+
 /**
  * Whether `address` (an IP address a registry's name resolved to) is on the
- * public internet.
- *
- * Stub: nothing is public.
+ * public internet. A name on the allowlist must never lead into this machine
+ * or its networks, whatever its DNS says.
  */
-export function isPublicAddress(_address: string): boolean {
-  return false;
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 0) {
+    return false;
+  }
+  return !NOT_PUBLIC.check(address, family === 4 ? "ipv4" : "ipv6");
 }
