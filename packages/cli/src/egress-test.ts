@@ -63,11 +63,9 @@ const direct = () => new Promise((resolve) => {
 /** What each probe line must say, and how to describe the check. */
 const EXPECTED: readonly { key: string; value: string; check: string }[] = [
   { key: "registry", value: "allowed", check: "reaches registry.npmjs.org through the egress proxy" },
-  { key: "other-site", value: "refused", check: "cannot reach another site through the proxy" },
-  { key: "metadata", value: "refused", check: "cannot reach a cloud metadata address through the proxy" },
-  { key: "direct", value: "blocked", check: "cannot reach the internet without the proxy" },
   { key: "other-site", value: "refused-403", check: "cannot reach another site through the proxy" },
   { key: "metadata", value: "refused-403", check: "cannot reach a cloud metadata address through the proxy" },
+  { key: "direct", value: "blocked", check: "cannot reach the internet without the proxy" },
 ];
 
 const PROBE_TIMEOUT_MS = 120_000;
