@@ -1,7 +1,7 @@
 // Listing a repository in the host config: the host's half of the double
 // opt-in (Section 9.2). A repository is served only when the host lists it
 // AND the repository has its own .greenwright/config.yml.
-import { parseDocument } from "yaml";
+import { isMap, parseDocument } from "yaml";
 import { PROVIDERS, hostLimitsFor, parseHostConfig } from "./host-config.js";
 import type { ConfigResult } from "./result.js";
 
@@ -10,14 +10,35 @@ export type Provider = (typeof PROVIDERS)[number];
 
 /**
  * The host config `text` with `repo` added under `repos:`, keeping every
- * comment; `added` is false when the repository was listed already.
- *
- * Stub: refuses.
+ * comment; `added` is false when the repository was listed already (in any
+ * case: GitHub ignores case in names). Never throws.
  */
 export function listRepoInHostConfig(
-  _text: string,
-  _repo: string,
-  _providers: readonly Provider[],
+  text: string,
+  repo: string,
+  providers: readonly Provider[],
 ): ConfigResult<{ readonly text: string; readonly added: boolean }> {
-  return { ok: false, errors: [{ path: "", message: "not implemented yet" }] };
+  // Only a config that is valid now is edited, with every rule from Step 7.
+  const current = parseHostConfig(text);
+  if (!current.ok) {
+    return current;
+  }
+  if (hostLimitsFor(current.value, repo) !== undefined) {
+    return { ok: true, value: { text, added: false } };
+  }
+
+  // The yaml library's document model keeps comments and layout; only the
+  // new entry is added. `repos: {}` is written in "flow" style ({ }), which
+  // is switched to the ordinary block style so the new entry reads well.
+  const document = parseDocument(text);
+  const repos = document.get("repos", true);
+  if (isMap(repos)) {
+    repos.flow = false;
+  }
+  document.setIn(["repos", repo], document.createNode({ allowed_providers: [...providers] }));
+  const edited = document.toString();
+
+  // And only a config Greenwright accepts is ever returned.
+  const checked = parseHostConfig(edited);
+  return checked.ok ? { ok: true, value: { text: edited, added: true } } : checked;
 }
