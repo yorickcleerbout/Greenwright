@@ -109,4 +109,24 @@ describe("runCli", () => {
       expect(printed.join("\n")).toContain("run greenwright init first");
     });
   });
+  
+  describe("sandbox test", () => {
+    it.each([
+      ["no sandbox command", ["sandbox"]],
+      ["another sandbox command", ["sandbox", "run", "--image", "x"]],
+      ["no image", ["sandbox", "test"]],
+      ["an extra word", ["sandbox", "test", "--image", "x", "extra"]],
+    ])("refuses %s", async (_description, args) => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(args, deps)).toBe(2);
+      expect(printed[0]).toMatch(/^✗ /);
+    });
+
+    it("runs the sandbox test, which reports a machine without a container runtime", async () => {
+      const { deps, printed } = recordingDeps();
+      const noRuntime = async (command: string) => ({ ok: false as const, error: `could not start ${command}` });
+      expect(await runCli(["sandbox", "test", "--image", `docker.io/library/alpine@sha256:${"d".repeat(64)}`], { ...deps, run: noRuntime })).toBe(1);
+      expect(printed.join("\n")).toContain("install Podman");
+    });
+  });
 });

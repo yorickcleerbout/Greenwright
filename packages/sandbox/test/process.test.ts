@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { runProcess } from "../src/index.js";
+
+/** Runs a small Node.js program: the one program every test machine has. */
+const node = (code: string, options = { timeoutMs: 10_000 }) => runProcess(process.execPath, ["-e", code], options);
+
+describe("runProcess", () => {
+  it("collects what the program prints, and its exit code", async () => {
+    expect(await node('process.stdout.write("out"); process.stderr.write("err"); process.exit(3)')).toEqual({
+      ok: true,
+      value: { exitCode: 3, stdout: "out", stderr: "err", timedOut: false, truncated: false },
+    });
+  });
+
+  it("passes arguments as they are, with no shell to read them", async () => {
+    const tricky = "$(echo hacked); rm -rf / && `id` | 'quoted' \"double\"";
+    const result = await runProcess(process.execPath, ["-e", "process.stdout.write(process.argv[1])", tricky], { timeoutMs: 10_000 });
+    expect(result).toMatchObject({ ok: true, value: { stdout: tricky } });
+  });
+
+  it("kills a program that runs past its time limit", async () => {
+    const started = Date.now();
+    expect(await node("setInterval(() => {}, 1000)", { timeoutMs: 300 })).toMatchObject({
+      ok: true,
+      value: { exitCode: null, timedOut: true },
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("keeps no more output than the limit", async () => {
+    const result = await runProcess(process.execPath, ["-e", 'process.stdout.write("x".repeat(100000))'], {
+      timeoutMs: 10_000,
+      maxOutputBytes: 1000,
+    });
+    expect(result).toMatchObject({ ok: true, value: { truncated: true } });
+    expect(result.ok && result.value.stdout.length).toBe(1000);
+  });
+
+  it("reports a program that does not exist, without throwing", async () => {
+    await expect(runProcess("greenwright-no-such-program", [], { timeoutMs: 1000 })).resolves.toMatchObject({
+      ok: false,
+      error: expect.stringContaining("could not start greenwright-no-such-program"),
+    });
+  });
+});

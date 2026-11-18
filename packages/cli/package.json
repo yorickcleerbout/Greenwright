@@ -14,6 +14,7 @@
     "@greenwright/config": "workspace:*",
     "@greenwright/core": "workspace:*",
     "@greenwright/github": "workspace:*",
-    "@greenwright/policy": "workspace:*"
+    "@greenwright/policy": "workspace:*",
+    "@greenwright/sandbox": "workspace:*"
   }
 }
