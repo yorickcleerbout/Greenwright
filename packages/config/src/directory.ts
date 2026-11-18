@@ -23,10 +23,49 @@ export interface DirectoryOptions {
 
 /**
  * Checks that the directory exists, is a real directory, belongs to the
- * current user, and is closed to others.
- *
- * Stub: finds nothing wrong.
+ * current user, and is closed to others. Returns what it found; an empty
+ * list means all is well. Never throws.
  */
-export async function checkPrivateDirectory(_configured: string, _options: DirectoryOptions = {}): Promise<readonly Finding[]> {
-  return [];
+export async function checkPrivateDirectory(configured: string, options: DirectoryOptions = {}): Promise<readonly Finding[]> {
+  const path = resolveHomePath(configured, options.home ?? homedir());
+  if (path === undefined) {
+    return [error(`"${configured}" must be an absolute path or start with ~/`)];
+  }
+
+  let stats;
+  try {
+    // lstat, not stat: a symbolic link is reported as itself, not followed.
+    stats = await lstat(path);
+  } catch (failure) {
+    const code = (failure as NodeJS.ErrnoException).code;
+    return [error(code === "ENOENT" ? `${configured} does not exist; run greenwright init first` : `cannot look at ${configured} (${code ?? "unknown error"})`)];
+  }
+
+  if (stats.isSymbolicLink()) {
+    return [error(`${configured} is a symbolic link; Greenwright keeps its key only in a real directory`)];
+  }
+  if (!stats.isDirectory()) {
+    return [error(`${configured} is not a directory`)];
+  }
+
+  const findings: Finding[] = [];
+  const uid = options.uid ?? process.getuid?.();
+  if (uid !== undefined && stats.uid !== uid) {
+    findings.push(error(`${configured} belongs to another user`));
+  }
+  const mode = (stats.mode & 0o777).toString(8);
+  if ((stats.mode & 0o022) !== 0) {
+    findings.push(error(`${configured} can be changed by other users (mode ${mode}); fix it with: chmod 700 ${path}`));
+  } else if ((stats.mode & 0o055) !== 0) {
+    findings.push(warning(`${configured} can be listed by other users (mode ${mode}); keep it private with: chmod 700 ${path}`));
+  }
+  return findings;
+}
+
+function error(message: string): Finding {
+  return { level: "error", message };
+}
+
+function warning(message: string): Finding {
+  return { level: "warning", message };
 }
