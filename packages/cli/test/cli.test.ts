@@ -89,4 +89,24 @@ describe("runCli", () => {
       expect(printed.join("\n")).toContain("run greenwright init first");
     });
   });
+
+  describe("repo add", () => {
+    it.each([
+      ["no repo command", ["repo"]],
+      ["another repo command", ["repo", "remove", "acme/shop"]],
+      ["no repository", ["repo", "add"]],
+      ["two repositories", ["repo", "add", "acme/shop", "acme/billing"]],
+      ["something that is not owner/name", ["repo", "add", "not-a-repo"]],
+    ])("refuses %s", async (_description, args) => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(args, deps)).toBe(2);
+      expect(printed[0]).toMatch(/^✗ /);
+    });
+
+    it("runs repo add, which reports a missing setup without calling GitHub", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["repo", "add", "acme/shop"], deps)).toBe(1);
+      expect(printed.join("\n")).toContain("run greenwright init first");
+    });
+  });
 });
