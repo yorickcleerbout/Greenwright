@@ -683,7 +683,7 @@ greenwright/
 | Store | Node's built-in `node:sqlite`, one `STRICT` table, states as schema-checked JSON | No native add-on or install script ([ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) |
 | Provider layer | Vercel AI SDK wrapped in Greenwright's own interface | Broad provider support with tool calling; wrapper keeps it swappable |
 | Config validation | zod, exported to JSON Schema | Clear errors and editor support |
-| Sandboxes | Podman or Docker (rootless) via dockerode | Widely available; gVisor optional |
+| Sandboxes | Podman or Docker (rootless), driven through its command line without a shell | No API socket, no dependency ([ADR-0014](docs/adr/0014-container-runtime-command-line.md)); gVisor optional |
 | Egress proxy | Small purpose-built CONNECT proxy in its own image | Minimal attack surface; per-profile allowlists |
 | Secret scanning | gitleaks rules | Well-maintained rule set |
 | Vulnerability lookup | OSV API | Cross-ecosystem coverage |
