@@ -75,4 +75,18 @@ describe("runCli", () => {
       expect(printed.join("\n")).toContain("run greenwright init first");
     });
   });
+  
+  describe("doctor", () => {
+    it("refuses arguments", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["doctor", "--fix"], deps)).toBe(2);
+      expect(printed[0]).toBe("✗ greenwright doctor takes no arguments");
+    });
+
+    it("runs doctor, which reports a missing setup without calling GitHub", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["doctor"], deps)).toBe(1);
+      expect(printed.join("\n")).toContain("run greenwright init first");
+    });
+  });
 });
