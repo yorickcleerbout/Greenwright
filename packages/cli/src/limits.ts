@@ -10,10 +10,23 @@ export type RepoLimits = { readonly ok: true; readonly value: MergeResult } | { 
 
 /**
  * The limits for `repo`, from the host config and the text of the
- * repository's config (undefined when it has none).
- *
- * Stub: no limits for anyone.
+ * repository's config (undefined when it has none). Never throws.
  */
-export function repoLimits(_host: HostConfig, _repo: string, _repoConfigText: string | undefined): RepoLimits {
-  return { ok: false, error: "not implemented yet" };
+export function repoLimits(host: HostConfig, repo: string, repoConfigText: string | undefined): RepoLimits {
+  const hostLimits = hostLimitsFor(host, repo);
+  if (hostLimits === undefined) {
+    return { ok: false, error: `${repo} is not listed in ~/.greenwright/config.yml; run greenwright repo add ${repo}` };
+  }
+  if (repoConfigText === undefined) {
+    return {
+      ok: false,
+      error: `${repo} has no .greenwright/config.yml on its default branch; run greenwright repo add ${repo} and merge the pull request`,
+    };
+  }
+  const parsed = parseRepoConfig(repoConfigText);
+  if (!parsed.ok) {
+    const problems = parsed.errors.map((error) => (error.path === "" ? error.message : `${error.path}: ${error.message}`));
+    return { ok: false, error: `the .greenwright/config.yml of ${repo} is not valid (${problems.join("; ")})` };
+  }
+  return { ok: true, value: mergeLimits(hostLimits, [repoConfigToLayer(parsed.value)]) };
 }
