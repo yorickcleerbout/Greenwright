@@ -73,4 +73,42 @@ describe("createEgressProxy", () => {
     expect(proxy.opened).toEqual([`${PUBLIC}:443`]);
     expect(proxy.decisions).toEqual([{ target: "registry.npmjs.org:443", allowed: true, reason: "allowed registry" }]);
   });
+  
+  it.each([
+    ["a host that is not on the list", "CONNECT example.com:443 HTTP/1.1\r\n\r\n"],
+    ["a registry on another port", "CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n"],
+    ["an IP address", `CONNECT ${PUBLIC}:443 HTTP/1.1\r\n\r\n`],
+  ])("refuses a tunnel to %s, without connecting anywhere", async (_description, request) => {
+    const proxy = await proxyWith([PUBLIC]);
+    expect(await talk(proxy.port, request, "\r\n\r\n")).toMatch(/^HTTP\/1\.1 403 Forbidden\r\n/);
+    expect(proxy.opened).toEqual([]);
+    expect(proxy.decisions).toMatchObject([{ allowed: false }]);
+  });
+
+  it.each([
+    ["only private addresses", ["10.0.0.5"]],
+    ["a public and a private address", [PUBLIC, "127.0.0.1"]],
+    ["no address at all", []],
+  ])("refuses an allowed name whose DNS gives %s", async (_description, addresses) => {
+    const proxy = await proxyWith(addresses);
+    expect(await talk(proxy.port, "CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n", "\r\n\r\n")).toMatch(/^HTTP\/1\.1 403 Forbidden\r\n/);
+    expect(proxy.opened).toEqual([]);
+  });
+
+  it("refuses plain HTTP: only tunnels to HTTPS are allowed", async () => {
+    const proxy = await proxyWith([PUBLIC]);
+    expect(await talk(proxy.port, "GET http://registry.npmjs.org/left-pad HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n")).toMatch(
+      /^HTTP\/1\.1 405 Method Not Allowed\r\n/,
+    );
+    expect(proxy.opened).toEqual([]);
+  });
+
+  it("answers 502 when the name does not resolve", async () => {
+    const proxy = await proxyWith([], {
+      lookup: async () => {
+        throw new Error("ENOTFOUND");
+      },
+    });
+    expect(await talk(proxy.port, "CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n")).toMatch(/^HTTP\/1\.1 502 Bad Gateway\r\n/);
+  });
 });
