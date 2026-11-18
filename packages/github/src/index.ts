@@ -34,3 +34,4 @@ export { listNewComments } from "./comments.js";
 export type { CommentCursor, NewComment } from "./comments.js";
 export { reactToComment } from "./reactions.js";
 export type { Reaction } from "./reactions.js";
+export { getDefaultBranch, readRepoFile } from "./repo-files.js";
