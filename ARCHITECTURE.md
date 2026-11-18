@@ -95,6 +95,8 @@ your machine (trusted, single-tenant host)
 
 **Egress proxy.** A long-lived container on the sandbox networks that enforces per-profile domain allowlists for HTTP(S) via CONNECT. Sandboxes run on Docker/Podman `--internal` networks, so the egress proxy (and, where allowed, the model proxy) are the only routes out.
 
+It is purpose-built (about a hundred lines in `@greenwright/sandbox`): it only opens CONNECT tunnels, only to port 443, only to host names on the allowlist matched exactly (no subdomains, no IP addresses), refuses plain HTTP, makes no DNS query for a refused name, and refuses an allowed name when any address it resolves to is not public (this machine, private, shared, link-local and cloud-metadata ranges, multicast, reserved). It runs from a stock Node.js image pinned by digest, its code turned into JavaScript by Node's built-in type stripping and mounted read-only, with the same hardening as every sandbox. It sits on `greenwright-egress` as `egress-proxy` and on the runtime's ordinary network, its only way out; install sandboxes get `HTTPS_PROXY=http://egress-proxy:3128`. `greenwright sandbox test-egress` checks from inside an install sandbox that a registry is reachable through it and that another site, a metadata address and the internet without the proxy are not.
+
 **Sandbox manager.** Creates one container per agent run from the run's sandbox profile (Section 8.3), builds or selects the image (base image per ecosystem or the repo's devcontainer, Section 13.4), mounts the workspace, applies limits and the network, collects outputs and destroys the container.
 
 **Store.** SQLite (Node's built-in `node:sqlite`, [ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). A Postgres store can be added later behind the same interface for multi-machine workers.
@@ -723,7 +725,7 @@ Greenwright itself is developed test-first.
 
 - **Name reservation.** Reserve the `greenwright` npm package and scope, the `greenwright` GitHub organization and a domain; run a trademark search (EU, US) before the first public release.
 - **API permission matrix.** Confirmed so far: issue events, comments and reactions need *Issues*; collaborator permission lookups need only *Metadata: read*; the onboarding PR needs *Contents: write* and *Pull requests: write*. Still to confirm: ruleset reads, and whether App-created Git Data API commits are shown as verified.
-- **Egress proxy implementation.** Purpose-built CONNECT proxy vs a hardened off-the-shelf proxy; decide in the isolation milestone.
+- **Egress allowlist in the host config.** The egress proxy uses a built-in list of registries (npm, PyPI, Maven Central, the Go module proxy, NuGet); a host config setting for private registries is still to come.
 - **Windows hosts.** Supported only through WSL2 at v1, unless demand appears.
 - **JWT issuer.** GitHub recommends the App's client ID as the JWT `iss`; Greenwright uses the App ID, which GitHub also accepts. Storing the client ID from the manifest exchange would allow the switch.
 - **Rate-limit headers.** `watch` backs off after any failure (one minute, doubling to 15 minutes, as GitHub advises when no `retry-after` is given). Honouring `retry-after` and `x-ratelimit-reset` to the second needs response headers passed through `listLabelledIssues`.
