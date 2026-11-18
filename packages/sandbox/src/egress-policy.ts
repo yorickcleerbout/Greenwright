@@ -1,6 +1,7 @@
 // What the egress proxy lets through (ADR-0003): HTTPS to a short list of
 // package registries, named exactly, and nothing else. Pure code, so every
 // rule can be tested without a network.
+import { isIP } from "node:net";
 
 /** The registries the install sandbox may reach unless the host config says otherwise. */
 export const DEFAULT_REGISTRIES: readonly string[] = [
@@ -18,20 +19,40 @@ export interface Destination {
   readonly port: number;
 }
 
-/**
- * Reads the target of a CONNECT request ("host:port").
- *
- * Stub: reads nothing.
- */
-export function parseConnectTarget(_target: string): Destination | undefined {
-  return undefined;
-}
+/** "host:port" with a DNS name (letters, digits, "-" and "."); IPv6 literals ("[::1]:443") never match. */
+const TARGET = /^([A-Za-z0-9.-]{1,253}):([0-9]{1,5})$/;
 
 /**
- * Whether the proxy may open a tunnel to `destination`.
- *
- * Stub: nothing is allowed.
+ * Reads the target of a CONNECT request ("host:port"), with the host in
+ * lower case and without a trailing dot, so "Registry.NPMJS.org.:443" and
+ * "registry.npmjs.org:443" are the same destination. Undefined when it is
+ * not a host and port.
  */
-export function isAllowedDestination(_destination: Destination, _allowlist: readonly string[]): boolean {
-  return false;
+export function parseConnectTarget(target: string): Destination | undefined {
+  const match = TARGET.exec(target);
+  if (match === null) {
+    return undefined;
+  }
+  const [, rawHost = "", rawPort = ""] = match;
+  const host = rawHost.toLowerCase().replace(/\.$/, "");
+  const port = Number(rawPort);
+  if (host === "" || port < 1 || port > 65_535) {
+    return undefined;
+  }
+  return { host, port };
+}
+
+/** Only HTTPS: registries are reached over TLS, which also hides nothing from the allowlist. */
+const HTTPS_PORT = 443;
+
+/**
+ * Whether the proxy may open a tunnel to `destination`: port 443, a name
+ * (never an IP address), and exactly one of the names in `allowlist`.
+ * Subdomains are not included: "evil.registry.npmjs.org" is not on the list.
+ */
+export function isAllowedDestination(destination: Destination, allowlist: readonly string[]): boolean {
+  if (destination.port !== HTTPS_PORT || isIP(destination.host) !== 0) {
+    return false;
+  }
+  return allowlist.some((allowed) => allowed.toLowerCase().replace(/\.$/, "") === destination.host);
 }
