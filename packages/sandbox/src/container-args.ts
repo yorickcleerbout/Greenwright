@@ -42,13 +42,30 @@ export const NETWORKS: Readonly<Record<Exclude<NetworkAccess, "none">, string>> 
   "egress-proxy": "greenwright-egress",
 };
 
+
 /** The user inside every container: not root, and not any user of the host. */
 const SANDBOX_USER = "10001:10001";
 
+const NAME = /^greenwright-[a-z0-9-]{1,48}$/;
+const PINNED_IMAGE = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*@sha256:[0-9a-f]{64}$/;
+const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 /**
- * The arguments for `podman run`, after the word "run". Never throws.
+ * A host path that is safe inside a --mount option: absolute, without commas
+ * (which would start a new option, such as ",readonly=false") or "=" signs,
+ * and without "." or ".." segments.
+ */
+const MOUNT_SOURCE = /^\/(?:[A-Za-z0-9._@+-]+\/)*[A-Za-z0-9._@+-]+$/;
+
+/**
+ * The arguments for `podman run`, after the word "run". Refuses a request
+ * that is not exactly as expected, so nothing odd reaches the runtime.
+ * Never throws.
  */
 export function containerArgs(request: SandboxRequest): ContainerArgs {
+  const refused = check(request);
+  if (refused !== undefined) {
+    return { ok: false, error: refused };
+  }
   const profile = PROFILES[request.profile];
   const limits = { ...DEFAULT_LIMITS, ...request.limits };
 
@@ -94,6 +111,53 @@ export function containerArgs(request: SandboxRequest): ContainerArgs {
   }
 
   return { ok: true, value: [...args, request.image, ...request.command] };
+}
+
+/** Why the request cannot be run, or undefined if it can. */
+function check(request: SandboxRequest): string | undefined {
+  if (!Object.hasOwn(PROFILES, request.profile)) {
+    return `"${String(request.profile)}" is not a sandbox profile`;
+  }
+  if (!NAME.test(request.name)) {
+    return `"${request.name}" is not a sandbox name (greenwright- and lower-case letters, digits or -)`;
+  }
+  if (!PINNED_IMAGE.test(request.image)) {
+    return `"${request.image}" is not an image pinned by digest (name@sha256:...)`;
+  }
+  if (request.command.length === 0) {
+    return "a sandbox needs a command to run";
+  }
+
+  const profile = PROFILES[request.profile];
+  for (const [what, access, source] of [
+    ["workspace", profile.workspace, request.workspace],
+    ["dependencies", profile.dependencies, request.dependencies],
+  ] as const) {
+    if (access === "none" && source !== undefined) {
+      return `the ${request.profile} profile does not mount the ${what}`;
+    }
+    if (access !== "none" && (source === undefined || !MOUNT_SOURCE.test(source) || /(^|\/)\.{1,2}(\/|$)/.test(source))) {
+      return `the ${request.profile} profile needs the ${what} as an absolute path without commas, "=" or "." segments`;
+    }
+  }
+
+  for (const [name, value] of Object.entries(request.env ?? {})) {
+    if (!ENV_NAME.test(name)) {
+      return `"${name}" is not an environment variable name`;
+    }
+    if (/[\0\r\n]/.test(value)) {
+      return `the value of ${name} contains a line break or NUL`;
+    }
+  }
+
+  for (const key of ["cpus", "memoryMb", "pids"] as const) {
+    const value = request.limits?.[key];
+    // "Not within range" on purpose, so that NaN is refused too (Step 5).
+    if (value !== undefined && !(Number.isSafeInteger(value) && value > 0 && value <= MAX_LIMITS[key])) {
+      return `${key} must be a whole number from 1 to ${MAX_LIMITS[key]}`;
+    }
+  }
+  return undefined;
 }
 
 /** The --mount arguments for one directory, or none. */
