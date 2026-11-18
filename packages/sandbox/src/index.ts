@@ -7,3 +7,5 @@ export { runProcess } from "./process.js";
 export type { ProcessOptions, ProcessOutcome, ProcessResult, RunProcess } from "./process.js";
 export { detectRuntime } from "./runtime.js";
 export type { Runtime, RuntimeOutcome } from "./runtime.js";
+export { ensureNetworks } from "./networks.js";
+export type { NetworkOutcome } from "./networks.js";
