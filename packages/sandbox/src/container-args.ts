@@ -74,7 +74,33 @@ export function containerArgs(request: SandboxRequest): ContainerArgs {
     "--rm",
     "--name",
     request.name,
-    // Hardening for every container (Section 8.3).
+    ...hardeningArgs(limits),
+    "--network",
+    profile.network === "none" ? "none" : NETWORKS[profile.network],
+  ];
+
+  for (const [name, value] of Object.entries(request.env ?? {})) {
+    // Always NAME=value: a bare --env NAME would copy the host's value in.
+    args.push("--env", `${name}=${value}`);
+  }
+
+  args.push(...mounts(profile.workspace, request.workspace, "/workspace"));
+  args.push(...mounts(profile.dependencies, request.dependencies, "/deps"));
+  if (profile.workspace !== "none") {
+    args.push("--workdir", "/workspace");
+  }
+
+  return { ok: true, value: [...args, request.image, ...request.command] };
+}
+
+/**
+ * The hardening every container gets (Section 8.3), sandboxes and proxies
+ * alike: an unprivileged user, no capabilities, no privilege escalation, a
+ * read-only system with a non-executable /tmp, resource limits, and only
+ * images that are already present.
+ */
+export function hardeningArgs(limits: SandboxLimits): string[] {
+  return [
     "--user",
     SANDBOX_USER,
     "--cap-drop",
@@ -95,22 +121,17 @@ export function containerArgs(request: SandboxRequest): ContainerArgs {
     // Images are pulled and verified beforehand, never fetched on the fly.
     "--pull",
     "never",
-    "--network",
-    profile.network === "none" ? "none" : NETWORKS[profile.network],
   ];
+}
 
-  for (const [name, value] of Object.entries(request.env ?? {})) {
-    // Always NAME=value: a bare --env NAME would copy the host's value in.
-    args.push("--env", `${name}=${value}`);
-  }
+/** Whether `image` is pinned by digest (name@sha256:<64 hex digits>). */
+export function isPinnedImage(image: string): boolean {
+  return PINNED_IMAGE.test(image);
+}
 
-  args.push(...mounts(profile.workspace, request.workspace, "/workspace"));
-  args.push(...mounts(profile.dependencies, request.dependencies, "/deps"));
-  if (profile.workspace !== "none") {
-    args.push("--workdir", "/workspace");
-  }
-
-  return { ok: true, value: [...args, request.image, ...request.command] };
+/** Whether `path` is a host path that is safe inside a --mount option. */
+export function isMountSource(path: string): boolean {
+  return MOUNT_SOURCE.test(path) && !/(^|\/)\.{1,2}(\/|$)/.test(path);
 }
 
 /** Why the request cannot be run, or undefined if it can. */
@@ -121,7 +142,7 @@ function check(request: SandboxRequest): string | undefined {
   if (!NAME.test(request.name)) {
     return `"${request.name}" is not a sandbox name (greenwright- and lower-case letters, digits or -)`;
   }
-  if (!PINNED_IMAGE.test(request.image)) {
+  if (!isPinnedImage(request.image)) {
     return `"${request.image}" is not an image pinned by digest (name@sha256:...)`;
   }
   if (request.command.length === 0) {
@@ -136,7 +157,7 @@ function check(request: SandboxRequest): string | undefined {
     if (access === "none" && source !== undefined) {
       return `the ${request.profile} profile does not mount the ${what}`;
     }
-    if (access !== "none" && (source === undefined || !MOUNT_SOURCE.test(source) || /(^|\/)\.{1,2}(\/|$)/.test(source))) {
+    if (access !== "none" && (source === undefined || !isMountSource(source))) {
       return `the ${request.profile} profile needs the ${what} as an absolute path without commas, "=" or "." segments`;
     }
   }
