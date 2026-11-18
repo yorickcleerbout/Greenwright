@@ -11,5 +11,5 @@ export { ensureNetworks } from "./networks.js";
 export type { NetworkOutcome } from "./networks.js";
 export { runSandbox } from "./run.js";
 export type { SandboxOutcome } from "./run.js";
-export { DEFAULT_REGISTRIES, isAllowedDestination, parseConnectTarget } from "./egress-policy.js";
+export { DEFAULT_REGISTRIES, isAllowedDestination, isPublicAddress, parseConnectTarget } from "./egress-policy.js";
 export type { Destination } from "./egress-policy.js";

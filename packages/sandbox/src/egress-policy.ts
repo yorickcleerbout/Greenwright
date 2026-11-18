@@ -1,7 +1,7 @@
 // What the egress proxy lets through (ADR-0003): HTTPS to a short list of
 // package registries, named exactly, and nothing else. Pure code, so every
 // rule can be tested without a network.
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 /** The registries the install sandbox may reach unless the host config says otherwise. */
 export const DEFAULT_REGISTRIES: readonly string[] = [
@@ -55,4 +55,14 @@ export function isAllowedDestination(destination: Destination, allowlist: readon
     return false;
   }
   return allowlist.some((allowed) => allowed.toLowerCase().replace(/\.$/, "") === destination.host);
+}
+
+/**
+ * Whether `address` (an IP address a registry's name resolved to) is on the
+ * public internet.
+ *
+ * Stub: nothing is public.
+ */
+export function isPublicAddress(_address: string): boolean {
+  return false;
 }
