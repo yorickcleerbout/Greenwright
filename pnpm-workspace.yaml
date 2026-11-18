@@ -4,4 +4,7 @@ packages:
 # Supply-chain protection: refuse any package version published less than
 # 14 days ago (value in minutes). Most malicious releases are caught and
 # removed within days, so this window blocks the majority of them.
+allowBuilds:
+  esbuild: false
+
 minimumReleaseAge: 20160
