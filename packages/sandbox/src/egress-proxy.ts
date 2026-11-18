@@ -4,7 +4,7 @@
 // and checks where the name resolves before connecting.
 import { lookup as dnsLookup } from "node:dns/promises";
 import { createServer, type Server } from "node:http";
-import { connect as netConnect, type Socket } from "node:net";
+import { connect as netConnect, isIP, type Socket } from "node:net";
 import { isAllowedDestination, isPublicAddress, parseConnectTarget } from "./egress-policy.js";
 
 /** One decision of the proxy, for its log. */
@@ -27,6 +27,36 @@ export interface EgressProxyOptions {
 }
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+
+/** How long one address may take to accept a connection before the next is tried. */
+const CONNECT_TIMEOUT_MS = 5_000;
+
+/** Connects to the first of `addresses` that accepts, or undefined when none does. */
+async function connectToAny(
+  addresses: readonly string[],
+  port: number,
+  connect: (address: string, port: number) => Socket,
+): Promise<Socket | undefined> {
+  for (const address of addresses) {
+    const socket = connect(address, port);
+    const connected = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), CONNECT_TIMEOUT_MS);
+      socket.once("connect", () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+      socket.once("error", () => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+    });
+    if (connected) {
+      return socket;
+    }
+    socket.destroy();
+  }
+  return undefined;
+}
 
 /** All addresses for a name, from the system's resolver. */
 const resolveAll = async (host: string): Promise<readonly string[]> =>
@@ -75,38 +105,45 @@ export function createEgressProxy(options: EgressProxyOptions): Server {
        // Every address must be public: a name on the list must never lead into
       // this machine or its networks, whatever its DNS says.
       const [address] = addresses;
-      if (address === undefined || !addresses.every(isPublicAddress)) {
+      // Every address must be public: a name on the list must never lead into
+      // this machine or its networks, whatever its DNS says.
+      if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
         refuse("the name resolves to an address that is not public");
         return;
       }
 
-      const upstream = connect(address, destination.port);
-      upstream.on("error", () => {
-        if (client.writable) {
-          refuse("the registry could not be reached", "502 Bad Gateway");
-        }
+      // IPv4 first: container networks usually have no IPv6 route, and DNS
+      // often lists IPv6 addresses first. Then each address in turn, until
+      // one answers.
+      const ordered = [...addresses].sort((a, b) => isIP(a) - isIP(b));
+      const upstream = await connectToAny(ordered, destination.port, connect);
+      if (upstream === undefined) {
+        refuse("the registry could not be reached", "502 Bad Gateway");
+        return;
+      }
+      upstream.on("error", () => upstream.destroy());
+      if (client.destroyed) {
         upstream.destroy();
-      });
-      upstream.on("connect", () => {
-        log({ target, allowed: true, reason: "allowed registry" });
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        if (head.length > 0) {
-          upstream.write(head);
-        }
-        // From here on the proxy only passes bytes along, in both directions.
-        upstream.pipe(client);
-        client.pipe(upstream);
-        for (const socket of [client, upstream]) {
-          socket.setTimeout(idleTimeoutMs, () => {
-            client.destroy();
-            upstream.destroy();
-          });
-          socket.on("close", () => {
-            client.destroy();
-            upstream.destroy();
-          });
-        }
-      });
+        return;
+      }
+      log({ target, allowed: true, reason: "allowed registry" });
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) {
+        upstream.write(head);
+      }
+      // From here on the proxy only passes bytes along, in both directions.
+      upstream.pipe(client);
+      client.pipe(upstream);
+      for (const socket of [client, upstream]) {
+        socket.setTimeout(idleTimeoutMs, () => {
+          client.destroy();
+          upstream.destroy();
+        });
+        socket.on("close", () => {
+          client.destroy();
+          upstream.destroy();
+        });
+      }
     })();
   });
 

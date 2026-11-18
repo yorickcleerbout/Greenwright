@@ -9,6 +9,7 @@ import { join } from "node:path";
 import {
   DEFAULT_REGISTRIES,
   EGRESS_PROXY_ENV,
+  EGRESS_PROXY_NAME,
   detectRuntime,
   ensureNetworks,
   runSandbox,
@@ -35,7 +36,7 @@ const net = require("node:net");
 const proxy = new URL(process.env.HTTPS_PROXY);
 const tunnel = (target) => new Promise((resolve) => {
   const request = http.request({ host: proxy.hostname, port: Number(proxy.port), method: "CONNECT", path: target, timeout: 8000 });
-  request.on("connect", (response, socket) => { socket.destroy(); resolve(response.statusCode === 200 ? "allowed" : "refused"); });
+  request.on("connect", (response, socket) => { socket.destroy(); resolve(response.statusCode === 200 ? "allowed" : "refused-" + response.statusCode); });
   request.on("timeout", () => { request.destroy(); resolve("timeout"); });
   request.on("error", () => resolve("error"));
   request.end();
@@ -62,8 +63,8 @@ const direct = () => new Promise((resolve) => {
 /** What each probe line must say, and how to describe the check. */
 const EXPECTED: readonly { key: string; value: string; check: string }[] = [
   { key: "registry", value: "allowed", check: "reaches registry.npmjs.org through the egress proxy" },
-  { key: "other-site", value: "refused", check: "cannot reach another site through the proxy" },
-  { key: "metadata", value: "refused", check: "cannot reach a cloud metadata address through the proxy" },
+  { key: "other-site", value: "refused-403", check: "cannot reach another site through the proxy" },
+  { key: "metadata", value: "refused-403", check: "cannot reach a cloud metadata address through the proxy" },
   { key: "direct", value: "blocked", check: "cannot reach the internet without the proxy" },
 ];
 
@@ -144,8 +145,20 @@ export async function runEgressTest(deps: EgressTestDeps, image: string): Promis
         print(`✗ The install sandbox ${check}: got ${key}=${actual}`);
       }
     }
-    print(failures === 0 ? "The egress proxy holds." : `${failures} check(s) failed: do not install dependencies on this machine until they pass.`);
-    return failures === 0 ? 0 : 1;
+        if (failures === 0) {
+      print("The egress proxy holds.");
+      return 0;
+    }
+    // The proxy's own log says why it decided as it did; show it before the
+    // proxy is removed.
+    const logs = await run(runtime.value.command, ["logs", "--tail", "20", EGRESS_PROXY_NAME], { timeoutMs: 30_000 });
+    if (logs.ok) {
+      for (const line of `${logs.value.stdout}${logs.value.stderr}`.split("\n").filter((entry) => entry.trim() !== "")) {
+        print(`  proxy log: ${line}`);
+      }
+    }
+    print(`${failures} check(s) failed: do not install dependencies on this machine until they pass.`);
+    return 1;
   } finally {
     await stopEgressProxy(runtime.value, run);
     await rm(scratch, { recursive: true, force: true });

@@ -111,4 +111,30 @@ describe("createEgressProxy", () => {
     });
     expect(await talk(proxy.port, "CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n")).toMatch(/^HTTP\/1\.1 502 Bad Gateway\r\n/);
   });
+
+  it("tries the next address when one cannot be reached, IPv4 first", async () => {
+    // A port with nothing listening on it: connecting there is refused at once,
+    // like an IPv6 address from a container that has no IPv6 route.
+    const closed = createServer();
+    const deadPort = await listen(closed);
+    await new Promise((resolve) => closed.close(resolve));
+    started.splice(started.indexOf(closed), 1);
+
+    const echo = await echoServer();
+    const opened: string[] = [];
+    const port = await listen(
+      createEgressProxy({
+        allowlist: ["registry.npmjs.org"],
+        lookup: async () => ["2606:4700::6810:1823", "104.16.24.35", "104.16.25.35"],
+        connect: (address, targetPort) => {
+          opened.push(`${address}:${targetPort}`);
+          return connect({ host: "127.0.0.1", port: address === "104.16.24.35" ? deadPort : echo });
+        },
+      }),
+    );
+
+    const answer = await talk(port, "CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\nping", "ping");
+    expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\nping");
+    expect(opened).toEqual(["104.16.24.35:443", "104.16.25.35:443"]);
+  });
 });
