@@ -81,4 +81,34 @@ describe("containerArgs", () => {
       "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/workspace,target=/workspace,readonly",
     ]);
   });
+  
+  describe("refuses a request that is not exactly as expected", () => {
+    it.each<[string, object]>([
+      ["an image without a digest", { image: "ghcr.io/greenwright/node:latest" }],
+      ["an image with a short digest", { image: `ghcr.io/greenwright/node@sha256:${"a".repeat(63)}` }],
+      ["a name outside Greenwright's", { name: "web-server" }],
+      ["no command", { command: [] }],
+      ["a workspace path with a comma, which could add mount options", { workspace: "/srv/ws,readonly=false" }],
+      ["a relative workspace path", { workspace: "srv/ws" }],
+      ["a workspace path that climbs out", { workspace: "/srv/ws/../../etc" }],
+      ["no workspace for a profile that needs one", { workspace: undefined }],
+      ["an environment name that is not one", { env: { "BAD NAME": "x" } }],
+      ["an environment value with a line break", { env: { TOKEN: "a\nb" } }],
+      ["too many processes", { limits: { pids: 100_000 } }],
+      ["NaN as a limit", { limits: { cpus: Number.NaN } }],
+      ["a profile that does not exist", { profile: "root" }],
+    ])("%s", (_description, change) => {
+      // Some of these cannot be written with the right types; the cast stands
+      // in for a request built from data at run time.
+      const attempt = { ...BUILDER, ...change } as SandboxRequest;
+      expect(() => containerArgs(attempt)).not.toThrow();
+      expect(containerArgs(attempt)).toMatchObject({ ok: false });
+    });
+
+    it("refuses to mount a workspace into a profile that has none", () => {
+      expect(
+        containerArgs({ profile: "install", name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps", workspace: "/srv/ws" }),
+      ).toMatchObject({ ok: false, error: "the install profile does not mount the workspace" });
+    });
+  });
 });
