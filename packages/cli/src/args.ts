@@ -123,3 +123,22 @@ export function parseRepoArgs(args: readonly string[]): Result<RepoRef> {
   }
   return parseRepo(target);
 }
+
+
+/** Reads `greenwright sandbox test --image <image>` (the words after "sandbox"). Never throws. */
+export function parseSandboxArgs(args: readonly string[]): Result<{ readonly image: string }> {
+  const [subcommand, ...rest] = args;
+  if (subcommand !== "test") {
+    return { ok: false, error: `unknown sandbox command "${subcommand ?? ""}"; try: greenwright sandbox test --image <image@sha256:...>` };
+  }
+  let values: { image?: string | undefined };
+  try {
+    ({ values } = parseArgs({ args: rest, options: { image: { type: "string" } }, strict: true, allowPositionals: false }));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  if (values.image === undefined) {
+    return { ok: false, error: "give the image to test with --image <image@sha256:...>" };
+  }
+  return { ok: true, value: { image: values.image } };
+}

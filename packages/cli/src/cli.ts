@@ -1,4 +1,5 @@
 // The `greenwright` command: reads the command line and runs the right command.
+import type { RunProcess } from "@greenwright/sandbox";
 import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
@@ -7,7 +8,11 @@ import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
 
 /** Everything any command needs from the outside world. */
-export type CliDeps = InitDeps & Pick<WatchDeps, "sleep" | "signal">;
+export type CliDeps = InitDeps &
+  Pick<WatchDeps, "sleep" | "signal"> & {
+    /** Runs programs such as the container runtime; the real one unless given (tests give a fake). */
+    readonly run?: RunProcess;
+  };
 
 const USAGE = [
   "Usage:",
