@@ -3,6 +3,7 @@ import { parseCheckArgs, parseInitArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
 import { runWatch, type WatchDeps } from "./watch.js";
+import { runDoctor } from "./doctor.js";
 
 /** Everything any command needs from the outside world. */
 export type CliDeps = InitDeps & Pick<WatchDeps, "sleep" | "signal">;
@@ -15,6 +16,7 @@ const USAGE = [
   "                                                and that Greenwright can act on a repository",
   "  greenwright watch --repo <owner/name>         report issues that get or lose the trigger label",
   "        [--label <name>] [--interval <seconds>]   (defaults: wright, every 60 seconds)",
+  "  greenwright doctor                            check the whole setup on this machine",
 ].join("\n");
 
 /**
@@ -42,6 +44,15 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       return 2;
     }
     return runCheck(deps, options.value);
+  }
+
+  if (command === "doctor") {
+    if (rest.length > 0) {
+      deps.print("✗ greenwright doctor takes no arguments");
+      deps.print(USAGE);
+      return 2;
+    }
+    return runDoctor(deps);
   }
 
   if (command === "watch") {
