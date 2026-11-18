@@ -5,3 +5,5 @@ export { DEFAULT_LIMITS, MAX_LIMITS, NETWORKS, containerArgs } from "./container
 export type { ContainerArgs, SandboxLimits, SandboxRequest } from "./container-args.js";
 export { runProcess } from "./process.js";
 export type { ProcessOptions, ProcessOutcome, ProcessResult, RunProcess } from "./process.js";
+export { detectRuntime } from "./runtime.js";
+export type { Runtime, RuntimeOutcome } from "./runtime.js";
