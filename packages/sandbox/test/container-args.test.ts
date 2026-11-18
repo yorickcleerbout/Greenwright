@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { containerArgs, type SandboxRequest } from "../src/index.js";
+
+const IMAGE = `ghcr.io/greenwright/node@sha256:${"a".repeat(64)}`;
+const BUILDER: SandboxRequest = {
+  profile: "builder",
+  name: "greenwright-run-7f3a9c",
+  image: IMAGE,
+  command: ["node", "/agent/main.js"],
+  workspace: "/home/yorick/.greenwright/runs/7f3a9c/workspace",
+  dependencies: "/home/yorick/.greenwright/runs/7f3a9c/deps",
+  env: { GREENWRIGHT_PROXY_TOKEN: "run-token-for-tests" },
+};
+
+/** The arguments of a request that must be accepted; the test fails with an assertion if it is refused. */
+function argsOf(request: SandboxRequest): readonly string[] {
+  const result = containerArgs(request);
+  expect(result).toMatchObject({ ok: true });
+  if (!result.ok) throw new Error("unreachable: checked just above");
+  return result.value;
+}
+
+/** The value after `flag` in `args`, for flags that take one. */
+function valueOf(args: readonly string[], flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+describe("containerArgs", () => {
+  it("hardens every container in the same way", () => {
+    const args = argsOf(BUILDER);
+    expect(args.slice(0, 3)).toEqual(["--rm", "--name", "greenwright-run-7f3a9c"]);
+    expect(valueOf(args, "--user")).toBe("10001:10001");
+    expect(valueOf(args, "--cap-drop")).toBe("ALL");
+    expect(valueOf(args, "--security-opt")).toBe("no-new-privileges");
+    expect(args).toContain("--read-only");
+    expect(valueOf(args, "--tmpfs")).toBe("/tmp:rw,noexec,nosuid,nodev,size=512m");
+    expect(valueOf(args, "--pull")).toBe("never");
+    expect([valueOf(args, "--cpus"), valueOf(args, "--memory"), valueOf(args, "--memory-swap"), valueOf(args, "--pids-limit")]).toEqual([
+      "2",
+      "2048m",
+      "2048m",
+      "512",
+    ]);
+  });
+
+  it("ends with the image and the command, so nothing after them is read as an option", () => {
+    expect(argsOf(BUILDER).slice(-3)).toEqual([IMAGE, "node", "/agent/main.js"]);
+  });
+
+  it.each([
+    ["builder", "greenwright-model"],
+    ["install", "greenwright-egress"],
+    ["verifier", "none"],
+  ] as const)("puts the %s on the network %s", (profile, network) => {
+    const request: SandboxRequest =
+      profile === "install"
+        ? { profile, name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps" }
+        : profile === "verifier"
+          ? { profile, name: "greenwright-verify-1", image: IMAGE, command: ["npm", "test"], workspace: "/srv/ws", dependencies: "/srv/deps" }
+          : BUILDER;
+    expect(valueOf(argsOf(request), "--network")).toBe(network);
+  });
+
+  it("passes only the environment it is given, always as NAME=value", () => {
+    const args = argsOf(BUILDER);
+    expect(args.filter((_arg, index) => args[index - 1] === "--env")).toEqual(["GREENWRIGHT_PROXY_TOKEN=run-token-for-tests"]);
+  });
+
+  it("mounts the workspace and the dependencies as the profile says", () => {
+    const builder = argsOf(BUILDER);
+    expect(builder.filter((_arg, index) => builder[index - 1] === "--mount")).toEqual([
+      "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/workspace,target=/workspace",
+      "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/deps,target=/deps,readonly",
+    ]);
+    expect(valueOf(builder, "--workdir")).toBe("/workspace");
+
+    const { dependencies: _noDependencies, ...withoutDependencies } = BUILDER;
+    const reviewer = argsOf({ ...withoutDependencies, profile: "reviewer", name: "greenwright-review-1" });
+    expect(reviewer.filter((_arg, index) => reviewer[index - 1] === "--mount")).toEqual([
+      "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/workspace,target=/workspace,readonly",
+    ]);
+  });
+  
+  describe("refuses a request that is not exactly as expected", () => {
+    it.each<[string, object]>([
+      ["an image without a digest", { image: "ghcr.io/greenwright/node:latest" }],
+      ["an image with a short digest", { image: `ghcr.io/greenwright/node@sha256:${"a".repeat(63)}` }],
+      ["a name outside Greenwright's", { name: "web-server" }],
+      ["no command", { command: [] }],
+      ["a workspace path with a comma, which could add mount options", { workspace: "/srv/ws,readonly=false" }],
+      ["a relative workspace path", { workspace: "srv/ws" }],
+      ["a workspace path that climbs out", { workspace: "/srv/ws/../../etc" }],
+      ["no workspace for a profile that needs one", { workspace: undefined }],
+      ["an environment name that is not one", { env: { "BAD NAME": "x" } }],
+      ["an environment value with a line break", { env: { TOKEN: "a\nb" } }],
+      ["too many processes", { limits: { pids: 100_000 } }],
+      ["NaN as a limit", { limits: { cpus: Number.NaN } }],
+      ["a profile that does not exist", { profile: "root" }],
+    ])("%s", (_description, change) => {
+      // Some of these cannot be written with the right types; the cast stands
+      // in for a request built from data at run time.
+      const attempt = { ...BUILDER, ...change } as SandboxRequest;
+      expect(() => containerArgs(attempt)).not.toThrow();
+      expect(containerArgs(attempt)).toMatchObject({ ok: false });
+    });
+
+    it("refuses to mount a workspace into a profile that has none", () => {
+      expect(
+        containerArgs({ profile: "install", name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps", workspace: "/srv/ws" }),
+      ).toMatchObject({ ok: false, error: "the install profile does not mount the workspace" });
+    });
+  });
+});
