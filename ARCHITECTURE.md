@@ -190,11 +190,15 @@ Parsing rules (implemented in the policy-tested `commands` module):
 - Only newly created comments are considered. Edits to a comment are ignored, so a command cannot be smuggled into an older comment.
 - A command must start at the beginning of a line, outside quotes (`>`), code spans and code blocks. One command per comment; anything else is ignored.
 - Commands are honored only on issues Greenwright is running and on PRs Greenwright opened. Commands on fork PRs are ignored.
-- The orchestrator acknowledges each command with a 👀 reaction when accepted and ✅ or ❌ when done, to avoid comment noise. Rejected commands from users without permission are ignored silently (no reply that could be used for spam amplification).
+- New comments are found through a **comment cursor** per issue (the last handled comment id and a time), so each comment is handled exactly once, across polls and restarts ([ADR-0013](docs/adr/0013-commands-from-comments.md)).
+- A command passes three gates in order: the parser, the author's permission (read from GitHub's per-capability flags, never the legacy `permission` field, which reports triagers as `read`), and the state machine.
+- Greenwright answers with one reaction and no comment: 👍 carried out, 👎 refused, 😕 not understood. Ordinary comments get no reaction, and Greenwright's own comments are never read as commands.
 
 ### 4.3 Sticky status comment
 
 Each issue has one **status comment** that Greenwright edits in place: current state, spec hash, budget used, links to the branch and PR, and the next action expected from a human. Separate comments are posted only when a human must act (clarifying questions, spec ready for approval, PR ready, failure summary). This keeps the issue readable while it still doubles as the run log.
+
+The status comment is found again by its idempotency marker (Section 4.4) **and** its author: only a comment written by the App's own `<slug>[bot]` account counts, since anyone can paste a marker. Its text is written by Greenwright alone; nothing from the issue or its comments is copied into it, and HTML comment syntax is refused so its marker cannot be hidden or doubled. While a spec waits for approval, it shows the exact `/wright approve <12-character hash>` command.
 
 ### 4.4 Idempotency and reconciliation
 
@@ -368,7 +372,7 @@ Common hardening for all containers: rootless runtime, non-root user, all capabi
 
 ### 8.5 Trust rules
 
-- The trigger label is honored only if the timeline shows it was applied by a user with triage permission or higher.
+- The trigger label is honored only if the timeline shows it was applied by a user with triage permission or higher. The latest `labeled` event for the label decides; permissions are read from GitHub's per-capability flags; App and bot accounts (`[bot]`) never count; a deleted account, a full page of events or an unclear answer means the label is not honored.
 - Slash commands are honored only from users with the permission listed in Section 4.2, checked at processing time, on new comments only.
 - If the issue author lacks write access, the spec gate is forced on regardless of config.
 - `/wright approve` approves a specific spec hash. Any later change to the spec or plan invalidates the approval.
@@ -597,9 +601,13 @@ This is the path from "new project" to "first Greenwright PR". It is designed so
 
 Greenwright ignores the repo until a maintainer merges the onboarding PR. Merging it is the explicit, reviewable opt-in.
 
+**Implemented so far (v0.15.2):** steps 1 and 2, and a simplified step 6. `repo add` checks the installation, reads `.greenwright/config.yml` from the default branch and validates it; if there is none, it proposes a default config (spec approval on, strict TDD, `.greenwright/` and `.github/` protected) on the branch `greenwright/onboarding` through the API, never pushing to the default branch, and finds its own open PR instead of opening a second one. The repo is then listed in the host config with `anthropic` as its allowed provider; the host config is edited with its comments kept and replaced in one step. `watch` refuses a repo unless both halves of the opt-in are there, and its gates follow the merged limits. Labels, ecosystem detection and the baseline check (steps 3 to 5) come later.
+
 ### 13.3 `greenwright doctor`
 
 Checks a repo and prints exact fix instructions: App installation and permissions, labels, ruleset (required Greenwright checks with the App as source, no bypass, approval count, or that rulesets are unavailable on this plan, in which case the gates are reported as advisory), merge settings (merge commit or rebase allowed), the CI-secrets audit (Section 8.8), config validity, baseline status, container runtime and image signatures. `doctor` only reads; it never changes repository settings, because the App deliberately has no administration write access.
+
+**Implemented so far (v0.15.0):** the host checks: Node.js version, `~/.greenwright` (a real directory owned by the user and not writable by others), the store (opens, private), the host config, the private key, and the App on GitHub. Independent checks always run; dependent ones stop at the first broken link and say why. The repository checks above come later.
 
 ### 13.4 Sandbox images and devcontainers
 
@@ -709,15 +717,23 @@ Greenwright itself is developed test-first.
 9. **Release hardening.** Evals and adversarial corpus, cost reporting, failure summaries, docs, setup guide, examples, first public release.
 10. **After v1.** CLI builder engines, `auto` merge mode, Postgres store and multiple workers, local-model guidance, more ecosystems.
 
+**Progress (v0.15.2):** milestone 1 done; milestone 2 done with polling (`watch`), the store, the state machine, stub agents, the sticky status comment and markers (reconciliation from markers still to come); milestone 3 partly done (`repo add` and the host checks of `doctor`); milestone 4 done (label-actor checks, command parsing and permissions, leases, spec-hash approvals). Milestones 4 and 2 were built in an interleaved order, so each layer could be tried on a real repository as soon as it existed.
+
 ## 20. Open items
 
 - **Name reservation.** Reserve the `greenwright` npm package and scope, the `greenwright` GitHub organization and a domain; run a trademark search (EU, US) before the first public release.
-- **API permission matrix.** Confirm in the skeleton milestone the exact App permission each endpoint needs (notably collaborator permission lookups and ruleset reads), and that App-created Git Data API commits are shown as verified.
+- **API permission matrix.** Confirmed so far: issue events, comments and reactions need *Issues*; collaborator permission lookups need only *Metadata: read*; the onboarding PR needs *Contents: write* and *Pull requests: write*. Still to confirm: ruleset reads, and whether App-created Git Data API commits are shown as verified.
 - **Egress proxy implementation.** Purpose-built CONNECT proxy vs a hardened off-the-shelf proxy; decide in the isolation milestone.
 - **Windows hosts.** Supported only through WSL2 at v1, unless demand appears.
 - **JWT issuer.** GitHub recommends the App's client ID as the JWT `iss`; Greenwright uses the App ID, which GitHub also accepts. Storing the client ID from the manifest exchange would allow the switch.
 - **Rate-limit headers.** `watch` backs off after any failure (one minute, doubling to 15 minutes, as GitHub advises when no `retry-after` is given). Honouring `retry-after` and `x-ratelimit-reset` to the second needs response headers passed through `listLabelledIssues`.
 - **More than 100 labelled issues.** `listLabelledIssues` reads the first page only; following GitHub's `Link` headers is needed beyond that.
 - **Revoking refused tokens.** A token that is broader than asked for is refused but not revoked; it expires within the hour. `DELETE /installation/token` would end it at once.
-- **Key directory permissions.** `O_NOFOLLOW` protects only the last path component; `doctor` should also check that `~/.greenwright` is not writable by others and is not a symbolic link.
+- **Watching several repositories.** `watch` serves one repository per process (`--repo`). Watching every listed repository at once needs several loops sharing one store and one terminal, with output that names the repository on every line.
+- **Re-reading the repository config.** `watch` reads `.greenwright/config.yml` when it starts; a changed config takes effect after a restart. A conditional request per poll would make it follow changes.
+- **Revise notes.** `/wright revise` notes are parsed and validated but not yet passed to the spec agent; they need to travel with the revision once real agents exist.
+- **Agent text in comments.** Failure and block reasons come from stub agents today. Once real agents write them, they must be cleaned (length, HTML comments, mentions) before they reach a status comment.
+- **First page only.** Issue events, issue comments and new comments are read one page of 100 at a time; a full page is refused rather than guessed at. Following GitHub's `Link` headers would remove the limit.
+- **Signed commits on the onboarding PR.** The onboarding commit is authored by the App's bot account through the contents API; repositories that require signed commits or a DCO sign-off on every commit need a maintainer to adjust it.
+- **TODO: design the registration page.** The local page that `greenwright init` serves before handing over to GitHub is plain, unstyled HTML. Give it a proper design: Greenwright's name and look, a short explanation of what the App will be allowed to do and why, and one clear button to continue to GitHub. Keep it script-free and under the same strict Content-Security-Policy: allow its stylesheet by hash (`style-src 'sha256-…'`), never with `'unsafe-inline'`, and inline any image as a `data:` URI rather than loading anything from elsewhere.
 - **Contributor setup on Windows (for CONTRIBUTING.md).** Development needs a file system with Unix permissions: Linux, macOS, or WSL2. On WSL2, install Node and pnpm *inside* WSL (not the Windows versions), keep the repository in the Linux home directory (not under `/mnt/c` or another Windows drive), and consider `[interop] appendWindowsPath=false` in `/etc/wsl.conf` so Windows `node`/`pnpm` cannot be picked up by accident. Symptom when this is wrong: the key-file tests refuse every file as "readable by other users (mode 666)".
