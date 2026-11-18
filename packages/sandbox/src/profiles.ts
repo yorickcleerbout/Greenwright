@@ -27,17 +27,20 @@ export interface Profile {
 }
 
 /**
- * Every profile.
- *
- * Stub: every sandbox is cut off from everything.
+ * Every profile, as in Section 8.3 of the architecture. `satisfies` makes the
+ * compiler check that every profile name has exactly one entry.
  */
-export const PROFILES: Readonly<Record<ProfileName, Profile>> = {
-  intake: { network: "none", workspace: "none", dependencies: "none" },
-  baseline: { network: "none", workspace: "none", dependencies: "none" },
-  verifier: { network: "none", workspace: "none", dependencies: "none" },
-  "spec-writer": { network: "none", workspace: "none", dependencies: "none" },
-  planner: { network: "none", workspace: "none", dependencies: "none" },
-  install: { network: "none", workspace: "none", dependencies: "none" },
-  builder: { network: "none", workspace: "none", dependencies: "none" },
-  reviewer: { network: "none", workspace: "none", dependencies: "none" },
-};
+export const PROFILES = {
+  // Reads the issue text it is given; needs nothing else.
+  intake: { network: "model-proxy", workspace: "none", dependencies: "none" },
+  // Runs the existing tests: the code and its dependencies, no network at all.
+  baseline: { network: "none", workspace: "read-only", dependencies: "read-only" },
+  verifier: { network: "none", workspace: "read-only", dependencies: "read-only" },
+  "spec-writer": { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+  planner: { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+  // No agent runs here, and no model can be reached: only the registries.
+  install: { network: "egress-proxy", workspace: "none", dependencies: "read-write" },
+  // The only profile that may change the code.
+  builder: { network: "model-proxy", workspace: "read-write", dependencies: "read-only" },
+  reviewer: { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+} as const satisfies Record<ProfileName, Profile>;
