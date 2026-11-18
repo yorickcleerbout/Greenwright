@@ -125,11 +125,14 @@ export function parseRepoArgs(args: readonly string[]): Result<RepoRef> {
 }
 
 
-/** Reads `greenwright sandbox test --image <image>` (the words after "sandbox"). Never throws. */
-export function parseSandboxArgs(args: readonly string[]): Result<{ readonly image: string }> {
+/** Reads `greenwright sandbox test|test-egress --image <image>` (the words after "sandbox"). Never throws. */
+export function parseSandboxArgs(args: readonly string[]): Result<{ readonly command: "test" | "test-egress"; readonly image: string }> {
   const [subcommand, ...rest] = args;
-  if (subcommand !== "test") {
-    return { ok: false, error: `unknown sandbox command "${subcommand ?? ""}"; try: greenwright sandbox test --image <image@sha256:...>` };
+  if (subcommand !== "test" && subcommand !== "test-egress") {
+    return {
+      ok: false,
+      error: `unknown sandbox command "${subcommand ?? ""}"; try: greenwright sandbox test --image <image@sha256:...> or greenwright sandbox test-egress --image <node-image@sha256:...>`,
+    };
   }
   let values: { image?: string | undefined };
   try {
@@ -140,5 +143,5 @@ export function parseSandboxArgs(args: readonly string[]): Result<{ readonly ima
   if (values.image === undefined) {
     return { ok: false, error: "give the image to test with --image <image@sha256:...>" };
   }
-  return { ok: true, value: { image: values.image } };
+  return { ok: true, value: { command: subcommand, image: values.image } };
 }
