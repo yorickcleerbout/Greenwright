@@ -5,7 +5,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { createServer, type Server } from "node:http";
 import { connect as netConnect, type Socket } from "node:net";
-import { parseConnectTarget } from "./egress-policy.js";
+import { isAllowedDestination, isPublicAddress, parseConnectTarget } from "./egress-policy.js";
 
 /** One decision of the proxy, for its log. */
 export interface EgressDecision {
@@ -33,7 +33,9 @@ const resolveAll = async (host: string): Promise<readonly string[]> =>
   (await dnsLookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
 
 /**
- * Creates the proxy server; the caller decides where it listens.
+ * Creates the proxy server; the caller decides where it listens. Every
+ * request ends in a tunnel to an allowed registry, or in a refusal that
+ * closes the connection. Nothing throws out of a request.
  */
 export function createEgressProxy(options: EgressProxyOptions): Server {
   const lookup = options.lookup ?? resolveAll;
@@ -57,8 +59,8 @@ export function createEgressProxy(options: EgressProxyOptions): Server {
     client.on("error", () => client.destroy());
 
     const destination = parseConnectTarget(target);
-    if (destination === undefined) {
-      refuse("not a host and port");
+    if (destination === undefined || !isAllowedDestination(destination, options.allowlist)) {
+      refuse("not an allowed registry over HTTPS");
       return;
     }
 
@@ -70,9 +72,11 @@ export function createEgressProxy(options: EgressProxyOptions): Server {
         refuse("the name does not resolve", "502 Bad Gateway");
         return;
       }
+       // Every address must be public: a name on the list must never lead into
+      // this machine or its networks, whatever its DNS says.
       const [address] = addresses;
-      if (address === undefined) {
-        refuse("the name does not resolve", "502 Bad Gateway");
+      if (address === undefined || !addresses.every(isPublicAddress)) {
+        refuse("the name resolves to an address that is not public");
         return;
       }
 
