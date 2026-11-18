@@ -221,6 +221,9 @@ importers:
       '@greenwright/github':
         specifier: workspace:*
         version: link:../github
+      '@greenwright/policy':
+        specifier: workspace:*
+        version: link:../policy
 
   packages/commands: {}
 

@@ -13,6 +13,7 @@
     "@greenwright/commands": "workspace:*",
     "@greenwright/config": "workspace:*",
     "@greenwright/core": "workspace:*",
-    "@greenwright/github": "workspace:*"
+    "@greenwright/github": "workspace:*",
+    "@greenwright/policy": "workspace:*"
   }
 }

@@ -1,9 +1,12 @@
 // `greenwright repo add <owner/name>`: gets a repository ready for Greenwright.
 // If it has a .greenwright/config.yml, the file is checked; if not, the safe
 // default is proposed as a pull request for a maintainer to review and merge.
+// Either way, the repository is listed in the host config: the host's half of
+// the double opt-in (Section 9.2).
 import {
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_REPO_CONFIG,
+  addRepoToHostConfig,
   parseRepoConfig,
   privateKeyPathFrom,
   readHostConfig,
@@ -24,6 +27,12 @@ const CONFIG_PATH = ".greenwright/config.yml";
 
 /** The branch the proposal is made on (ADR-0010 naming). */
 const ONBOARDING_BRANCH = "greenwright/onboarding";
+
+/**
+ * The model providers a newly listed repository may use. Greenwright starts
+ * with one; more can be allowed per repository by editing the host config.
+ */
+const FIRST_PROVIDERS = ["anthropic"] as const;
 
 /** The description of the onboarding pull request. */
 const PULL_BODY = [
@@ -84,8 +93,8 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
       }
       return 1;
     }
-    print(`✓ ${CONFIG_PATH} on ${base.value} is valid; ${fullName} is ready`);
-    return 0;
+    print(`✓ ${CONFIG_PATH} on ${base.value} is valid`);
+    return listOnThisHost();
   }
 
   // Nothing there: propose the default, with a token that may write files and
@@ -119,5 +128,22 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
       : `✓ ${CONFIG_PATH} is already proposed in pull request #${proposed.value.number}: ${proposed.value.url}`,
   );
   print(`  Review and merge it, then run greenwright repo add ${fullName} again to check it.`);
-  return 0;
+    return listOnThisHost();
+
+  /** Lists the repository in the host config, unless it is listed already; returns the exit code. */
+  async function listOnThisHost(): Promise<number> {
+    const listed = await addRepoToHostConfig(DEFAULT_HOST_CONFIG_PATH, fullName, FIRST_PROVIDERS, { home: deps.home });
+    if (!listed.ok) {
+      for (const error of listed.errors) {
+        print(`✗ Host config: ${error.message}`);
+      }
+      return 1;
+    }
+    print(
+      listed.value.added
+        ? `✓ Listed ${fullName} in ${DEFAULT_HOST_CONFIG_PATH} (allowed providers: ${FIRST_PROVIDERS.join(", ")})`
+        : `✓ ${fullName} is listed in ${DEFAULT_HOST_CONFIG_PATH}`,
+    );
+    return 0;
+  }
 }
