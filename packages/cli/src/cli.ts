@@ -1,11 +1,12 @@
 // The `greenwright` command: reads the command line and runs the right command.
-import type { RunProcess } from "@greenwright/sandbox";
-import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseWatchArgs } from "./args.js";
+import { runProcess, type RunProcess } from "@greenwright/sandbox";
+import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseSandboxArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
 import { runWatch, type WatchDeps } from "./watch.js";
 import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
+import { runSandboxTest } from "./sandbox-test.js";
 
 /** Everything any command needs from the outside world. */
 export type CliDeps = InitDeps &
@@ -25,6 +26,8 @@ const USAGE = [
   "  greenwright doctor                            check the whole setup on this machine",
   "  greenwright repo add <owner/name>             check a repository's Greenwright config,",
   "                                                or propose one in a pull request",
+  "  greenwright sandbox test --image <image@sha256:...>",
+  "                                                check that the sandbox holds on this machine",
 ].join("\n");
 
 /**
@@ -71,6 +74,16 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       return 2;
     }
     return runRepoAdd(deps, repo.value);
+  }
+
+  if (command === "sandbox") {
+    const options = parseSandboxArgs(rest);
+    if (!options.ok) {
+      deps.print(`✗ ${options.error}`);
+      deps.print(USAGE);
+      return 2;
+    }
+    return runSandboxTest({ print: deps.print, run: deps.run ?? runProcess }, options.value.image);
   }
 
   if (command === "watch") {
