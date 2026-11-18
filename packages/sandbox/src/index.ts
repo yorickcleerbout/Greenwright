@@ -15,3 +15,5 @@ export { DEFAULT_REGISTRIES, isAllowedDestination, isPublicAddress, parseConnect
 export type { Destination } from "./egress-policy.js";
 export { createEgressProxy } from "./egress-proxy.js";
 export type { EgressDecision, EgressProxyOptions } from "./egress-proxy.js";
+export { EGRESS_PROXY_PORT, writeEgressProxyScripts } from "./egress-scripts.js";
+export type { ScriptsOutcome } from "./egress-scripts.js";
