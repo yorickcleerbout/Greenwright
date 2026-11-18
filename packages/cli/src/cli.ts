@@ -1,9 +1,10 @@
 // The `greenwright` command: reads the command line and runs the right command.
-import { parseCheckArgs, parseInitArgs, parseWatchArgs } from "./args.js";
+import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
 import { runWatch, type WatchDeps } from "./watch.js";
 import { runDoctor } from "./doctor.js";
+import { runRepoAdd } from "./repo-add.js";
 
 /** Everything any command needs from the outside world. */
 export type CliDeps = InitDeps & Pick<WatchDeps, "sleep" | "signal">;
@@ -17,6 +18,8 @@ const USAGE = [
   "  greenwright watch --repo <owner/name>         report issues that get or lose the trigger label",
   "        [--label <name>] [--interval <seconds>]   (defaults: wright, every 60 seconds)",
   "  greenwright doctor                            check the whole setup on this machine",
+  "  greenwright repo add <owner/name>             check a repository's Greenwright config,",
+  "                                                or propose one in a pull request",
 ].join("\n");
 
 /**
@@ -53,6 +56,16 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       return 2;
     }
     return runDoctor(deps);
+  }
+
+  if (command === "repo") {
+    const repo = parseRepoArgs(rest);
+    if (!repo.ok) {
+      deps.print(`✗ ${repo.error}`);
+      deps.print(USAGE);
+      return 2;
+    }
+    return runRepoAdd(deps, repo.value);
   }
 
   if (command === "watch") {
