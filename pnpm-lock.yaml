@@ -224,6 +224,9 @@ importers:
       '@greenwright/policy':
         specifier: workspace:*
         version: link:../policy
+      '@greenwright/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
 
   packages/commands: {}
 
@@ -261,6 +264,8 @@ importers:
         version: 4.6.7
 
   packages/policy: {}
+
+  packages/sandbox: {}
 
 packages:
 
