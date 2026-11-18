@@ -3,7 +3,7 @@ import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
 import { runEgressTest } from "../src/egress-test.js";
 
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
-const SOUND = ["registry=allowed", "other-site=refused", "metadata=refused", "direct=blocked"];
+const SOUND = ["registry=allowed", "other-site=refused-403", "metadata=refused-403", "direct=blocked"];
 
 /** A fake rootless Podman; the install sandbox prints `probe`; `failing` makes calls starting with those words fail. */
 function fakePodman(probe: readonly string[], failing: readonly string[] = []) {
@@ -20,6 +20,7 @@ function fakePodman(probe: readonly string[], failing: readonly string[] = []) {
     if (failing.some((start) => call.startsWith(start))) return reply(125);
     if (args[0] === "info" || args[0] === "network") return reply(0, "true\n");
     if (args[0] === "run" && args.includes("--rm")) return reply(0, `${probe.join("\n")}\n`);
+    if (args[0] === "logs") return reply(0, '{"target":"registry.npmjs.org:443","allowed":false,"reason":"the registry could not be reached"}\n');
     return reply(0);
   };
   return { deps: { print: (line: string) => printed.push(line), run }, printed, calls };
@@ -49,6 +50,7 @@ describe("runEgressTest", () => {
   it.each([
     ["the internet is reachable without the proxy", "direct=open", "cannot reach the internet without the proxy: got direct=open"],
     ["the proxy lets another site through", "other-site=allowed", "cannot reach another site through the proxy: got other-site=allowed"],
+    ["the proxy cannot reach the registry", "registry=refused-502", "reaches registry.npmjs.org through the egress proxy: got registry=refused-502"],
   ])("fails when %s", async (_description, line, message) => {
     const key = line.split("=")[0] ?? "";
     const podman = fakePodman(SOUND.map((entry) => (entry.startsWith(`${key}=`) ? line : entry)));
@@ -66,5 +68,14 @@ describe("runEgressTest", () => {
     const podman = fakePodman(SOUND, ["run --detach"]);
     expect(await runEgressTest(podman.deps, NODE)).toBe(1);
     expect(podman.calls.some((call) => call.startsWith("run --rm"))).toBe(false);
+  });
+  
+  it("shows the proxy's own log when a check fails", async () => {
+    const podman = fakePodman(SOUND.map((entry) => (entry.startsWith("registry=") ? "registry=refused-502" : entry)));
+    await runEgressTest(podman.deps, NODE);
+    expect(podman.printed).toContain(
+      '  proxy log: {"target":"registry.npmjs.org:443","allowed":false,"reason":"the registry could not be reached"}',
+    );
+    expect(podman.calls).toContain("logs --tail 20 greenwright-egress-proxy");
   });
 });
