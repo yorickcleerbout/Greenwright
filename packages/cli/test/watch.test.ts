@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import { DEFAULT_REPO_CONFIG, addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
 import { createStubAgents, openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runWatch, type WatchDeps } from "../src/watch.js";
@@ -46,15 +46,25 @@ let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "greenwright-watch-"));
   await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
-  await writeNewHostConfig(
-    "~/.greenwright/config.yml",
-    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }),
-    { home },
-  );
+  await writeHostConfig();
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
+
+
+/** Writes the host config, with spec approval as given, and lists acme/shop in it unless told not to. */
+async function writeHostConfig({ specApproval = true, listed = true } = {}): Promise<void> {
+  await rm(join(home, ".greenwright", "config.yml"), { force: true });
+  const text = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }).replace(
+    "spec_approval: true",
+    `spec_approval: ${specApproval}`,
+  );
+  await writeNewHostConfig("~/.greenwright/config.yml", text, { home });
+  if (listed) {
+    await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home });
+  }
+}
 
 /**
  * One scripted answer to the issue list: a status, a body (null for 304), an
@@ -71,6 +81,8 @@ interface World {
   labelledBy?: Record<number, string>;
   /** Comments already on each issue. */
   comments?: Record<number, FakeComment[]>;
+  /** The repository's .greenwright/config.yml on main; the proposed default unless set, none if null. */
+  repoConfig?: string | null;
 }
 
 /**
@@ -115,6 +127,15 @@ function fakeWorld(script: Answer[], world: World = {}) {
 
       if (url === `${base}/app`) {
         return reply(200, APP);
+      }
+      if (url === `${base}/repos/acme/shop`) {
+        return reply(200, { default_branch: "main" });
+      }
+      if (url === `${base}/repos/acme/shop/contents/.greenwright/config.yml?ref=main`) {
+        const text = world.repoConfig === undefined ? DEFAULT_REPO_CONFIG : world.repoConfig;
+        return text === null
+          ? reply(404, { message: "Not Found" })
+          : reply(200, { type: "file", encoding: "base64", size: Buffer.byteLength(text), content: Buffer.from(text).toString("base64") });
       }
       if (url === `${base}/repos/acme/shop/installation`) {
         return reply(200, { id: 4242, account: { login: "acme" } });
@@ -437,6 +458,45 @@ describe("runWatch", () => {
       await runWatch(world.deps, OPTIONS);
       expect(world.reactions).toEqual([{ commentId: 1002, content: "+1" }]);
       expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH"]);
+    });
+  });
+  
+  describe("the double opt-in and the merged limits", () => {
+    it("does not watch a repository the host config does not list", async () => {
+      await writeHostConfig({ listed: false });
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+
+      expect(await runWatch(world.deps, OPTIONS)).toBe(1);
+      expect(world.printed.join("\n")).toContain("run greenwright repo add acme/shop");
+      expect(world.ifNoneMatch).toEqual([]);
+    });
+
+    it("does not watch a repository without its own config", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { repoConfig: null });
+
+      expect(await runWatch(world.deps, OPTIONS)).toBe(1);
+      expect(world.printed.join("\n")).toContain("merge the pull request");
+      expect(world.ifNoneMatch).toEqual([]);
+    });
+
+    it("skips the spec approval gate when neither the host nor the repository asks for it", async () => {
+      await writeHostConfig({ specApproval: false });
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { repoConfig: "version: 1\n" });
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → build → review → awaiting-pr-approval");
+    });
+
+    it("keeps the gate the host asks for, and says so when the repository asks to drop it", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], {
+        repoConfig: "version: 1\ngates:\n  spec_approval: false\n",
+      });
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain(
+        "! The repository's config asks for specApproval: false, which would loosen the host's limit; true applies",
+      );
+      expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
     });
   });
 });
