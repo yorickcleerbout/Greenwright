@@ -5,7 +5,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { createServer, type Server } from "node:http";
 import { connect as netConnect, type Socket } from "node:net";
-import { isAllowedDestination, isPublicAddress, parseConnectTarget } from "./egress-policy.js";
+import { parseConnectTarget } from "./egress-policy.js";
 
 /** One decision of the proxy, for its log. */
 export interface EgressDecision {
@@ -26,11 +26,85 @@ export interface EgressProxyOptions {
   readonly idleTimeoutMs?: number;
 }
 
+const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+
+/** All addresses for a name, from the system's resolver. */
+const resolveAll = async (host: string): Promise<readonly string[]> =>
+  (await dnsLookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
+
 /**
  * Creates the proxy server; the caller decides where it listens.
- *
- * Stub: answers nothing.
  */
-export function createEgressProxy(_options: EgressProxyOptions): Server {
-  return createServer();
+export function createEgressProxy(options: EgressProxyOptions): Server {
+  const lookup = options.lookup ?? resolveAll;
+  const connect = options.connect ?? ((address: string, port: number) => netConnect({ host: address, port }));
+  const log = options.log ?? (() => {});
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+
+  const server = createServer((request, response) => {
+    // Plain HTTP would let the proxy see and forward anything: only HTTPS tunnels.
+    log({ target: request.url ?? "", allowed: false, reason: "only CONNECT tunnels to HTTPS are allowed" });
+    response.writeHead(405, { Allow: "CONNECT", Connection: "close" }).end();
+  });
+
+  server.on("connect", (request, client: Socket, head: Buffer) => {
+    const target = request.url ?? "";
+    const refuse = (reason: string, status = "403 Forbidden") => {
+      log({ target, allowed: false, reason });
+      client.end(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+    };
+    // A client that disappears must not crash the proxy.
+    client.on("error", () => client.destroy());
+
+    const destination = parseConnectTarget(target);
+    if (destination === undefined) {
+      refuse("not a host and port");
+      return;
+    }
+
+    void (async () => {
+      let addresses: readonly string[];
+      try {
+        addresses = await lookup(destination.host);
+      } catch {
+        refuse("the name does not resolve", "502 Bad Gateway");
+        return;
+      }
+      const [address] = addresses;
+      if (address === undefined) {
+        refuse("the name does not resolve", "502 Bad Gateway");
+        return;
+      }
+
+      const upstream = connect(address, destination.port);
+      upstream.on("error", () => {
+        if (client.writable) {
+          refuse("the registry could not be reached", "502 Bad Gateway");
+        }
+        upstream.destroy();
+      });
+      upstream.on("connect", () => {
+        log({ target, allowed: true, reason: "allowed registry" });
+        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        if (head.length > 0) {
+          upstream.write(head);
+        }
+        // From here on the proxy only passes bytes along, in both directions.
+        upstream.pipe(client);
+        client.pipe(upstream);
+        for (const socket of [client, upstream]) {
+          socket.setTimeout(idleTimeoutMs, () => {
+            client.destroy();
+            upstream.destroy();
+          });
+          socket.on("close", () => {
+            client.destroy();
+            upstream.destroy();
+          });
+        }
+      });
+    })();
+  });
+
+  return server;
 }
