@@ -111,3 +111,15 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchOptions> {
 
   return { ok: true, value: { repo: repo.value, label, intervalMs: seconds * 1000 } };
 }
+
+/** Reads `greenwright repo add <owner/name>` (the words after "repo"). Never throws. */
+export function parseRepoArgs(args: readonly string[]): Result<RepoRef> {
+  const [subcommand, target, ...extra] = args;
+  if (subcommand !== "add") {
+    return { ok: false, error: `unknown repo command "${subcommand ?? ""}"; try: greenwright repo add <owner/name>` };
+  }
+  if (target === undefined || extra.length > 0) {
+    return { ok: false, error: "give exactly one repository: greenwright repo add <owner/name>" };
+  }
+  return parseRepo(target);
+}

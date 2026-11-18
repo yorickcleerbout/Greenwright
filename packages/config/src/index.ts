@@ -21,3 +21,4 @@ export {
 } from "./host-config-file.js";
 export { DEFAULT_GREENWRIGHT_DIRECTORY, checkPrivateDirectory } from "./directory.js";
 export type { DirectoryOptions, Finding } from "./directory.js";
+export { DEFAULT_REPO_CONFIG } from "./default-repo-config.js";
