@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_REPO_CONFIG, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import { DEFAULT_REPO_CONFIG, renderHostConfig, writeNewHostConfig, writeNewPrivateKey, readHostConfig } from "@greenwright/config";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheckDeps } from "../src/check.js";
 import { runRepoAdd } from "../src/repo-add.js";
@@ -118,7 +118,7 @@ describe("runRepoAdd", () => {
     const github = fakeGitHub("version: 1\ngates:\n  spec_approval: true\n");
 
     expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
-    expect(github.printed).toContain("✓ .greenwright/config.yml on main is valid; acme/shop is ready");
+    expect(github.printed).toContain("✓ .greenwright/config.yml on main is valid");
     expect(github.calls.some((call) => call.call.startsWith("POST ") && call.call.includes("/pulls"))).toBe(false);
   });
 
@@ -135,5 +135,35 @@ describe("runRepoAdd", () => {
 
     expect(await runRepoAdd(github.deps, SHOP)).toBe(1);
     expect(github.printed[0]).toContain("not installed on acme/shop");
+  });
+  
+  describe("the host's half of the double opt-in", () => {
+    it.each([
+      ["a repository that has a valid config", "version: 1\n"],
+      ["a repository that gets a proposal", undefined],
+    ])("lists %s in the host config", async (_description, config) => {
+      const github = fakeGitHub(config);
+
+      expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
+      expect(github.printed.at(-1)).toBe("✓ Listed acme/shop in ~/.greenwright/config.yml (allowed providers: anthropic)");
+      const host = await readHostConfig("~/.greenwright/config.yml", { home });
+      expect(host.ok && host.value.repos).toEqual({ "acme/shop": { allowed_providers: ["anthropic"] } });
+    });
+
+    it("leaves a repository that is listed already as it is", async () => {
+      await runRepoAdd(fakeGitHub("version: 1\n").deps, SHOP);
+      const second = fakeGitHub("version: 1\n");
+
+      expect(await runRepoAdd(second.deps, SHOP)).toBe(0);
+      expect(second.printed.at(-1)).toBe("✓ acme/shop is listed in ~/.greenwright/config.yml");
+    });
+
+    it("does not list a repository whose config is not valid", async () => {
+      const github = fakeGitHub("version: 1\ngates:\n  spec_aproval: true\n");
+
+      expect(await runRepoAdd(github.deps, SHOP)).toBe(1);
+      const host = await readHostConfig("~/.greenwright/config.yml", { home });
+      expect(host.ok && host.value.repos).toEqual({});
+    });
   });
 });
