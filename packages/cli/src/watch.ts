@@ -2,6 +2,9 @@
 // An issue whose label was added by someone with triage permission or more is
 // tracked in the store; the agents work on it until it waits for a person,
 // and its status comment says where it is. Any other label is ignored.
+// It only works for a repository that both the host config lists and that has
+// its own .greenwright/config.yml (the double opt-in); the merge of the two
+// decides the gates, such as whether specs wait for approval.
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import {
@@ -29,18 +32,22 @@ import {
   createAppMinter,
   createTokenStore,
   getApp,
+  getDefaultBranch,
   getRepoAccess,
   listLabelledIssues,
   listNewComments,
   reactToComment,
+  readRepoFile,
   upsertStatusComment,
   type LabelledIssue,
   type NewComment,
   type Reaction,
   type RepoRef,
 } from "@greenwright/github";
+import type { Limits } from "@greenwright/policy";
 import { compareIssues } from "./changes.js";
 import type { CheckDeps } from "./check.js";
+import { repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import { printable } from "./terminal.js";
 
@@ -88,7 +95,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     }
     return 1;
   }
-  const appId = config.value.github.app_id;
+  const hostConfig = config.value;
+  const appId = hostConfig.github.app_id;
   const keyPath = privateKeyPathFrom(deps.env, config.value.github.private_key_path);
   const key = await readPrivateKey(keyPath, { home: deps.home });
   if (!key.ok) {
@@ -119,14 +127,21 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     const holder = deps.leaseHolder ?? leaseHolderName(hostname(), process.pid, randomBytes(4).toString("hex"));
 
     const agents = deps.agents ?? createStubAgents();
-    // Every spec waits for a maintainer's approval until repository config
-    // (Step 7) is read here; approval on is the safe default (Section 9.3).
-    const stepOptions = { holder, specApproval: true };
+    
 
-    // Tokens are minted on demand and reused while fresh (Step 10): one that
-    // can only read issues for listing and checking, and one that can write
-    // issues, used only for the status comment.
+     // Tokens are minted on demand and reused while fresh (Step 10): one that
+    // can only read issues for listing and checking, one that can only read
+    // files for the repository's config, and one that can write issues, used
+    // only for the status comment and reactions.
     const tokens = createTokenStore(createAppMinter({ appId, privateKey: key.value }, deps.fetch));
+
+    // The limits for this repository: the host's, tightened by the
+    // repository's config. Read once, when watching starts.
+    const limits = await loadLimits();
+    if (limits === undefined) {
+      return 1;
+    }
+    const stepOptions = { holder, specApproval: limits.specApproval };
 
     print(`Watching ${fullName} for issues labelled "${printable(label)}" (Ctrl+C to stop)`);
 
@@ -156,6 +171,36 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
     print("Stopped watching.");
     return 0;
+
+    /**
+     * Reads the repository's config from its default branch and merges it
+     * with the host's limits. Returns undefined after printing why Greenwright
+     * cannot work on the repository.
+     */
+    async function loadLimits(): Promise<Limits | undefined> {
+      const reader = await tokens.get(repo, { contents: "read" });
+      if (!reader.ok) {
+        print(`✗ ${reader.error}`);
+        return undefined;
+      }
+      const branch = await getDefaultBranch(reader.value.token, repo, deps.fetch);
+      const file = branch.ok ? await readRepoFile(reader.value.token, repo, ".greenwright/config.yml", branch.value, deps.fetch) : branch;
+      if (!file.ok) {
+        print(`✗ ${file.error}`);
+        return undefined;
+      }
+      const merged = repoLimits(hostConfig, fullName, file.value);
+      if (!merged.ok) {
+        print(`✗ ${merged.error}`);
+        return undefined;
+      }
+      for (const request of merged.value.ignored) {
+        print(
+          `! The repository's config asks for ${request.key}: ${String(request.ignored)}, which would loosen the host's limit; ${String(request.value)} applies`,
+        );
+      }
+      return merged.value.limits;
+    }
 
     /** One poll: returns a problem to report, or undefined when all went well. */
     async function poll(): Promise<string | undefined> {
