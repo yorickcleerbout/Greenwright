@@ -267,7 +267,11 @@ importers:
 
   packages/proxy: {}
 
-  packages/sandbox: {}
+  packages/sandbox:
+    dependencies:
+      '@greenwright/proxy':
+        specifier: workspace:*
+        version: link:../proxy
 
 packages:
 
