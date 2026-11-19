@@ -1,0 +1,199 @@
+// The model proxy (Section 3.1, ADR-0003): the only way from a sandbox to an AI
+// model. A sandbox shows a run token instead of an API key; the proxy checks
+// what that run may use and has left, adds the real key on the way out, and
+// counts what each answer cost. The key never enters a sandbox, and a run can
+// never spend more than its budget allows.
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { z } from "zod";
+import { NO_USAGE, admit, chargeFor, type ModelPrice, type Usage } from "./budget.js";
+import type { RunTokens } from "./run-tokens.js";
+
+/** One decision of the proxy, for its log. Never contains a key, a token or a message's text. */
+export interface ModelDecision {
+  readonly status: number;
+  readonly reason: string;
+  readonly runId?: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly tokens?: number;
+  readonly costUsd?: number;
+}
+
+/** What the proxy needs. */
+export interface ModelProxyOptions {
+  readonly tokens: RunTokens;
+  /** Prices per model; a model without a price is refused. */
+  readonly prices: Readonly<Record<string, ModelPrice>>;
+  /** The real Anthropic API key. Never logged, never sent to a sandbox. */
+  readonly anthropicKey: string;
+  /** The provider's address; tests pass a local one. */
+  readonly upstream?: string;
+  readonly fetch?: typeof fetch;
+  readonly log?: (decision: ModelDecision) => void;
+  /** The largest request body accepted. */
+  readonly maxBodyBytes?: number;
+}
+
+/** The running proxy's server, and what each run has used so far. */
+export interface ModelProxy {
+  readonly server: Server;
+  usage(runId: string): Usage;
+}
+
+/** The fields of a Messages API request the proxy reads; everything else is passed on as it is. */
+const MessagesRequest = z.looseObject({
+  model: z.string().min(1),
+  max_tokens: z.number().int().positive(),
+  stream: z.boolean().optional(),
+});
+
+/** The usage a Messages API response reports. */
+const MessagesResponse = z.looseObject({
+  usage: z.object({
+    input_tokens: z.number().int().nonnegative(),
+    output_tokens: z.number().int().nonnegative(),
+    cache_creation_input_tokens: z.number().int().nonnegative().nullish(),
+    cache_read_input_tokens: z.number().int().nonnegative().nullish(),
+  }),
+});
+
+const DEFAULT_UPSTREAM = "https://api.anthropic.com";
+const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
+/** A model's answer can take minutes; nothing waits longer than this. */
+const UPSTREAM_TIMEOUT_MS = 10 * 60_000;
+const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
+
+/**
+ * Creates the model proxy; the caller decides where its server listens.
+ * Every request ends in an answer from the provider or a refusal; nothing
+ * throws out of a request.
+ */
+export function createModelProxy(options: ModelProxyOptions): ModelProxy {
+  const upstream = options.upstream ?? DEFAULT_UPSTREAM;
+  const fetchImpl = options.fetch ?? fetch;
+  const log = options.log ?? (() => {});
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const used = new Map<string, Usage>();
+  // One request at a time per run, so two requests can never both fit a
+  // budget that only one of them fits.
+  const inFlight = new Set<string>();
+
+  const server = createServer((request, response) => {
+    void handle(request, response).catch(() => answer(response, 500, "the model proxy failed"));
+  });
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const token = request.headers["x-api-key"];
+    const grant = typeof token === "string" ? options.tokens.check(token) : undefined;
+    if (grant === undefined) {
+      refuse(response, 401, "no valid run token");
+      return;
+    }
+    const who = { runId: grant.runId, agent: grant.agent };
+    if (request.method !== "POST" || request.url !== "/v1/messages") {
+      refuse(response, 404, "only POST /v1/messages is available", who);
+      return;
+    }
+    if (inFlight.has(grant.runId)) {
+      refuse(response, 429, "this run already has a request in progress", who);
+      return;
+    }
+    inFlight.add(grant.runId);
+    try {
+      const body = await readBody(request, maxBodyBytes);
+      if (body === undefined) {
+        refuse(response, 413, `the request is larger than ${maxBodyBytes} bytes`, who);
+        return;
+      }
+      const parsed = MessagesRequest.safeParse(parseJson(body.toString("utf8")));
+      if (!parsed.success) {
+        refuse(response, 400, "the request is not a Messages API request", who);
+        return;
+      }
+      const { model, max_tokens: maxTokens, stream } = parsed.data;
+      if (stream === true) {
+        refuse(response, 400, "streaming is not supported: an answer is counted when it is complete", { ...who, model });
+        return;
+      }
+      const runUsage = used.get(grant.runId) ?? NO_USAGE;
+      const admission = admit(grant, runUsage, { model, maxTokens }, options.prices);
+      if (!admission.ok) {
+        refuse(response, admission.status, admission.reason, { ...who, model });
+        return;
+      }
+
+      // Only what the provider needs goes out: the real key, the API version
+      // the agent asked for (if it is one), and the request body as it came.
+      const version = request.headers["anthropic-version"];
+      let upstreamResponse: Response;
+      try {
+        upstreamResponse = await fetchImpl(`${upstream}/v1/messages`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": options.anthropicKey,
+            "anthropic-version": typeof version === "string" && /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : DEFAULT_ANTHROPIC_VERSION,
+          },
+          body,
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+      } catch {
+        refuse(response, 502, "the provider could not be reached", { ...who, model });
+        return;
+      }
+
+      const text = await upstreamResponse.text();
+      let charged = { tokens: 0, costUsd: 0 };
+      if (upstreamResponse.ok) {
+        const answered = MessagesResponse.safeParse(parseJson(text));
+        const price = options.prices[model];
+        if (answered.success && price !== undefined) {
+          charged = chargeFor(price, answered.data.usage);
+        }
+      }
+      used.set(grant.runId, { tokens: runUsage.tokens + charged.tokens, costUsd: runUsage.costUsd + charged.costUsd });
+      log({ status: upstreamResponse.status, reason: "answered by the provider", ...who, model, ...charged });
+      response.writeHead(upstreamResponse.status, { "content-type": "application/json" }).end(text);
+    } finally {
+      inFlight.delete(grant.runId);
+    }
+  }
+
+  function refuse(response: ServerResponse, status: number, reason: string, context: Partial<ModelDecision> = {}): void {
+    log({ status, reason, ...context });
+    answer(response, status, reason);
+  }
+
+  return { server, usage: (runId) => used.get(runId) ?? NO_USAGE };
+}
+
+/** An error in the shape the Messages API uses, so agents' clients show the reason. */
+function answer(response: ServerResponse, status: number, message: string): void {
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "greenwright_proxy", message } }));
+}
+
+/** The request body, or undefined when it is larger than `limit`. */
+async function readBody(request: IncomingMessage, limit: number): Promise<Buffer | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > limit) {
+      return undefined;
+    }
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
