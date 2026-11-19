@@ -17,5 +17,5 @@ export { createEgressProxy } from "./egress-proxy.js";
 export type { EgressDecision, EgressProxyOptions } from "./egress-proxy.js";
 export { EGRESS_PROXY_PORT, writeEgressProxyScripts } from "./egress-scripts.js";
 export type { ScriptsOutcome } from "./egress-scripts.js";
-export { EGRESS_PROXY_ALIAS, EGRESS_PROXY_ENV, EGRESS_PROXY_NAME, egressProxyArgs, egressProxyEnv, startEgressProxy, stopEgressProxy } from "./egress-container.js";
+export { EGRESS_PROXY_NAME, egressProxyArgs, egressProxyEnv, startEgressProxy, stopEgressProxy } from "./egress-container.js";
 export type { EgressProxyRequest, EgressStartOutcome } from "./egress-container.js";
