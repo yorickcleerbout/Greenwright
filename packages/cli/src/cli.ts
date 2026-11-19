@@ -8,6 +8,7 @@ import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
 import { runSandboxTest } from "./sandbox-test.js";
 import { runEgressTest } from "./egress-test.js";
+import { runModelTest } from "./model-test.js";
 
 /** Everything any command needs from the outside world. */
 export type CliDeps = InitDeps &
@@ -31,6 +32,9 @@ const USAGE = [
   "                                                check that the sandbox holds on this machine",
   "  greenwright sandbox test-egress --image <node-image@sha256:...>",
   "                                                check that the egress proxy holds",
+  "  greenwright sandbox test-model --image <node-image@sha256:...> --model <name>",
+  "        --input-price <usd> --output-price <usd>",
+  "                                                check that the model proxy holds (uses ANTHROPIC_API_KEY)",
 ].join("\n");
 
 /**
@@ -87,9 +91,15 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       return 2;
     }
     const testDeps = { print: deps.print, run: deps.run ?? runProcess };
-    return options.value.command === "test"
-      ? runSandboxTest(testDeps, options.value.image)
-      : runEgressTest(testDeps, options.value.image);
+    const request = options.value;
+    switch (request.command) {
+      case "test":
+        return runSandboxTest(testDeps, request.image);
+      case "test-egress":
+        return runEgressTest(testDeps, request.image);
+      case "test-model":
+        return runModelTest({ ...testDeps, env: deps.env, fetch: deps.fetch }, request);
+    }
   }
 
   if (command === "watch") {

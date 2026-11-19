@@ -125,23 +125,65 @@ export function parseRepoArgs(args: readonly string[]): Result<RepoRef> {
 }
 
 
-/** Reads `greenwright sandbox test|test-egress --image <image>` (the words after "sandbox"). Never throws. */
-export function parseSandboxArgs(args: readonly string[]): Result<{ readonly command: "test" | "test-egress"; readonly image: string }> {
+/** What `greenwright sandbox ...` was asked to do. */
+export type SandboxCommand =
+  | { readonly command: "test" | "test-egress"; readonly image: string }
+  | { readonly command: "test-model"; readonly image: string; readonly model: string; readonly inputPrice: number; readonly outputPrice: number };
+
+/** A model name as providers write them. */
+const MODEL_NAME = /^[A-Za-z0-9._:-]{1,100}$/;
+/** A price in US dollars per million tokens: a plain decimal number. */
+const PRICE = /^[0-9]{1,4}(\.[0-9]{1,6})?$/;
+
+/** Reads `greenwright sandbox test|test-egress|test-model ...` (the words after "sandbox"). Never throws. */
+export function parseSandboxArgs(args: readonly string[]): Result<SandboxCommand> {
   const [subcommand, ...rest] = args;
-  if (subcommand !== "test" && subcommand !== "test-egress") {
+  if (subcommand !== "test" && subcommand !== "test-egress" && subcommand !== "test-model") {
     return {
       ok: false,
-      error: `unknown sandbox command "${subcommand ?? ""}"; try: greenwright sandbox test --image <image@sha256:...> or greenwright sandbox test-egress --image <node-image@sha256:...>`,
+      error: `unknown sandbox command "${subcommand ?? ""}"; try: greenwright sandbox test, test-egress or test-model`,
     };
   }
-  let values: { image?: string | undefined };
+  let values: { image?: string | undefined; model?: string | undefined; "input-price"?: string | undefined; "output-price"?: string | undefined };
   try {
-    ({ values } = parseArgs({ args: rest, options: { image: { type: "string" } }, strict: true, allowPositionals: false }));
+    ({ values } = parseArgs({
+      args: rest,
+      options: {
+        image: { type: "string" },
+        model: { type: "string" },
+        "input-price": { type: "string" },
+        "output-price": { type: "string" },
+      },
+      strict: true,
+      allowPositionals: false,
+    }));
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  const modelOptions = subcommand === "test-model";
+  if (!modelOptions && (values.model !== undefined || values["input-price"] !== undefined || values["output-price"] !== undefined)) {
+    return { ok: false, error: "--model, --input-price and --output-price are only for greenwright sandbox test-model" };
   }
   if (values.image === undefined) {
     return { ok: false, error: "give the image to test with --image <image@sha256:...>" };
   }
-  return { ok: true, value: { command: subcommand, image: values.image } };
+  if (!modelOptions) {
+    return { ok: true, value: { command: subcommand, image: values.image } };
+  }
+
+  const model = values.model ?? "";
+  if (!MODEL_NAME.test(model)) {
+    return { ok: false, error: "give the model to try with --model <name>" };
+  }
+  const prices: number[] = [];
+  for (const option of ["input-price", "output-price"] as const) {
+    const text = values[option] ?? "";
+    const price = PRICE.test(text) ? Number(text) : Number.NaN;
+    if (!(price > 0)) {
+      return { ok: false, error: `give --${option} as US dollars per million tokens, for example 1 or 0.25` };
+    }
+    prices.push(price);
+  }
+  const [inputPrice = 0, outputPrice = 0] = prices;
+  return { ok: true, value: { command: "test-model", image: values.image, model, inputPrice, outputPrice } };
 }

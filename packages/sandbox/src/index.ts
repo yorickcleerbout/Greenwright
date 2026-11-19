@@ -19,3 +19,5 @@ export { EGRESS_PROXY_PORT, writeEgressProxyScripts } from "./egress-scripts.js"
 export type { ScriptsOutcome } from "./egress-scripts.js";
 export { EGRESS_PROXY_NAME, egressProxyArgs, egressProxyEnv, startEgressProxy, stopEgressProxy } from "./egress-container.js";
 export type { EgressProxyRequest, EgressStartOutcome } from "./egress-container.js";
+export { MODEL_PROXY_NAME, modelProxyArgs, modelProxyUrl, startModelProxy, stopModelProxy } from "./model-container.js";
+export type { ModelProxyEndpoints, ModelProxyRequest, ModelStartOutcome } from "./model-container.js";

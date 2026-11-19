@@ -2,10 +2,10 @@
 // model. A sandbox shows a run token instead of an API key; the proxy checks
 // what that run may use and has left, adds the real key on the way out, and
 // counts what each answer cost. The key never enters a sandbox, and a run can
-// never spend more than its budget allows.
+// never spend more than its budget allows. It uses only Node.js built-ins, so
+// it runs in a stock Node.js image, like the egress proxy.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { z } from "zod";
-import { NO_USAGE, admit, chargeFor, type ModelPrice, type Usage } from "./budget.js";
+import { NO_USAGE, admit, chargeFor, type ModelPrice, type Usage, type ResponseUsage } from "./budget.js";
 import type { RunTokens } from "./run-tokens.js";
 
 /** One decision of the proxy, for its log. Never contains a key, a token or a message's text. */
@@ -41,21 +41,49 @@ export interface ModelProxy {
 }
 
 /** The fields of a Messages API request the proxy reads; everything else is passed on as it is. */
-const MessagesRequest = z.looseObject({
-  model: z.string().min(1),
-  max_tokens: z.number().int().positive(),
-  stream: z.boolean().optional(),
-});
+interface MessagesRequest {
+  readonly model: string;
+  readonly maxTokens: number;
+  readonly stream: boolean;
+}
 
-/** The usage a Messages API response reports. */
-const MessagesResponse = z.looseObject({
-  usage: z.object({
-    input_tokens: z.number().int().nonnegative(),
-    output_tokens: z.number().int().nonnegative(),
-    cache_creation_input_tokens: z.number().int().nonnegative().nullish(),
-    cache_read_input_tokens: z.number().int().nonnegative().nullish(),
-  }),
-});
+/** Reads those fields, or undefined when `value` is not a Messages API request. */
+function readMessagesRequest(value: unknown): MessagesRequest | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { model, max_tokens: maxTokens, stream } = value;
+  if (typeof model !== "string" || model === "" || !isCount(maxTokens) || maxTokens === 0) {
+    return undefined;
+  }
+  if (stream !== undefined && typeof stream !== "boolean") {
+    return undefined;
+  }
+  return { model, maxTokens, stream: stream === true };
+}
+
+/** The usage a Messages API response reports, or undefined when it reports none. */
+function readUsage(value: unknown): ResponseUsage | undefined {
+  if (!isRecord(value) || !isRecord(value.usage)) {
+    return undefined;
+  }
+  const usage = value.usage;
+  const cacheWrite = usage.cache_creation_input_tokens ?? 0;
+  const cacheRead = usage.cache_read_input_tokens ?? 0;
+  if (!isCount(usage.input_tokens) || !isCount(usage.output_tokens) || !isCount(cacheWrite) || !isCount(cacheRead)) {
+    return undefined;
+  }
+  return { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cache_creation_input_tokens: cacheWrite, cache_read_input_tokens: cacheRead };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A whole number of tokens: zero or more. */
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
 
 const DEFAULT_UPSTREAM = "https://api.anthropic.com";
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
@@ -105,13 +133,13 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
         refuse(response, 413, `the request is larger than ${maxBodyBytes} bytes`, who);
         return;
       }
-      const parsed = MessagesRequest.safeParse(parseJson(body.toString("utf8")));
-      if (!parsed.success) {
+      const parsed = readMessagesRequest(parseJson(body.toString("utf8")));
+      if (parsed === undefined) {
         refuse(response, 400, "the request is not a Messages API request", who);
         return;
       }
-      const { model, max_tokens: maxTokens, stream } = parsed.data;
-      if (stream === true) {
+      const { model, maxTokens, stream } = parsed;
+      if (stream) {
         refuse(response, 400, "streaming is not supported: an answer is counted when it is complete", { ...who, model });
         return;
       }
@@ -145,10 +173,10 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
       const text = await upstreamResponse.text();
       let charged = { tokens: 0, costUsd: 0 };
       if (upstreamResponse.ok) {
-        const answered = MessagesResponse.safeParse(parseJson(text));
-        const price = options.prices[model];
-        if (answered.success && price !== undefined) {
-          charged = chargeFor(price, answered.data.usage);
+        const usage = readUsage(parseJson(text));
+        const price = Object.hasOwn(options.prices, model) ? options.prices[model] : undefined;
+        if (usage !== undefined && price !== undefined) {
+          charged = chargeFor(price, usage);
         }
       }
       used.set(grant.runId, { tokens: runUsage.tokens + charged.tokens, costUsd: runUsage.costUsd + charged.costUsd });
