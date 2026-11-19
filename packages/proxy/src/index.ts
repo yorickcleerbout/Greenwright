@@ -7,3 +7,5 @@ export { createModelProxy } from "./model-proxy.js";
 export type { ModelDecision, ModelProxy, ModelProxyOptions } from "./model-proxy.js";
 export { createAdminServer } from "./admin.js";
 export type { AdminOptions } from "./admin.js";
+export { MODEL_ADMIN_PORT, MODEL_PROXY_PORT, writeModelProxyScripts } from "./model-scripts.js";
+export type { ScriptsOutcome } from "./model-scripts.js";
