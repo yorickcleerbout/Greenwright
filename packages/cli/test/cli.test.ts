@@ -117,10 +117,22 @@ describe("runCli", () => {
       ["no image", ["sandbox", "test"]],
       ["an extra word", ["sandbox", "test", "--image", "x", "extra"]],
       ["no image for the egress test", ["sandbox", "test-egress"]],
+      ["no model for the model test", ["sandbox", "test-model", "--image", "x", "--input-price", "1", "--output-price", "5"]],
+      ["no prices for the model test", ["sandbox", "test-model", "--image", "x", "--model", "claude-haiku-test"]],
+      ["a price that is not a number", ["sandbox", "test-model", "--image", "x", "--model", "m", "--input-price", "abc", "--output-price", "5"]],
+      ["a price of nothing", ["sandbox", "test-model", "--image", "x", "--model", "m", "--input-price", "0", "--output-price", "5"]],
+      ["model options for another test", ["sandbox", "test", "--image", "x", "--model", "m"]],
     ])("refuses %s", async (_description, args) => {
       const { deps, printed } = recordingDeps();
       expect(await runCli(args, deps)).toBe(2);
       expect(printed[0]).toMatch(/^✗ /);
+    });
+    
+    it("runs the model test, which asks for an API key before anything else", async () => {
+      const { deps, printed } = recordingDeps();
+      const args = ["sandbox", "test-model", "--image", `docker.io/library/node@sha256:${"e".repeat(64)}`, "--model", "claude-haiku-test", "--input-price", "1", "--output-price", "5"];
+      expect(await runCli(args, { ...deps, env: {} })).toBe(1);
+      expect(printed.join("\n")).toContain("Set ANTHROPIC_API_KEY");
     });
 
     it("runs the egress test, which reports a machine without a container runtime", async () => {
