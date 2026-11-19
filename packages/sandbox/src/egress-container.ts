@@ -17,6 +17,16 @@ export const EGRESS_PROXY_ENV: Readonly<Record<string, string>> = {
   HTTP_PROXY: `http://${EGRESS_PROXY_ALIAS}:${EGRESS_PROXY_PORT}`,
 };
 
+
+/**
+ * The environment that sends a sandbox's HTTP and HTTPS through the proxy at `address`.
+ *
+ * Stub: sends nothing anywhere.
+ */
+export function egressProxyEnv(_address: string): Readonly<Record<string, string>> {
+  return {};
+}
+
 /** What the proxy container is made of. */
 export interface EgressProxyRequest {
   /** A Node.js image, pinned by digest. */
@@ -26,8 +36,8 @@ export interface EgressProxyRequest {
   readonly allowlist: readonly string[];
 }
 
-/** Started, or why not. */
-export type EgressStartOutcome = { readonly ok: true } | { readonly ok: false; readonly error: string };
+/** Started, with the proxy's address on greenwright-egress, or why not. */
+export type EgressStartOutcome = { readonly ok: true; readonly value: { readonly address: string } } | { readonly ok: false; readonly error: string };
 
 /** The proxy only passes bytes along: small limits are plenty. */
 const PROXY_LIMITS = { cpus: 1, memoryMb: 256, pids: 64 };
@@ -107,7 +117,7 @@ export async function startEgressProxy(runtime: Runtime, run: RunProcess, reques
     await run(runtime.command, ["rm", "--force", EGRESS_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
     return { ok: false, error: connected };
   }
-  return { ok: true };
+  return { ok: false, error: "not implemented yet: the proxy's address" };
 }
 
 /** Stops and removes the proxy container. */
