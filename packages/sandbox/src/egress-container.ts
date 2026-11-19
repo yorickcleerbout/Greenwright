@@ -1,21 +1,22 @@
 // Running the egress proxy: one long-lived container, hardened like every
-// sandbox, on the internal greenwright-egress network (where install
-// sandboxes find it as "egress-proxy") and on the runtime's ordinary network,
-// its only way out. Sandboxes reach the internet through it, or not at all.
+// sandbox, on the internal greenwright-egress network and on the runtime's
+// ordinary network, its only way out (and its way to real DNS). Install
+// sandboxes reach it by its address on greenwright-egress, which has no DNS;
+// they reach the internet through it, or not at all.
+import { isIP } from "node:net";
 import { NETWORKS, hardeningArgs, isMountSource, isPinnedImage, type ContainerArgs } from "./container-args.js";
 import { EGRESS_PROXY_PORT } from "./egress-scripts.js";
 import type { RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
 
-/** The proxy container's name, and the name sandboxes use to reach it. */
+/** The proxy container's name. */
 export const EGRESS_PROXY_NAME = "greenwright-egress-proxy";
-export const EGRESS_PROXY_ALIAS = "egress-proxy";
 
-/** The environment that sends a sandbox's HTTP and HTTPS through the proxy. */
-export const EGRESS_PROXY_ENV: Readonly<Record<string, string>> = {
-  HTTPS_PROXY: `http://${EGRESS_PROXY_ALIAS}:${EGRESS_PROXY_PORT}`,
-  HTTP_PROXY: `http://${EGRESS_PROXY_ALIAS}:${EGRESS_PROXY_PORT}`,
-};
+/** The environment that sends a sandbox's HTTP and HTTPS through the proxy at `address`. */
+export function egressProxyEnv(address: string): Readonly<Record<string, string>> {
+  const url = `http://${address}:${EGRESS_PROXY_PORT}`;
+  return { HTTPS_PROXY: url, HTTP_PROXY: url };
+}
 
 /** What the proxy container is made of. */
 export interface EgressProxyRequest {
@@ -26,8 +27,8 @@ export interface EgressProxyRequest {
   readonly allowlist: readonly string[];
 }
 
-/** Started, or why not. */
-export type EgressStartOutcome = { readonly ok: true } | { readonly ok: false; readonly error: string };
+/** Started, with the proxy's address on greenwright-egress, or why not. */
+export type EgressStartOutcome = { readonly ok: true; readonly value: { readonly address: string } } | { readonly ok: false; readonly error: string };
 
 /** The proxy only passes bytes along: small limits are plenty. */
 const PROXY_LIMITS = { cpus: 1, memoryMb: 256, pids: 64 };
@@ -60,8 +61,6 @@ export function egressProxyArgs(request: EgressProxyRequest): ContainerArgs {
       ...hardeningArgs(PROXY_LIMITS),
       "--network",
       NETWORKS["egress-proxy"],
-      "--network-alias",
-      EGRESS_PROXY_ALIAS,
       "--env",
       `GREENWRIGHT_EGRESS_ALLOWLIST=${request.allowlist.join(",")}`,
       "--mount",
@@ -81,7 +80,8 @@ const START_TIMEOUT_MS = 60_000;
 /**
  * Starts the proxy container, replacing any earlier one: a proxy is never
  * reused, so it always runs with the image and allowlist given now. Then
- * connects it to the ordinary network as well. Never throws.
+ * connects it to the ordinary network as well, and returns its address on
+ * greenwright-egress, where sandboxes reach it. Never throws.
  */
 export async function startEgressProxy(runtime: Runtime, run: RunProcess, request: EgressProxyRequest): Promise<EgressStartOutcome> {
   const args = egressProxyArgs(request);
@@ -102,12 +102,23 @@ export async function startEgressProxy(runtime: Runtime, run: RunProcess, reques
     return { ok: false, error: started };
   }
   const connected = await step("connect the egress proxy to the outside", ["network", "connect", OUTBOUND_NETWORK[runtime.command], EGRESS_PROXY_NAME]);
-  if (connected !== undefined) {
-    // A proxy without a way out is useless, and must not stay around half-made.
+  const address = connected === undefined ? await addressOn(runtime, run, NETWORKS["egress-proxy"]) : undefined;
+  if (connected !== undefined || address === undefined) {
+    // A proxy without a way out, or that sandboxes cannot find, is useless and
+    // must not stay around half-made.
     await run(runtime.command, ["rm", "--force", EGRESS_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
-    return { ok: false, error: connected };
+    return { ok: false, error: connected ?? `could not find the egress proxy's address on ${NETWORKS["egress-proxy"]}` };
   }
-  return { ok: true };
+  return { ok: true, value: { address } };
+}
+
+/** The proxy's IPv4 address on `network`, or undefined when there is none. */
+async function addressOn(runtime: Runtime, run: RunProcess, network: string): Promise<string | undefined> {
+  const inspected = await run(runtime.command, ["inspect", "--format", `{{(index .NetworkSettings.Networks "${network}").IPAddress}}`, EGRESS_PROXY_NAME], {
+    timeoutMs: START_TIMEOUT_MS,
+  });
+  const address = inspected.ok && inspected.value.exitCode === 0 ? inspected.value.stdout.trim() : "";
+  return isIP(address) === 4 ? address : undefined;
 }
 
 /** Stops and removes the proxy container. */

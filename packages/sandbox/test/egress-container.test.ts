@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EGRESS_PROXY_ENV, egressProxyArgs, startEgressProxy, stopEgressProxy, type ProcessOutcome, type RunProcess } from "../src/index.js";
+import { egressProxyArgs, egressProxyEnv, startEgressProxy, stopEgressProxy, type ProcessOutcome, type RunProcess } from "../src/index.js";
 
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
 const REQUEST = { image: NODE, scripts: "/tmp/greenwright-egress/scripts", allowlist: ["registry.npmjs.org", "pypi.org"] };
@@ -7,27 +7,32 @@ const REQUEST = { image: NODE, scripts: "/tmp/greenwright-egress/scripts", allow
 /** The value after `flag` in `args`. */
 const valueOf = (args: readonly string[], flag: string) => args[args.indexOf(flag) + 1];
 
-/** A fake runtime command line that records each call; `failing` makes the calls starting with those words fail. */
-function fakeRuntime(failing: readonly string[] = []) {
+/**
+ * A fake runtime command line that records each call; `failing` makes the
+ * calls starting with those words fail, and `inspect` prints `address`.
+ */
+function fakeRuntime(failing: readonly string[] = [], address = "10.89.1.2") {
   const calls: string[] = [];
   const run: RunProcess = async (_command, args) => {
     const call = args.join(" ");
     calls.push(call);
     const fails = failing.some((start) => call.startsWith(start));
-    return { ok: true, value: { exitCode: fails ? 125 : 0, stdout: "", stderr: fails ? "Error: it went wrong\n" : "", timedOut: false, truncated: false } } satisfies ProcessOutcome;
+    const stdout = args[0] === "inspect" ? `${address}\n` : "";
+    return { ok: true, value: { exitCode: fails ? 125 : 0, stdout, stderr: fails ? "Error: it went wrong\n" : "", timedOut: false, truncated: false } } satisfies ProcessOutcome;
   };
   return { run, calls };
 }
 
 describe("egressProxyArgs", () => {
-  it("hardens the proxy like a sandbox, puts it on the egress network as egress-proxy, and mounts its scripts read-only", () => {
+  it("hardens the proxy like a sandbox, puts it on the egress network, and mounts its scripts read-only", () => {
     const result = egressProxyArgs(REQUEST);
     expect(result.ok).toBe(true);
     const args = result.ok ? result.value : [];
     expect(args.slice(0, 3)).toEqual(["--detach", "--name", "greenwright-egress-proxy"]);
     expect([valueOf(args, "--user"), valueOf(args, "--cap-drop"), valueOf(args, "--security-opt")]).toEqual(["10001:10001", "ALL", "no-new-privileges"]);
     expect(args).toContain("--read-only");
-    expect([valueOf(args, "--network"), valueOf(args, "--network-alias")]).toEqual(["greenwright-egress", "egress-proxy"]);
+    expect(valueOf(args, "--network")).toBe("greenwright-egress");
+    expect(args).not.toContain("--network-alias");
     expect(valueOf(args, "--env")).toBe("GREENWRIGHT_EGRESS_ALLOWLIST=registry.npmjs.org,pypi.org");
     expect(valueOf(args, "--mount")).toBe("type=bind,source=/tmp/greenwright-egress/scripts,target=/proxy,readonly");
     expect(args.slice(-3)).toEqual([NODE, "node", "/proxy/main.mjs"]);
@@ -44,15 +49,23 @@ describe("egressProxyArgs", () => {
 });
 
 describe("startEgressProxy", () => {
-  it("replaces any earlier proxy, starts it, and connects it to the outside", async () => {
+    it("replaces any earlier proxy, starts it, connects it to the outside, and returns its address", async () => {
     const { run, calls } = fakeRuntime();
-    expect(await startEgressProxy({ command: "podman" }, run, REQUEST)).toEqual({ ok: true });
+    expect(await startEgressProxy({ command: "podman" }, run, REQUEST)).toEqual({ ok: true, value: { address: "10.89.1.2" } });
     expect(calls.map((call) => call.split(" ").slice(0, 3).join(" "))).toEqual([
       "rm --force greenwright-egress-proxy",
       "run --detach --name",
       "network connect podman",
+      "inspect --format {{(index",
     ]);
     expect(calls[2]).toBe("network connect podman greenwright-egress-proxy");
+    expect(calls[3]).toBe('inspect --format {{(index .NetworkSettings.Networks "greenwright-egress").IPAddress}} greenwright-egress-proxy');
+  });
+
+  it("removes a proxy whose address it cannot find", async () => {
+    const { run, calls } = fakeRuntime([], "<no value>");
+    expect(await startEgressProxy({ command: "podman" }, run, REQUEST)).toMatchObject({ ok: false });
+    expect(calls.at(-1)).toBe("rm --force greenwright-egress-proxy");
   });
 
   it("uses Docker's ordinary network under Docker", async () => {
@@ -74,8 +87,8 @@ describe("startEgressProxy", () => {
   });
 });
 
-describe("EGRESS_PROXY_ENV", () => {
-  it("points HTTP and HTTPS at the proxy by its name on the egress network", () => {
-    expect(EGRESS_PROXY_ENV).toEqual({ HTTPS_PROXY: "http://egress-proxy:3128", HTTP_PROXY: "http://egress-proxy:3128" });
+describe("egressProxyEnv", () => {
+  it("points HTTP and HTTPS at the proxy by its address on the egress network", () => {
+    expect(egressProxyEnv("10.89.1.2")).toEqual({ HTTPS_PROXY: "http://10.89.1.2:3128", HTTP_PROXY: "http://10.89.1.2:3128" });
   });
 });

@@ -1,7 +1,10 @@
 // The container networks sandboxes use (ADR-0003). Both are created with
 // --internal: containers on them can reach each other, and nothing else.
-// Part 3 and 4 put the egress proxy and the model proxy on them; those are
-// then the only ways out.
+// The egress proxy and the model proxy sit on them; those are the only ways
+// out. Under Podman they are also created without their own DNS: a network's
+// DNS server answers only names of containers on it, and a proxy attached to
+// such a network would lose its way to real DNS. Sandboxes reach the proxies
+// by address instead, and have no DNS at all.
 import { NETWORKS } from "./container-args.js";
 import type { RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
@@ -12,27 +15,38 @@ export type NetworkOutcome = { readonly ok: true } | { readonly ok: false; reado
 const NETWORK_TIMEOUT_MS = 30_000;
 
 /**
- * Makes sure both networks exist and are internal: creates a missing one,
- * and refuses an existing one that is not internal (someone else's network
- * with that name, or one changed by hand) rather than use it. Never throws.
+ * How each runtime reports, and creates, a network as it should be. Docker
+ * cannot switch a network's DNS off, so only "internal" is required there.
+ */
+const EXPECTED: Readonly<Record<Runtime["command"], { inspect: string; wanted: string; create: readonly string[] }>> = {
+  podman: { inspect: "{{.Internal}} {{.DNSEnabled}}", wanted: "true false", create: ["--internal", "--disable-dns"] },
+  docker: { inspect: "{{.Internal}}", wanted: "true", create: ["--internal"] },
+};
+
+/**
+ * Makes sure both networks exist as they should: internal, and under Podman
+ * without their own DNS. Creates a missing one, and refuses an existing one
+ * that differs (someone else's network with that name, one changed by hand,
+ * or one made by an earlier Greenwright) rather than use it. Never throws.
  */
 export async function ensureNetworks(runtime: Runtime, run: RunProcess): Promise<NetworkOutcome> {
+  const expected = EXPECTED[runtime.command];
   for (const name of Object.values(NETWORKS)) {
-    const inspected = await run(runtime.command, ["network", "inspect", "--format", "{{.Internal}}", name], { timeoutMs: NETWORK_TIMEOUT_MS });
+    const inspected = await run(runtime.command, ["network", "inspect", "--format", expected.inspect, name], { timeoutMs: NETWORK_TIMEOUT_MS });
     if (!inspected.ok) {
       return { ok: false, error: inspected.error };
     }
     if (inspected.value.exitCode === 0) {
-      if (inspected.value.stdout.trim() !== "true") {
+      if (inspected.value.stdout.trim() !== expected.wanted) {
         return {
           ok: false,
-          error: `the network ${name} exists but is not internal; remove it (${runtime.command} network rm ${name}) and Greenwright creates it again`,
+          error: `the network ${name} exists but is not internal without DNS; remove it (${runtime.command} network rm ${name}) and Greenwright creates it again`,
         };
       }
       continue;
     }
 
-    const created = await run(runtime.command, ["network", "create", "--internal", name], { timeoutMs: NETWORK_TIMEOUT_MS });
+    const created = await run(runtime.command, ["network", "create", ...expected.create, name], { timeoutMs: NETWORK_TIMEOUT_MS });
     if (!created.ok) {
       return { ok: false, error: created.error };
     }

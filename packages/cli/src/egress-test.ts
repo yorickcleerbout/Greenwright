@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_REGISTRIES,
-  EGRESS_PROXY_ENV,
   EGRESS_PROXY_NAME,
   detectRuntime,
+  egressProxyEnv,
   ensureNetworks,
   runSandbox,
   startEgressProxy,
@@ -103,7 +103,7 @@ export async function runEgressTest(deps: EgressTestDeps, image: string): Promis
       print(`✗ ${started.error}`);
       return 1;
     }
-    print(`✓ The egress proxy runs on greenwright-egress, allowing: ${DEFAULT_REGISTRIES.join(", ")}`);
+    print(`✓ The egress proxy runs on greenwright-egress at ${started.value.address}, allowing: ${DEFAULT_REGISTRIES.join(", ")}`);
 
     const outcome = await runSandbox(
       runtime.value,
@@ -113,7 +113,7 @@ export async function runEgressTest(deps: EgressTestDeps, image: string): Promis
         image,
         command: ["node", "-e", PROBE],
         dependencies,
-        env: EGRESS_PROXY_ENV,
+        env: egressProxyEnv(started.value.address),
       },
       run,
       { timeoutMs: PROBE_TIMEOUT_MS },
