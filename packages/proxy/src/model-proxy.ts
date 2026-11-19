@@ -40,6 +40,13 @@ export interface ModelProxy {
   usage(runId: string): Usage;
 }
 
+/** The fields of a Messages API request the proxy reads; everything else is passed on as it is. */
+const MessagesRequest = z.looseObject({
+  model: z.string().min(1),
+  max_tokens: z.number().int().positive(),
+  stream: z.boolean().optional(),
+});
+
 /** The usage a Messages API response reports. */
 const MessagesResponse = z.looseObject({
   usage: z.object({
@@ -54,15 +61,22 @@ const DEFAULT_UPSTREAM = "https://api.anthropic.com";
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
 /** A model's answer can take minutes; nothing waits longer than this. */
 const UPSTREAM_TIMEOUT_MS = 10 * 60_000;
+const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
 /**
  * Creates the model proxy; the caller decides where its server listens.
+ * Every request ends in an answer from the provider or a refusal; nothing
+ * throws out of a request.
  */
 export function createModelProxy(options: ModelProxyOptions): ModelProxy {
   const upstream = options.upstream ?? DEFAULT_UPSTREAM;
   const fetchImpl = options.fetch ?? fetch;
   const log = options.log ?? (() => {});
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const used = new Map<string, Usage>();
+  // One request at a time per run, so two requests can never both fit a
+  // budget that only one of them fits.
+  const inFlight = new Set<string>();
 
   const server = createServer((request, response) => {
     void handle(request, response).catch(() => answer(response, 500, "the model proxy failed"));
@@ -72,37 +86,82 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
     const token = request.headers["x-api-key"];
     const grant = typeof token === "string" ? options.tokens.check(token) : undefined;
     if (grant === undefined) {
-      answer(response, 401, "no valid run token");
+      refuse(response, 401, "no valid run token");
       return;
     }
-    const body = (await readBody(request, Number.MAX_SAFE_INTEGER)) ?? Buffer.alloc(0);
-    const model = String((parseJson(body.toString("utf8")) as { model?: unknown } | undefined)?.model ?? "");
-    const runUsage = used.get(grant.runId) ?? NO_USAGE;
-
-    // Only what the provider needs goes out: the real key, the API version
-    // the agent asked for (if it is one), and the request body as it came.
-    const version = request.headers["anthropic-version"];
-    const upstreamResponse = await fetchImpl(`${upstream}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": options.anthropicKey,
-        "anthropic-version": typeof version === "string" && /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : DEFAULT_ANTHROPIC_VERSION,
-      },
-      body,
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-
-    const text = await upstreamResponse.text();
-    let charged = { tokens: 0, costUsd: 0 };
-    const price = options.prices[model];
-    const answered = MessagesResponse.safeParse(parseJson(text));
-    if (upstreamResponse.ok && answered.success && price !== undefined) {
-      charged = chargeFor(price, answered.data.usage);
+    const who = { runId: grant.runId, agent: grant.agent };
+    if (request.method !== "POST" || request.url !== "/v1/messages") {
+      refuse(response, 404, "only POST /v1/messages is available", who);
+      return;
     }
-    used.set(grant.runId, { tokens: runUsage.tokens + charged.tokens, costUsd: runUsage.costUsd + charged.costUsd });
-    log({ status: upstreamResponse.status, reason: "answered by the provider", runId: grant.runId, agent: grant.agent, model, ...charged });
-    response.writeHead(upstreamResponse.status, { "content-type": "application/json" }).end(text);
+    if (inFlight.has(grant.runId)) {
+      refuse(response, 429, "this run already has a request in progress", who);
+      return;
+    }
+    inFlight.add(grant.runId);
+    try {
+      const body = await readBody(request, maxBodyBytes);
+      if (body === undefined) {
+        refuse(response, 413, `the request is larger than ${maxBodyBytes} bytes`, who);
+        return;
+      }
+      const parsed = MessagesRequest.safeParse(parseJson(body.toString("utf8")));
+      if (!parsed.success) {
+        refuse(response, 400, "the request is not a Messages API request", who);
+        return;
+      }
+      const { model, max_tokens: maxTokens, stream } = parsed.data;
+      if (stream === true) {
+        refuse(response, 400, "streaming is not supported: an answer is counted when it is complete", { ...who, model });
+        return;
+      }
+      const runUsage = used.get(grant.runId) ?? NO_USAGE;
+      const admission = admit(grant, runUsage, { model, maxTokens }, options.prices);
+      if (!admission.ok) {
+        refuse(response, admission.status, admission.reason, { ...who, model });
+        return;
+      }
+
+      // Only what the provider needs goes out: the real key, the API version
+      // the agent asked for (if it is one), and the request body as it came.
+      const version = request.headers["anthropic-version"];
+      let upstreamResponse: Response;
+      try {
+        upstreamResponse = await fetchImpl(`${upstream}/v1/messages`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-api-key": options.anthropicKey,
+            "anthropic-version": typeof version === "string" && /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : DEFAULT_ANTHROPIC_VERSION,
+          },
+          body,
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+      } catch {
+        refuse(response, 502, "the provider could not be reached", { ...who, model });
+        return;
+      }
+
+      const text = await upstreamResponse.text();
+      let charged = { tokens: 0, costUsd: 0 };
+      if (upstreamResponse.ok) {
+        const answered = MessagesResponse.safeParse(parseJson(text));
+        const price = options.prices[model];
+        if (answered.success && price !== undefined) {
+          charged = chargeFor(price, answered.data.usage);
+        }
+      }
+      used.set(grant.runId, { tokens: runUsage.tokens + charged.tokens, costUsd: runUsage.costUsd + charged.costUsd });
+      log({ status: upstreamResponse.status, reason: "answered by the provider", ...who, model, ...charged });
+      response.writeHead(upstreamResponse.status, { "content-type": "application/json" }).end(text);
+    } finally {
+      inFlight.delete(grant.runId);
+    }
+  }
+
+  function refuse(response: ServerResponse, status: number, reason: string, context: Partial<ModelDecision> = {}): void {
+    log({ status, reason, ...context });
+    answer(response, status, reason);
   }
 
   return { server, usage: (runId) => used.get(runId) ?? NO_USAGE };
