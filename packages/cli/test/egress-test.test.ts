@@ -18,7 +18,8 @@ function fakePodman(probe: readonly string[], failing: readonly string[] = []) {
     });
     if (command !== "podman") return { ok: false, error: `could not start ${command}` };
     if (failing.some((start) => call.startsWith(start))) return reply(125);
-    if (args[0] === "info" || args[0] === "network") return reply(0, "true\n");
+    if (args[0] === "info") return reply(0, "true\n");
+    if (args[0] === "network") return reply(0, "true false\n");
     if (args[0] === "run" && args.includes("--rm")) return reply(0, `${probe.join("\n")}\n`);
     if (args[0] === "logs") return reply(0, '{"target":"registry.npmjs.org:443","allowed":false,"reason":"the registry could not be reached"}\n');
     return reply(0);

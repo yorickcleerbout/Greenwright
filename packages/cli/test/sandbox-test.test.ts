@@ -16,7 +16,7 @@ function fakePodman(probe: readonly string[], { exitCode = 0 } = {}) {
   const run: RunProcess = async (command, args) => {
     if (command !== "podman") return { ok: false, error: `could not start ${command}` };
     if (args[0] === "info") return reply(0, "true\n");
-    if (args[0] === "network") return reply(0, "true\n");
+    if (args[0] === "network") return reply(0, "true false\n");
     if (args[0] === "run") {
       mounts.push(...args.filter((_arg, index) => args[index - 1] === "--mount"));
       return reply(exitCode, `${probe.join("\n")}\n`);
