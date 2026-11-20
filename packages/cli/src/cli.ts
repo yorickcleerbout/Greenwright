@@ -32,9 +32,9 @@ const USAGE = [
   "                                                check that the sandbox holds on this machine",
   "  greenwright sandbox test-egress --image <node-image@sha256:...>",
   "                                                check that the egress proxy holds",
-  "  greenwright sandbox test-model --image <node-image@sha256:...> --model <name>",
-  "        --input-price <usd> --output-price <usd>",
-  "                                                check that the model proxy holds (uses ANTHROPIC_API_KEY)",
+  "  greenwright sandbox test-model --image <node-image@sha256:...>",
+  "        [--model <name>] [--input-price <usd> --output-price <usd>]",
+  "                                                check that the model proxy holds",
 ].join("\n");
 
 /**
@@ -98,7 +98,7 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       case "test-egress":
         return runEgressTest(testDeps, request.image);
       case "test-model":
-        return runModelTest({ ...testDeps, env: deps.env, fetch: deps.fetch }, request);
+        return runModelTest({ ...testDeps, env: deps.env, fetch: deps.fetch, home: deps.home }, request);
     }
   }
 

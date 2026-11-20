@@ -128,7 +128,12 @@ export function parseRepoArgs(args: readonly string[]): Result<RepoRef> {
 /** What `greenwright sandbox ...` was asked to do. */
 export type SandboxCommand =
   | { readonly command: "test" | "test-egress"; readonly image: string }
-  | { readonly command: "test-model"; readonly image: string; readonly model: string; readonly inputPrice: number; readonly outputPrice: number };
+  | {
+      readonly command: "test-model";
+      readonly image: string;
+      readonly model?: string;
+      readonly prices?: { readonly input: number; readonly output: number };
+    };
 
 /** A model name as providers write them. */
 const MODEL_NAME = /^[A-Za-z0-9._:-]{1,100}$/;
@@ -171,19 +176,28 @@ export function parseSandboxArgs(args: readonly string[]): Result<SandboxCommand
     return { ok: true, value: { command: subcommand, image: values.image } };
   }
 
-  const model = values.model ?? "";
-  if (!MODEL_NAME.test(model)) {
-    return { ok: false, error: "give the model to try with --model <name>" };
+    // Without --model, the intake agent's model from the host config is used;
+  // without prices, the model's prices from the host config.
+  const model = values.model;
+  if (model !== undefined && !MODEL_NAME.test(model)) {
+    return { ok: false, error: "--model must be a model name, for example claude-haiku-5-5" };
+  }
+  const given = [values["input-price"], values["output-price"]];
+  if (given.every((price) => price === undefined)) {
+    return { ok: true, value: { command: "test-model", image: values.image, ...(model === undefined ? {} : { model }) } };
+  }
+  if (model === undefined) {
+    return { ok: false, error: "give --model together with --input-price and --output-price" };
   }
   const prices: number[] = [];
   for (const option of ["input-price", "output-price"] as const) {
     const text = values[option] ?? "";
     const price = PRICE.test(text) ? Number(text) : Number.NaN;
     if (!(price > 0)) {
-      return { ok: false, error: `give --${option} as US dollars per million tokens, for example 1 or 0.25` };
+      return { ok: false, error: `give --input-price and --output-price together, as US dollars per million tokens, for example 1 or 0.25` };
     }
     prices.push(price);
   }
-  const [inputPrice = 0, outputPrice = 0] = prices;
-  return { ok: true, value: { command: "test-model", image: values.image, model, inputPrice, outputPrice } };
+  const [input = 0, output = 0] = prices;
+  return { ok: true, value: { command: "test-model", image: values.image, model, prices: { input, output } } };
 }

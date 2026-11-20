@@ -26,14 +26,19 @@ export interface ModelTestDeps {
   readonly run: RunProcess;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly fetch: typeof fetch;
+  /** The directory "~" stands for, where ~/.greenwright lives. */
+  readonly home: string;
 }
 
-/** The model to try, and its prices in US dollars per million tokens. */
+/**
+ * The image to use, and optionally the model and its prices in US dollars
+ * per million tokens. Without them, the intake agent's model and its prices
+ * from the host config are used.
+ */
 export interface ModelTestOptions {
   readonly image: string;
-  readonly model: string;
-  readonly inputPrice: number;
-  readonly outputPrice: number;
+  readonly model?: string;
+  readonly prices?: { readonly input: number; readonly output: number };
 }
 
 /**
@@ -98,6 +103,13 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
     return 1;
   }
 
+  // Not yet: reading the model and its prices from the host config.
+  const { model, prices } = options;
+  if (model === undefined || prices === undefined) {
+    print("✗ give --model, --input-price and --output-price");
+    return 1;
+  }
+
   const runtime = await detectRuntime(run);
   if (!runtime.ok) {
     print(`✗ ${runtime.error}`);
@@ -122,10 +134,10 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
     // The self-test's own prices: the cache prices equal the input price, and
     // the test request uses no cache, so only input and output are counted.
     const price = {
-      inputPerMillion: options.inputPrice,
-      outputPerMillion: options.outputPrice,
-      cacheWritePerMillion: options.inputPrice,
-      cacheReadPerMillion: options.inputPrice,
+      inputPerMillion: prices.input,
+      outputPerMillion: prices.output,
+      cacheWritePerMillion: prices.input,
+      cacheReadPerMillion: prices.input,
     };
     const adminSecret = randomBytes(32).toString("base64url");
     const started = await startModelProxy(runtime.value, run, {
@@ -133,7 +145,7 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
       scripts,
       anthropicKey,
       adminSecret,
-      prices: { [options.model]: price },
+      prices: { [model]: price },
     });
     if (!started.ok) {
       print(`✗ ${started.error}`);
