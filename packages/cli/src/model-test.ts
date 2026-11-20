@@ -1,6 +1,7 @@
-// `greenwright sandbox test-model --image <node-image@sha256:...> --model <name>
-// --input-price <usd> --output-price <usd>`: starts the model proxy with the
-// API key from ANTHROPIC_API_KEY, gives a sandbox a run token, and checks from
+// `greenwright sandbox test-model --image <node-image@sha256:...> [--model <name>]
+// [--input-price <usd> --output-price <usd>]`: starts the model proxy with the
+// API key from ANTHROPIC_API_KEY or ~/.greenwright/anthropic.key, and the model
+// and prices from the host config unless given; gives a sandbox a run token, and checks from
 // inside it that the key is not there, a wrong token is refused, one small
 // request is answered, and the internet cannot be reached without the proxy.
 // Then it checks on the host that the proxy counted what that answer cost.
@@ -8,7 +9,8 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAdminClient, writeModelProxyScripts } from "@greenwright/proxy";
+import { DEFAULT_HOST_CONFIG_PATH, modelPricesFrom, readAnthropicKey, readHostConfig } from "@greenwright/config";
+import { createAdminClient, writeModelProxyScripts, type ModelPrice } from "@greenwright/proxy";
 import {
   MODEL_PROXY_NAME,
   detectRuntime,
@@ -97,18 +99,20 @@ const PROBE_TIMEOUT_MS = 180_000;
 /** Runs the model self-test; returns the exit code. */
 export async function runModelTest(deps: ModelTestDeps, options: ModelTestOptions): Promise<number> {
   const { print, run } = deps;
-  const anthropicKey = deps.env.ANTHROPIC_API_KEY ?? "";
-  if (anthropicKey === "") {
-    print("✗ Set ANTHROPIC_API_KEY to the API key the model proxy should use (a key with a low spending limit is best for testing)");
+    const key = await readAnthropicKey(deps.env, { home: deps.home });
+  if (!key.ok) {
+    for (const error of key.errors) {
+      print(`✗ ${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`);
+    }
     return 1;
   }
-
-  // Not yet: reading the model and its prices from the host config.
-  const { model, prices } = options;
-  if (model === undefined || prices === undefined) {
-    print("✗ give --model, --input-price and --output-price");
+  const anthropicKey = key.value.key;
+  const chosen = await chooseModel(deps, options);
+  if (!chosen.ok) {
+    print(`✗ ${chosen.error}`);
     return 1;
   }
+  const { model, price } = chosen.value;
 
   const runtime = await detectRuntime(run);
   if (!runtime.ok) {
@@ -131,14 +135,6 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
       return 1;
     }
 
-    // The self-test's own prices: the cache prices equal the input price, and
-    // the test request uses no cache, so only input and output are counted.
-    const price = {
-      inputPerMillion: prices.input,
-      outputPerMillion: prices.output,
-      cacheWritePerMillion: prices.input,
-      cacheReadPerMillion: prices.input,
-    };
     const adminSecret = randomBytes(32).toString("base64url");
     const started = await startModelProxy(runtime.value, run, {
       image: options.image,
@@ -155,10 +151,10 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
 
     const admin = createAdminClient(started.value.adminUrl, adminSecret, deps.fetch);
     const runId = `selftest-${randomBytes(4).toString("hex")}`;
-    const grant = {
+        const grant = {
       runId,
       agent: "self-test",
-      models: [options.model],
+      models: [model],
       budget: { maxTokens: 2000, maxCostUsd: 0.05 },
       expiresAtMs: Date.now() + 10 * 60_000,
     };
@@ -180,7 +176,7 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
         name: `greenwright-modeltest-${randomBytes(4).toString("hex")}`,
         image: options.image,
         command: ["node", "-e", PROBE],
-        env: { GREENWRIGHT_MODEL_URL: modelProxyUrl(started.value.address), GREENWRIGHT_RUN_TOKEN: token.value, GREENWRIGHT_TEST_MODEL: options.model },
+        env: { GREENWRIGHT_MODEL_URL: modelProxyUrl(started.value.address), GREENWRIGHT_RUN_TOKEN: token.value, GREENWRIGHT_TEST_MODEL: model },
       },
       run,
       { timeoutMs: PROBE_TIMEOUT_MS },
@@ -238,4 +234,35 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
     await stopModelProxy(runtime.value, run);
     await rm(scratch, { recursive: true, force: true });
   }
+}
+
+
+/**
+ * The model to try and its prices: from the flags when given, otherwise the
+ * intake agent's model and its prices from the host config.
+ */
+async function chooseModel(
+  deps: ModelTestDeps,
+  options: ModelTestOptions,
+): Promise<{ readonly ok: true; readonly value: { readonly model: string; readonly price: ModelPrice } } | { readonly ok: false; readonly error: string }> {
+  if (options.model !== undefined && options.prices !== undefined) {
+    // The self-test's own prices: the cache prices equal the input price, and
+    // the test request uses no cache, so only input and output are counted.
+    const { input, output } = options.prices;
+    return { ok: true, value: { model: options.model, price: { inputPerMillion: input, outputPerMillion: output, cacheWritePerMillion: input, cacheReadPerMillion: input } } };
+  }
+  const config = await readHostConfig(DEFAULT_HOST_CONFIG_PATH, { home: deps.home });
+  if (!config.ok) {
+    return { ok: false, error: `the host config is not valid (run greenwright doctor), so give --model, --input-price and --output-price` };
+  }
+  const model = options.model ?? config.value.agents?.intake?.model;
+  if (model === undefined) {
+    return { ok: false, error: "give --model, or set agents.intake.model in the host config" };
+  }
+  const prices = modelPricesFrom(config.value);
+  const price = Object.hasOwn(prices, model) ? prices[model] : undefined;
+  if (price === undefined) {
+    return { ok: false, error: `the host config has no prices for ${model}: add it under models:, or give --input-price and --output-price` };
+  }
+  return { ok: true, value: { model, price } };
 }
