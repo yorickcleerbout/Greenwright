@@ -1,10 +1,38 @@
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { renderHostConfig, writeNewHostConfig } from "@greenwright/config";
 import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runModelTest } from "../src/model-test.js";
 
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
 const KEY = "sk-ant-test-only-not-a-real-key";
-const OPTIONS = { image: NODE, model: "claude-haiku-test", inputPrice: 1, outputPrice: 5 };
+const OPTIONS = { image: NODE, model: "claude-haiku-test", prices: { input: 1, output: 5 } };
+
+/** An empty home for each test; some tests put a host config and a key file in it. */
+let home: string;
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "greenwright-model-test-"));
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+/** Writes a host config with Haiku's prices and agents, and a key file, into the test's home. */
+async function configuredHome(): Promise<void> {
+  const settings = `
+models:
+  claude-haiku-5-5:
+    provider: anthropic
+    prices: { input: 0.10, output: 0.50, cache_write: 0.20, cache_read: 0.01 }
+    long_context: { above_input_tokens: 100000, input: 0.50, output: 2.50, cache_write: 1, cache_read: 0.05 }
+agents:
+  intake: { model: claude-haiku-5-5 }
+`;
+  await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + settings, { home });
+  await writeFile(join(home, ".greenwright", "anthropic.key"), "sk-ant-from-the-key-file-0123456789\n", { mode: 0o600 });
+}
 const SOUND = ["key=absent", "wrong-token=401", "answer=200", "direct=blocked"];
 
 /**
@@ -34,7 +62,7 @@ function fakeWorld(probe: readonly string[], { usedTokens = 27, env = { ANTHROPI
     if (call.endsWith("/usage")) return new Response(JSON.stringify({ tokens: usedTokens, costUsd: usedTokens * 0.000002 }), { status: 200 });
     return new Response(null, { status: 204 });
   };
-  return { deps: { print: (line: string) => printed.push(line), run, env, fetch: fakeFetch }, printed, calls, adminCalls };
+  return { deps: { print: (line: string) => printed.push(line), run, env, fetch: fakeFetch, home }, printed, calls, adminCalls };
 }
 
 describe("runModelTest", () => {
@@ -89,7 +117,29 @@ describe("runModelTest", () => {
   it("starts nothing without an API key", async () => {
     const world = fakeWorld(SOUND, { env: {} });
     expect(await runModelTest(world.deps, OPTIONS)).toBe(1);
-    expect(world.printed).toEqual([expect.stringContaining("Set ANTHROPIC_API_KEY")]);
+    expect(world.printed).toEqual([expect.stringContaining("set ANTHROPIC_API_KEY")]);
     expect(world.calls).toEqual([]);
+  });
+  
+  describe("from the host configuration", () => {
+    it("takes the key from the key file, and the intake agent's model and prices from the host config", async () => {
+      await configuredHome();
+      const world = fakeWorld(SOUND, { env: {} });
+
+      expect(await runModelTest(world.deps, { image: NODE })).toBe(0);
+      const proxy = world.calls.find((call) => call.startsWith("run --detach")) ?? "";
+      expect(proxy).toContain("--env GREENWRIGHT_ANTHROPIC_KEY=sk-ant-from-the-key-file-0123456789 ");
+      expect(proxy).toContain('"claude-haiku-5-5":{"inputPerMillion":0.1,"outputPerMillion":0.5,"cacheWritePerMillion":0.2,"cacheReadPerMillion":0.01,"longContext"');
+      expect(world.calls.find((call) => call.startsWith("run --rm"))).toContain("--env GREENWRIGHT_TEST_MODEL=claude-haiku-5-5");
+    });
+
+    it("refuses a model the host config has no prices for", async () => {
+      await configuredHome();
+      const world = fakeWorld(SOUND, { env: {} });
+
+      expect(await runModelTest(world.deps, { image: NODE, model: "claude-opus-test" })).toBe(1);
+      expect(world.printed).toEqual(["✗ the host config has no prices for claude-opus-test: add it under models:, or give --input-price and --output-price"]);
+      expect(world.calls).toEqual([]);
+    });
   });
 });
