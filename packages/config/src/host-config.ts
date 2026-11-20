@@ -17,6 +17,43 @@ const RepoSettings = z.strictObject({
   allowed_providers: z.array(z.enum(PROVIDERS)),
 });
 
+/** A model's name as providers write it, e.g. "claude-haiku-5-5". */
+const ModelName = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/, "expected a model name (letters, digits, '.', '_', ':' and '-')");
+
+/** Prices in US dollars per million tokens. */
+const Prices = z.strictObject({
+  input: positiveAmount,
+  output: positiveAmount,
+  /** Where a provider has several cache-write prices, the highest. */
+  cache_write: positiveAmount,
+  cache_read: positiveAmount,
+});
+
+/** What the host knows about one model: who serves it and what it costs. */
+const ModelSettings = z
+  .strictObject({
+    provider: z.enum(PROVIDERS),
+    prices: Prices,
+    /** Higher prices for the whole request once a prompt is longer than a threshold. */
+    long_context: Prices.extend({ above_input_tokens: positiveInteger }).optional(),
+  })
+  .superRefine((model, context) => {
+    // A long-context price below the normal one is almost certainly a typo,
+    // and it would make long prompts look cheaper than they are.
+    if (model.long_context === undefined) {
+      return;
+    }
+    for (const kind of ["input", "output", "cache_write", "cache_read"] as const) {
+      if (model.long_context[kind] < model.prices[kind]) {
+        context.addIssue({
+          code: "custom",
+          path: ["long_context", kind],
+          message: `the long-context ${kind} price is lower than the normal one`,
+        });
+      }
+    }
+  });
+
 /**
  * Version 1 of ~/.greenwright/config.yml, as far as security settings go.
  * Unlike the repo config, every section is required and nothing has a
@@ -43,6 +80,11 @@ export const HostConfigSchema = z.strictObject({
   policy: z.strictObject({
     protected_paths: z.array(z.string().min(1)),
   }),
+    /**
+   * The models this machine may use, with their prices. Optional, so a config
+   * written before models existed stays valid; agents cannot run without it.
+   */
+  models: z.record(ModelName, ModelSettings).optional(),
   repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
     // GitHub ignores case in repository names. Two entries that differ only in
     // case would make it unclear which settings apply, so that is an error.
@@ -101,4 +143,56 @@ export function hostLimitsFor(config: HostConfig, repo: string): Limits | undefi
     allowedProviders: settings.allowed_providers,
     protectedPaths: config.policy.protected_paths,
   };
+}
+
+
+/** A model's prices, in the shape the model proxy counts with. */
+export interface ModelPriceTable {
+  readonly inputPerMillion: number;
+  readonly outputPerMillion: number;
+  readonly cacheWritePerMillion: number;
+  readonly cacheReadPerMillion: number;
+  readonly longContext?: {
+    readonly aboveInputTokens: number;
+    readonly inputPerMillion: number;
+    readonly outputPerMillion: number;
+    readonly cacheWritePerMillion: number;
+    readonly cacheReadPerMillion: number;
+  };
+}
+
+/**
+ * The prices of every model in the host config, for the model proxy. A model
+ * that is not listed has no price, and the proxy refuses it.
+ */
+export function modelPricesFrom(config: HostConfig): Record<string, ModelPriceTable> {
+  // Object.fromEntries defines each name as the table's own property, so even
+  // a model called "__proto__" can never change what the table inherits.
+  return Object.fromEntries(
+    Object.entries(config.models ?? {}).map(([name, model]): [string, ModelPriceTable] => {
+      const base = {
+        inputPerMillion: model.prices.input,
+        outputPerMillion: model.prices.output,
+        cacheWritePerMillion: model.prices.cache_write,
+        cacheReadPerMillion: model.prices.cache_read,
+      };
+      const long = model.long_context;
+      if (long === undefined) {
+        return [name, base];
+      }
+      return [
+        name,
+        {
+          ...base,
+          longContext: {
+            aboveInputTokens: long.above_input_tokens,
+            inputPerMillion: long.input,
+            outputPerMillion: long.output,
+            cacheWritePerMillion: long.cache_write,
+            cacheReadPerMillion: long.cache_read,
+          },
+        },
+      ];
+    }),
+  );
 }

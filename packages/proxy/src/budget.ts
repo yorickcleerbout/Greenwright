@@ -3,12 +3,22 @@
 // keeps the numbers; these functions only decide.
 import type { Grant } from "./run-tokens.js";
 
-/** What a model costs, in US dollars per million tokens of each kind. */
-export interface ModelPrice {
+/** Prices in US dollars per million tokens of each kind. */
+export interface TokenPrices {
   readonly inputPerMillion: number;
   readonly outputPerMillion: number;
+  /** For cache writes; where a provider has several, the highest. */
   readonly cacheWritePerMillion: number;
   readonly cacheReadPerMillion: number;
+}
+
+/**
+ * What a model costs. Some models cost more for long prompts: above
+ * `longContext.aboveInputTokens` input tokens (cache reads and writes
+ * included), the whole request is priced at the long-context prices.
+ */
+export interface ModelPrice extends TokenPrices {
+  readonly longContext?: TokenPrices & { readonly aboveInputTokens: number };
 }
 
 /** The token counts a provider reports for one response. */
@@ -32,17 +42,20 @@ export type Admission = { readonly ok: true } | { readonly ok: false; readonly s
 
 /**
  * What one response cost: every token the provider counted, each kind at its
- * own price. Missing or null cache counts count as zero.
+ * own price, at the long-context prices when the prompt was long enough for
+ * them. Missing or null cache counts count as zero.
  */
 export function chargeFor(price: ModelPrice, usage: ResponseUsage): Usage {
   const cacheWrite = usage.cache_creation_input_tokens ?? 0;
   const cacheRead = usage.cache_read_input_tokens ?? 0;
-  const tokens = usage.input_tokens + usage.output_tokens + cacheWrite + cacheRead;
+  const inputSide = usage.input_tokens + cacheWrite + cacheRead;
+  const tier = price.longContext !== undefined && inputSide > price.longContext.aboveInputTokens ? price.longContext : price;
+  const tokens = inputSide + usage.output_tokens;
   const costUsd =
-    (usage.input_tokens * price.inputPerMillion +
-      usage.output_tokens * price.outputPerMillion +
-      cacheWrite * price.cacheWritePerMillion +
-      cacheRead * price.cacheReadPerMillion) /
+    (usage.input_tokens * tier.inputPerMillion +
+      usage.output_tokens * tier.outputPerMillion +
+      cacheWrite * tier.cacheWritePerMillion +
+      cacheRead * tier.cacheReadPerMillion) /
     1_000_000;
   return { tokens, costUsd };
 }
