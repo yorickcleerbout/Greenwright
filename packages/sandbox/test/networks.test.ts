@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ensureNetworks, type RunProcess } from "../src/index.js";
+import { ensureNetworks, checkNetworks, type RunProcess } from "../src/index.js";
 
 const PODMAN = { command: "podman" } as const;
 
@@ -64,5 +64,18 @@ describe("ensureNetworks", () => {
   it("reports a network it could not create", async () => {
     const { run } = fakeRuntime({}, { createFails: true });
     expect(await ensureNetworks(PODMAN, run)).toEqual({ ok: false, error: expect.stringContaining("subnet already in use") });
+  });
+});
+
+describe("checkNetworks", () => {
+  it("reports each network as ready, missing or wrong, and changes nothing", async () => {
+    const { run, asked } = fakeRuntime({ "greenwright-model": "true false", "greenwright-egress": "true true" });
+    expect(await checkNetworks(PODMAN, run)).toEqual({ ok: true, value: { "greenwright-model": "ready", "greenwright-egress": "wrong" } });
+    expect(asked.filter((call) => !call.startsWith("network inspect"))).toEqual([]);
+  });
+
+  it("reports missing networks", async () => {
+    const { run } = fakeRuntime({});
+    expect(await checkNetworks(PODMAN, run)).toEqual({ ok: true, value: { "greenwright-model": "missing", "greenwright-egress": "missing" } });
   });
 });

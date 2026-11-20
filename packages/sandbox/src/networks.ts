@@ -56,3 +56,16 @@ export async function ensureNetworks(runtime: Runtime, run: RunProcess): Promise
   }
   return { ok: true };
 }
+
+/** How one sandbox network stands, without changing anything. */
+export type NetworkState = "ready" | "missing" | "wrong";
+
+/**
+ * How each sandbox network stands, for `greenwright doctor`: nothing is
+ * created or changed.
+ *
+ * Stub: knows nothing.
+ */
+export async function checkNetworks(_runtime: Runtime, _run: RunProcess): Promise<{ readonly ok: true; readonly value: Readonly<Record<string, NetworkState>> } | { readonly ok: false; readonly error: string }> {
+  return { ok: false, error: "not implemented yet" };
+}
