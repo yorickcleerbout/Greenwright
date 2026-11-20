@@ -3,12 +3,22 @@
 // keeps the numbers; these functions only decide.
 import type { Grant } from "./run-tokens.js";
 
-/** What a model costs, in US dollars per million tokens of each kind. */
-export interface ModelPrice {
+/** Prices in US dollars per million tokens of each kind. */
+export interface TokenPrices {
   readonly inputPerMillion: number;
   readonly outputPerMillion: number;
+  /** For cache writes; where a provider has several, the highest. */
   readonly cacheWritePerMillion: number;
   readonly cacheReadPerMillion: number;
+}
+
+/**
+ * What a model costs. Some models cost more for long prompts: above
+ * `longContext.aboveInputTokens` input tokens (cache reads and writes
+ * included), the whole request is priced at the long-context prices.
+ */
+export interface ModelPrice extends TokenPrices {
+  readonly longContext?: TokenPrices & { readonly aboveInputTokens: number };
 }
 
 /** The token counts a provider reports for one response. */

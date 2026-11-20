@@ -26,6 +26,30 @@ describe("chargeFor", () => {
   });
 });
 
+describe("chargeFor with long-context prices", () => {
+  /** Prices that are five times higher for prompts over 100,000 tokens. */
+  const TIERED: ModelPrice = {
+    inputPerMillion: 0.1,
+    outputPerMillion: 0.5,
+    cacheWritePerMillion: 0.2,
+    cacheReadPerMillion: 0.01,
+    longContext: { aboveInputTokens: 100_000, inputPerMillion: 0.5, outputPerMillion: 2.5, cacheWritePerMillion: 1, cacheReadPerMillion: 0.05 },
+  };
+
+  it("uses the base prices for a prompt up to the threshold", () => {
+    expect(chargeFor(TIERED, { input_tokens: 100_000, output_tokens: 1000 })).toEqual({ tokens: 101_000, costUsd: (100_000 * 0.1 + 1000 * 0.5) / 1_000_000 });
+  });
+
+  it("uses the long-context prices for the whole request above it", () => {
+    expect(chargeFor(TIERED, { input_tokens: 100_001, output_tokens: 1000 })).toEqual({ tokens: 101_001, costUsd: (100_001 * 0.5 + 1000 * 2.5) / 1_000_000 });
+  });
+
+  it("counts cache reads and writes towards the threshold", () => {
+    const usage = { input_tokens: 10_000, output_tokens: 0, cache_creation_input_tokens: 50_000, cache_read_input_tokens: 50_000 };
+    expect(chargeFor(TIERED, usage).costUsd).toBe((10_000 * 0.5 + 50_000 * 1 + 50_000 * 0.05) / 1_000_000);
+  });
+});
+
 describe("admit", () => {
   it("lets a request through that fits", () => {
     expect(admit(GRANT, NO_USAGE, { model: "claude-sonnet-test", maxTokens: 4096 }, PRICES)).toEqual({ ok: true });
