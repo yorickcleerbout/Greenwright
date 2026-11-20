@@ -54,6 +54,10 @@ const ModelSettings = z
     }
   });
 
+/** The agents that talk to a model, as they are named in the host config. */
+export const AGENTS = ["intake", "spec_writer", "planner", "builder", "reviewer"] as const;
+export type AgentName = (typeof AGENTS)[number];
+
 /**
  * Version 1 of ~/.greenwright/config.yml, as far as security settings go.
  * Unlike the repo config, every section is required and nothing has a
@@ -195,4 +199,19 @@ export function modelPricesFrom(config: HostConfig): Record<string, ModelPriceTa
       ];
     }),
   );
+}
+
+/** The model an agent uses, and who serves it. */
+export interface AgentModel {
+  readonly model: string;
+  readonly provider: (typeof PROVIDERS)[number];
+}
+
+/**
+ * The model `agent` uses, if the repository allows its provider.
+ *
+ * Stub: no agent has a model.
+ */
+export function agentModel(_config: HostConfig, agent: AgentName, _allowedProviders: readonly string[]): ConfigResult<AgentModel> {
+  return { ok: false, errors: [{ path: `agents.${agent}.model`, message: "not implemented yet" }] };
 }
