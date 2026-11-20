@@ -14,6 +14,7 @@ describe("renderHostConfig's models example", () => {
 
   it("shows how to add models, without adding any", () => {
     expect(example.join("\n")).toContain("claude-haiku-5-5:");
+    expect(example.join("\n")).toContain("agents:");
     const parsed = parseHostConfig(text);
     expect(parsed.ok).toBe(true);
     expect(parsed.ok && parsed.value.models).toBeUndefined();

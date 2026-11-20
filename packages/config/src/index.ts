@@ -6,8 +6,8 @@ export { RepoConfigSchema, parseRepoConfig } from "./repo-config.js";
 export type { RepoConfig } from "./repo-config.js";
 export type { ConfigError, ConfigResult } from "./result.js";
 export { repoConfigToLayer } from "./repo-config-layer.js";
-export { HostConfigSchema, PROVIDERS, hostLimitsFor, modelPricesFrom, parseHostConfig } from "./host-config.js";
-export type { HostConfig, ModelPriceTable } from "./host-config.js";
+export { AGENTS, HostConfigSchema, PROVIDERS, agentModel, hostLimitsFor, modelPricesFrom, parseHostConfig } from "./host-config.js";
+export type { AgentModel, AgentName, HostConfig, ModelPriceTable } from "./host-config.js";
 export { resolveHomePath } from "./files.js";
 export {
   DEFAULT_HOST_CONFIG_PATH,
@@ -25,3 +25,5 @@ export { DEFAULT_REPO_CONFIG } from "./default-repo-config.js";
 export { listRepoInHostConfig } from "./repo-listing.js";
 export type { Provider } from "./repo-listing.js";
 export { addRepoToHostConfig } from "./host-config-update.js";
+export { ANTHROPIC_KEY_VARIABLE, DEFAULT_ANTHROPIC_KEY_PATH, readAnthropicKey } from "./api-key.js";
+export type { ApiKey } from "./api-key.js";

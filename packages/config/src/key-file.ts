@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
-import { createNewFile, describeOpenError, resolveHomePath } from "./files.js";
+import { createNewFile, readPrivateFile, resolveHomePath } from "./files.js";
 import type { ConfigResult } from "./result.js";
 
 /** The host config key that names the file; every error is reported against it. */
@@ -38,49 +38,16 @@ export async function readPrivateKey(
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
   }
 
-   let handle: FileHandle;
-  try {
-        // O_NOFOLLOW: refuse to open the file at all if it is a symbolic link.
-    // A link could point anywhere, and could be re-pointed after we checked it.
-    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch (error) {
-    return fail(describeOpenError(path, error));
+  // process.getuid does not exist on Windows, hence the ?.
+  const read = await readPrivateFile(path, "a private key", MAX_KEY_FILE_SIZE, options.uid ?? process.getuid?.());
+  if (!read.ok) {
+    return fail(read.message);
   }
-
-  try {
-    // From here on, every check uses the open handle, never the path again.
-    // Checking the path first and opening it afterwards would leave a gap in
-    // which the file could be swapped for another one (a "TOCTOU" race:
-    // time of check, time of use). A handle always refers to the file we checked.
-    const stats = await handle.stat();
-    if (!stats.isFile()) {
-      return fail(`${path} is not a regular file`);
-    }
-
-    if ((stats.mode & 0o077) !== 0) {
-      const mode = (stats.mode & 0o777).toString(8);
-      return fail(`${path} can be read by other users (mode ${mode}); fix it with: chmod 600 ${path}`);
-    }
-
-    // process.getuid does not exist on Windows, hence the ?.
-    const owner = options.uid ?? process.getuid?.();
-    if (owner !== undefined && stats.uid !== owner) {
-      return fail(`${path} belongs to another user (uid ${stats.uid}), not to the user running Greenwright`);
-    }
-
-        if (stats.size > MAX_KEY_FILE_SIZE) {
-      return fail(`${path} is larger than ${MAX_KEY_FILE_SIZE} bytes, too large to be a private key`);
-    }
-
-    const text = await handle.readFile({ encoding: "utf8" });
-    if (!PEM_PRIVATE_KEY.test(text)) {
-      return fail(`${path} does not contain a PEM private key (a public key or certificate is not enough)`);
-    }
-    return { ok: true, value: text };
-  } finally {
-    // Runs whether we return early or not, so the file is always closed.
-    await handle.close();
+  if (!PEM_PRIVATE_KEY.test(read.text)) {
+    return fail(`${path} does not contain a PEM private key (a public key or certificate is not enough)`);
   }
+  return { ok: true, value: read.text };
+
 }
 
 /**

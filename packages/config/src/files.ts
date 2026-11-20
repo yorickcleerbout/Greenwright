@@ -2,6 +2,7 @@
 // and creating them safely. Shared by the private key and the host config.
 import { mkdir, open, unlink, type FileHandle } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
+import { constants } from "node:fs";
 
 /**
  * Turns a configured path into an absolute one. "~/" means the home
@@ -71,4 +72,51 @@ export function describeOpenError(path: string, error: unknown): string {
     return `${path} is a symbolic link; point github.private_key_path at the key file itself`;
   }
   return `cannot open ${path}: ${error instanceof Error ? error.message : String(error)}`;
+}
+
+/** What readPrivateFile found: the text, or what is wrong with the file. */
+export type PrivateFileResult = { readonly ok: true; readonly text: string } | { readonly ok: false; readonly message: string };
+
+/**
+ * Reads a file that holds a secret, after checking that it is safe to use: a
+ * regular file (not a symbolic link), owned by `uid`, readable by its owner
+ * only, and at most `maxBytes` long. Every check uses the open file, never the
+ * path again, so the file cannot be swapped in between. `what` names the
+ * secret in messages, e.g. "a private key". Never throws.
+ */
+export async function readPrivateFile(path: string, what: string, maxBytes: number, uid: number | undefined): Promise<PrivateFileResult> {
+  let handle: FileHandle;
+  try {
+    // O_NOFOLLOW: refuse to open the file at all if it is a symbolic link.
+    // A link could point anywhere, and could be re-pointed after we checked it.
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    return { ok: false, message: code === "ELOOP" ? `${path} is a symbolic link; point Greenwright at ${what} itself` : describeOpenError(path, error) };
+  }
+
+  try {
+    // From here on, every check uses the open handle, never the path again.
+    // Checking the path first and opening it afterwards would leave a gap in
+    // which the file could be swapped for another one (a "TOCTOU" race:
+    // time of check, time of use). A handle always refers to the file we checked.
+    const stats = await handle.stat();
+    if (!stats.isFile()) {
+      return { ok: false, message: `${path} is not a regular file` };
+    }
+    if ((stats.mode & 0o077) !== 0) {
+      const mode = (stats.mode & 0o777).toString(8);
+      return { ok: false, message: `${path} can be read by other users (mode ${mode}); fix it with: chmod 600 ${path}` };
+    }
+    if (uid !== undefined && stats.uid !== uid) {
+      return { ok: false, message: `${path} belongs to another user (uid ${stats.uid}), not to the user running Greenwright` };
+    }
+    if (stats.size > maxBytes) {
+      return { ok: false, message: `${path} is larger than ${maxBytes} bytes, too large to be ${what}` };
+    }
+    return { ok: true, text: await handle.readFile({ encoding: "utf8" }) };
+  } finally {
+    // Runs whether we return early or not, so the file is always closed.
+    await handle.close();
+  }
 }

@@ -54,6 +54,12 @@ const ModelSettings = z
     }
   });
 
+/** The agents that talk to a model, as they are named in the host config. */
+export const AGENTS = ["intake", "spec_writer", "planner", "builder", "reviewer"] as const;
+export type AgentName = (typeof AGENTS)[number];
+/** What the host config says about one agent: the model it uses. */
+const AgentSettings = z.strictObject({ model: ModelName });
+
 /**
  * Version 1 of ~/.greenwright/config.yml, as far as security settings go.
  * Unlike the repo config, every section is required and nothing has a
@@ -85,6 +91,8 @@ export const HostConfigSchema = z.strictObject({
    * written before models existed stays valid; agents cannot run without it.
    */
   models: z.record(ModelName, ModelSettings).optional(),
+  /** Which model each agent uses; every model named here must be in `models`. */
+  agents: z.strictObject(Object.fromEntries(AGENTS.map((agent) => [agent, AgentSettings.optional()])) as Record<AgentName, z.ZodOptional<typeof AgentSettings>>).optional(),
   repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
     // GitHub ignores case in repository names. Two entries that differ only in
     // case would make it unclear which settings apply, so that is an error.
@@ -101,6 +109,17 @@ export const HostConfigSchema = z.strictObject({
       seen.add(key);
     }
   }),
+}).superRefine((config, context) => {
+  // An agent can only use a model the host has prices for.
+  for (const [agent, settings] of Object.entries(config.agents ?? {})) {
+    if (settings !== undefined && !Object.hasOwn(config.models ?? {}, settings.model)) {
+      context.addIssue({
+        code: "custom",
+        path: ["agents", agent, "model"],
+        message: `the model ${settings.model} is not in the models section`,
+      });
+    }
+  }
 });
 
 /** The TypeScript type of a valid host config, derived from the schema. */
@@ -195,4 +214,33 @@ export function modelPricesFrom(config: HostConfig): Record<string, ModelPriceTa
       ];
     }),
   );
+}
+
+/** The model an agent uses, and who serves it. */
+export interface AgentModel {
+  readonly model: string;
+  readonly provider: (typeof PROVIDERS)[number];
+}
+
+/**
+ * The model `agent` uses, if the repository allows its provider: the host
+ * chooses models, and a repository's allowed_providers can still rule one out.
+ * Never throws.
+ */
+export function agentModel(config: HostConfig, agent: AgentName, allowedProviders: readonly string[]): ConfigResult<AgentModel> {
+  const path = `agents.${agent}.model`;
+  const model = config.agents?.[agent]?.model;
+  if (model === undefined) {
+    return { ok: false, errors: [{ path, message: `no model is configured for the ${agent} agent` }] };
+  }
+  // The schema makes sure every agent's model is listed; Object.hasOwn keeps
+  // that true even for a config built some other way.
+  const settings = config.models !== undefined && Object.hasOwn(config.models, model) ? config.models[model] : undefined;
+  if (settings === undefined) {
+    return { ok: false, errors: [{ path, message: `the model ${model} is not in the models section` }] };
+  }
+  if (!allowedProviders.includes(settings.provider)) {
+    return { ok: false, errors: [{ path, message: `the ${agent} agent's model ${model} is served by ${settings.provider}, which this repository does not allow` }] };
+  }
+  return { ok: true, value: { model, provider: settings.provider } };
 }
