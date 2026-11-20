@@ -25,3 +25,5 @@ export { DEFAULT_REPO_CONFIG } from "./default-repo-config.js";
 export { listRepoInHostConfig } from "./repo-listing.js";
 export type { Provider } from "./repo-listing.js";
 export { addRepoToHostConfig } from "./host-config-update.js";
+export { ANTHROPIC_KEY_VARIABLE, DEFAULT_ANTHROPIC_KEY_PATH, readAnthropicKey } from "./api-key.js";
+export type { ApiKey } from "./api-key.js";
