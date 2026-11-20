@@ -1,21 +1,26 @@
 // `greenwright doctor`: checks the whole setup on this machine, one line per
 // check, and keeps going after a problem so that one run shows everything
-// that needs fixing. Nothing is changed, apart from upgrading an old store.
+// that needs fixing. Nothing is changed, apart from upgrading an old store:
+// sandbox networks are checked, never created.
 import { lstat } from "node:fs/promises";
 import {
+  AGENTS,
+  DEFAULT_ANTHROPIC_KEY_PATH,
   DEFAULT_GREENWRIGHT_DIRECTORY,
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_STORE_PATH,
   checkPrivateDirectory,
   privateKeyPathFrom,
+  readAnthropicKey,
   readHostConfig,
   readPrivateKey,
   resolveHomePath,
+  type HostConfig,
 } from "@greenwright/config";
 import { openStore } from "@greenwright/core";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
-import type { RunProcess } from "@greenwright/sandbox";
+import { NETWORKS, checkNetworks, detectRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 
 /** What `greenwright doctor` needs from the outside world. */
 export type DoctorDeps = CheckDeps & {
@@ -42,6 +47,8 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
     deps.print(`! ${message}`);
   };
 
+  const report: Report = { good, bad, warn };
+
   // 1. Node.js: the toolchain Greenwright is tested on.
   const nodeVersion = deps.nodeVersion ?? process.versions.node;
   const major = Number(nodeVersion.split(".")[0]);
@@ -61,7 +68,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
   }
 
   // 3. The store, if there is one yet.
-  await checkStore(deps.home, { good, bad, warn });
+  await checkStore(deps.home, report);
 
   // 4. The host config, the key and GitHub: each needs the one before it.
   const config = await readHostConfig(DEFAULT_HOST_CONFIG_PATH, { home: deps.home });
@@ -91,6 +98,14 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
       }
     }
   }
+
+  // 5. What agent runs need: a model for every agent, the API key, and a
+  //    rootless container runtime with the sandbox networks.
+  if (config.ok) {
+    checkAgents(config.value, report);
+  }
+  await checkApiKey(deps, report);
+  await checkContainers(deps.run ?? runProcess, report);
 
   if (problems > 0) {
     deps.print(`${problems} problem(s) found.`);
@@ -131,5 +146,73 @@ async function checkStore(home: string, report: Report): Promise<void> {
     report.warn(`Store ${DEFAULT_STORE_PATH} can be read by other users (mode ${(mode & 0o777).toString(8)}); fix it with: chmod 600 ${path}`);
   } else {
     report.good(`Store ${DEFAULT_STORE_PATH} opens, and is readable by its owner only`);
+  }
+}
+
+
+/** Every agent needs a model; the host config already makes sure each named model has prices. */
+function checkAgents(config: HostConfig, report: Report): void {
+  const missing = AGENTS.filter((agent) => config.agents?.[agent] === undefined);
+  if (missing.length > 0) {
+    report.warn(`No model yet for the ${missing.join(", ")} agent(s) (agents: in ${DEFAULT_HOST_CONFIG_PATH}); agents cannot run until each has one`);
+    return;
+  }
+  const models = [...new Set(AGENTS.map((agent) => config.agents?.[agent]?.model ?? ""))];
+  report.good(`Every agent has a model with known prices (${models.join(", ")})`);
+}
+
+/** The API key: missing is a warning (agents cannot run yet); unsafe or malformed is a problem. */
+async function checkApiKey(deps: DoctorDeps, report: Report): Promise<void> {
+  const key = await readAnthropicKey(deps.env, { home: deps.home });
+  if (key.ok) {
+    report.good(
+      key.value.source === "environment"
+        ? "Anthropic API key from ANTHROPIC_API_KEY"
+        : `Anthropic API key from ${DEFAULT_ANTHROPIC_KEY_PATH}, readable by its owner only`,
+    );
+    return;
+  }
+  for (const error of key.errors) {
+    if (error.message.startsWith("no Anthropic API key")) {
+      report.warn(`No Anthropic API key${error.message.slice("no Anthropic API key".length)}`);
+    } else {
+      report.bad(`Anthropic API key (${error.path}): ${error.message}`);
+    }
+  }
+}
+
+/**
+ * The container runtime and the sandbox networks. A missing runtime is a
+ * warning (agents cannot run yet); one running as root, or a network that is
+ * not as it should be, is a problem. Missing networks are fine: they are
+ * created when they are first needed.
+ */
+async function checkContainers(run: RunProcess, report: Report): Promise<void> {
+  const runtime = await detectRuntime(run);
+  if (!runtime.ok) {
+    if (runtime.error.startsWith("no container runtime found")) {
+      report.warn(`No container runtime found; install Podman (for example: sudo apt install podman), since agents run in containers`);
+    } else {
+      report.bad(`Container runtime: ${runtime.error}`);
+    }
+    return;
+  }
+  report.good(`Container runtime: rootless ${runtime.value.command}`);
+
+  const networks = await checkNetworks(runtime.value, run);
+  if (!networks.ok) {
+    report.bad(`Sandbox networks: ${networks.error}`);
+    return;
+  }
+  const states = Object.entries(networks.value);
+  for (const [name, state] of states) {
+    if (state === "wrong") {
+      report.bad(`The network ${name} is not internal without DNS; remove it (${runtime.value.command} network rm ${name}) and Greenwright creates it again`);
+    }
+  }
+  if (states.every(([, state]) => state === "ready")) {
+    report.good(`Sandbox networks ${Object.values(NETWORKS).join(" and ")} are internal, without DNS`);
+  } else if (states.every(([, state]) => state !== "wrong")) {
+    report.good("Sandbox networks are created when they are first needed");
   }
 }
