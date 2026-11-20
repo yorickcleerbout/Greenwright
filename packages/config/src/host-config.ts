@@ -102,3 +102,28 @@ export function hostLimitsFor(config: HostConfig, repo: string): Limits | undefi
     protectedPaths: config.policy.protected_paths,
   };
 }
+
+
+/** A model's prices, in the shape the model proxy counts with. */
+export interface ModelPriceTable {
+  readonly inputPerMillion: number;
+  readonly outputPerMillion: number;
+  readonly cacheWritePerMillion: number;
+  readonly cacheReadPerMillion: number;
+  readonly longContext?: {
+    readonly aboveInputTokens: number;
+    readonly inputPerMillion: number;
+    readonly outputPerMillion: number;
+    readonly cacheWritePerMillion: number;
+    readonly cacheReadPerMillion: number;
+  };
+}
+
+/**
+ * The prices of every model in the host config, for the model proxy.
+ *
+ * Stub: knows no prices.
+ */
+export function modelPricesFrom(_config: HostConfig): Record<string, ModelPriceTable> {
+  return {};
+}
