@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runDoctor, type DoctorDeps } from "../src/doctor.js";
+import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
 
 /** A fresh RSA key for this test run, in memory. */
 const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
@@ -13,6 +14,21 @@ const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
   privateKeyEncoding: { type: "pkcs1", format: "pem" },
   publicKeyEncoding: { type: "spki", format: "pem" },
 });
+
+/** A models and agents section, as in a host config ready for agent runs. */
+const AGENT_SETTINGS = `
+models:
+  claude-haiku-5-5:
+    provider: anthropic
+    prices: { input: 0.10, output: 0.50, cache_write: 0.20, cache_read: 0.01 }
+agents:
+  intake: { model: claude-haiku-5-5 }
+  spec_writer: { model: claude-haiku-5-5 }
+  planner: { model: claude-haiku-5-5 }
+  builder: { model: claude-haiku-5-5 }
+  reviewer: { model: claude-haiku-5-5 }
+`;
+const API_KEY = "sk-ant-test-only-not-a-real-key-0123456789";
 
 const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" }, installations_count: 1 };
 
@@ -23,29 +39,49 @@ beforeEach(async () => {
   await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
   await writeNewHostConfig(
     "~/.greenwright/config.yml",
-    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }),
+    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + AGENT_SETTINGS,
     { home },
   );
+  await writeFile(join(home, ".greenwright", "anthropic.key"), `${API_KEY}\n`, { mode: 0o600 });
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** Doctor's outside world: a fake GitHub that answers GET /app with `status`, and a recorded terminal. */
-function world(status = 200, nodeVersion = "24.11.0") {
+/** What the fake container runtime says: rootless or not installed, and how the networks stand. */
+interface FakeRuntime {
+  readonly podman?: "rootless" | "root" | "missing";
+  readonly networks?: Readonly<Record<string, string>>;
+}
+
+/** Doctor's outside world: a fake GitHub that answers GET /app with `status`, a fake Podman, and a recorded terminal. */
+function world(status = 200, nodeVersion = "24.11.0", runtime: FakeRuntime = {}, env: Record<string, string> = {}) {
   const printed: string[] = [];
   const asked: string[] = [];
+  const podman = runtime.podman ?? "rootless";
+  const networks = runtime.networks ?? { "greenwright-model": "true false", "greenwright-egress": "true false" };
+  const reply = (exitCode: number, stdout = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout, stderr: "", timedOut: false, truncated: false } });
+  const ran: string[] = [];
+  const run: RunProcess = async (command, args) => {
+    ran.push(`${command} ${args.join(" ")}`);
+    if (command !== "podman" || podman === "missing") return { ok: false, error: `could not start ${command}` };
+    if (args[0] === "info") return reply(0, podman === "rootless" ? "true\n" : "false\n");
+    const name = args.at(-1) ?? "";
+    if (args[0] === "network" && args[1] === "inspect") return name in networks ? reply(0, `${networks[name]}\n`) : reply(125);
+    return reply(0);
+  };
   const deps: DoctorDeps = {
     home,
-    env: {},
+    env,
     nodeVersion,
+    run,
     print: (line) => printed.push(line),
     fetch: async (input) => {
       asked.push(String(input));
       return new Response(JSON.stringify(status === 200 ? APP : { message: "A JSON web token could not be decoded" }), { status });
     },
   };
-  return { deps, printed, asked };
+  return { deps, printed, asked, ran };
 }
 
 describe("runDoctor", () => {
@@ -59,6 +95,10 @@ describe("runDoctor", () => {
       "✓ Host config is valid",
       "✓ Private key ~/.greenwright/app.pem is readable by its owner only",
       "✓ GitHub recognises Greenwright (test) (App ID 123456), installed on 1 account(s)",
+      "✓ Every agent has a model with known prices (claude-haiku-5-5)",
+      "✓ Anthropic API key from ~/.greenwright/anthropic.key, readable by its owner only",
+      "✓ Container runtime: rootless podman",
+      "✓ Sandbox networks greenwright-model and greenwright-egress are internal, without DNS",
       "All checks passed.",
     ]);
   });
@@ -119,5 +159,61 @@ describe("runDoctor", () => {
     const { deps, printed } = world(401);
     expect(await runDoctor(deps)).toBe(1);
     expect(printed.some((line) => line.startsWith("✗") && line.includes("401"))).toBe(true);
+  });
+  
+  describe("what agent runs need", () => {
+    it("warns, without failing, when agents have no model and there is no API key yet", async () => {
+      await rm(join(home, ".greenwright", "config.yml"));
+      await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }), { home });
+      await rm(join(home, ".greenwright", "anthropic.key"));
+      const { deps, printed } = world();
+
+      expect(await runDoctor(deps)).toBe(0);
+      expect(printed).toContain(
+        "! No model yet for the intake, spec_writer, planner, builder, reviewer agent(s) (agents: in ~/.greenwright/config.yml); agents cannot run until each has one",
+      );
+      expect(printed.find((line) => line.startsWith("! No Anthropic API key"))).toContain("set ANTHROPIC_API_KEY, or save the key in");
+    });
+
+    it("uses the key from ANTHROPIC_API_KEY when it is set", async () => {
+      const { deps, printed } = world(200, "24.11.0", {}, { ANTHROPIC_API_KEY: API_KEY });
+      await runDoctor(deps);
+      expect(printed).toContain("✓ Anthropic API key from ANTHROPIC_API_KEY");
+    });
+
+    it("refuses an API key file others can read", async () => {
+      await chmod(join(home, ".greenwright", "anthropic.key"), 0o644);
+      const { deps, printed } = world();
+
+      expect(await runDoctor(deps)).toBe(1);
+      expect(printed.find((line) => line.startsWith("✗ Anthropic API key"))).toContain("chmod 600");
+    });
+
+    it("warns when no container runtime is installed", async () => {
+      const { deps, printed } = world(200, "24.11.0", { podman: "missing" });
+      expect(await runDoctor(deps)).toBe(0);
+      expect(printed).toContain("! No container runtime found; install Podman (for example: sudo apt install podman), since agents run in containers");
+    });
+
+    it("refuses a container runtime that runs as root", async () => {
+      const { deps, printed } = world(200, "24.11.0", { podman: "root" });
+      expect(await runDoctor(deps)).toBe(1);
+      expect(printed.find((line) => line.startsWith("✗ Container runtime"))).toContain("runs as root");
+    });
+
+    it("is content with networks that do not exist yet, and creates none", async () => {
+      const { deps, printed, ran } = world(200, "24.11.0", { networks: {} });
+      expect(await runDoctor(deps)).toBe(0);
+      expect(printed).toContain("✓ Sandbox networks are created when they are first needed");
+      expect(ran.filter((call) => call.includes("network create"))).toEqual([]);
+    });
+
+    it("refuses a sandbox network with its own DNS, and says how to fix it", async () => {
+      const { deps, printed } = world(200, "24.11.0", { networks: { "greenwright-model": "true false", "greenwright-egress": "true true" } });
+      expect(await runDoctor(deps)).toBe(1);
+      expect(printed).toContain(
+        "✗ The network greenwright-egress is not internal without DNS; remove it (podman network rm greenwright-egress) and Greenwright creates it again",
+      );
+    });
   });
 });

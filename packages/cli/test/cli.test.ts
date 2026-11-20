@@ -16,6 +16,8 @@ function recordingDeps() {
     },
     sleep: async () => {},
     signal: new AbortController().signal,
+    // No command in these tests may start a real container runtime either.
+    run: async (command) => ({ ok: false, error: `could not start ${command}` }),
   };
   return { deps, printed };
 }

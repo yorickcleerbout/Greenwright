@@ -15,11 +15,14 @@ import {
 import { openStore } from "@greenwright/core";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
+import type { RunProcess } from "@greenwright/sandbox";
 
 /** What `greenwright doctor` needs from the outside world. */
 export type DoctorDeps = CheckDeps & {
   /** The Node.js version to judge; the running one unless given (tests give others). */
   readonly nodeVersion?: string;
+  /** Runs the container runtime's command line; the real one unless given (tests give a fake). */
+  readonly run?: RunProcess;
 };
 
 /** The oldest Node.js major version Greenwright supports (the current LTS). */
