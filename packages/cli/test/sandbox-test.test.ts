@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
+import { hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { runSandboxTest } from "../src/sandbox-test.js";
 
 const IMAGE = `docker.io/library/alpine@sha256:${"d".repeat(64)}`;
+
+/** How the runtime is described on this system: Podman runs in a virtual machine on macOS and Windows. */
+const RUNTIME = process.platform === "darwin" || process.platform === "win32" ? "rootless podman in a virtual machine" : "rootless podman";
 
 /** What a sound sandbox prints for the probe. */
 const SOUND = ["uid=10001", "root-write=denied", "workspace-write=denied", "tmp-exec=denied", "network=closed", "pids-max=512", "memory-max=2147483648"];
@@ -31,7 +34,7 @@ describe("runSandboxTest", () => {
     const podman = fakePodman(SOUND);
     expect(await runSandboxTest(podman.deps, IMAGE)).toBe(0);
     expect(podman.printed).toEqual([
-      "✓ Container runtime: rootless podman",
+      `✓ Container runtime: ${RUNTIME}`,
       "✓ Internal networks greenwright-model and greenwright-egress are ready",
       "✓ The sandbox runs as user 10001, not root",
       "✓ The sandbox cannot change its own system files",
@@ -60,7 +63,8 @@ describe("runSandboxTest", () => {
   it("removes its scratch directories afterwards", async () => {
     const podman = fakePodman(SOUND);
     await runSandboxTest(podman.deps, IMAGE);
-    const sources = podman.mounts.map((mount) => /source=([^,]+)/.exec(mount)?.[1] ?? "");
+        // The paths as the runtime sees them, turned back into host paths (on Windows, from /mnt/c/...).
+    const sources = podman.mounts.map((mount) => hostPathFrom(/source=([^,]+)/.exec(mount)?.[1] ?? "", process.platform));
     expect(sources).toHaveLength(2);
     expect(sources.filter((source) => existsSync(source))).toEqual([]);
   });

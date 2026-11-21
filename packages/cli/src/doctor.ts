@@ -21,7 +21,7 @@ import { openStore } from "@greenwright/core";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
 import { checkWindowsPrivate } from "@greenwright/platform";
-import { NETWORKS, checkNetworks, detectRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
+import { NETWORKS, checkNetworks, describeRuntime, detectRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 
 /** What `greenwright doctor` needs from the outside world. */
 export type DoctorDeps = CheckDeps & {
@@ -200,14 +200,16 @@ async function checkApiKey(deps: DoctorDeps, report: Report): Promise<void> {
 async function checkContainers(run: RunProcess, report: Report): Promise<void> {
   const runtime = await detectRuntime(run);
   if (!runtime.ok) {
-    if (runtime.error.startsWith("no container runtime found")) {
-      report.warn(`No container runtime found; install Podman (for example: sudo apt install podman), since agents run in containers`);
+    const missing = "no container runtime found; ";
+    if (runtime.error.startsWith(missing)) {
+      // The install hint is the system's own (apt, brew, winget).
+      report.warn(`No container runtime found; ${runtime.error.slice(missing.length)}, since agents run in containers`);
     } else {
       report.bad(`Container runtime: ${runtime.error}`);
     }
     return;
   }
-  report.good(`Container runtime: rootless ${runtime.value.command}`);
+  report.good(`Container runtime: ${describeRuntime(runtime.value)}`);
 
   const networks = await checkNetworks(runtime.value, run);
   if (!networks.ok) {
