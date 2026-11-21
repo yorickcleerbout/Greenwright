@@ -36,31 +36,55 @@ export function encodeCommand(script: string): string {
   return Buffer.from(script, "utf16le").toString("base64");
 }
 
+/** The first line of a program's error output, enough to recognise the problem. */
+const firstLine = (text: string) => text.trim().split(/\r?\n/)[0] ?? "";
+
 /**
- * The access control list of `path`.
- *
- * Stub: reads nothing.
+ * The access control list of `path`, every account as a SID. Never throws;
+ * an answer that is not exactly as expected is an error, never "private".
  */
-export async function readAcl(_path: string, _exec: Exec = execFileProcess): Promise<{ readonly ok: true; readonly value: AclReport } | { readonly ok: false; readonly message: string }> {
-  return { ok: false, message: "not implemented yet" };
+export async function readAcl(path: string, exec: Exec = execFileProcess): Promise<{ readonly ok: true; readonly value: AclReport } | { readonly ok: false; readonly message: string }> {
+  const result = await exec(
+    "powershell.exe",
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodeCommand(ACL_SCRIPT)],
+    { GREENWRIGHT_ACL_PATH: path },
+  );
+  if (!result.ok) {
+    return { ok: false, message: result.error };
+  }
+  if (result.value.exitCode !== 0) {
+    return { ok: false, message: `cannot read the permissions of ${path}: ${firstLine(result.value.stderr)}` };
+  }
+  const report = parseAclReport(result.value.stdout.trim());
+  return report === undefined ? { ok: false, message: `Windows gave an unexpected answer about the permissions of ${path}` } : { ok: true, value: report };
+}
+
+/** Whether `path` is private to the current user (see judgeAcl). Never throws. */
+export async function checkWindowsPrivate(path: string, kind: "file" | "directory", exec: Exec = execFileProcess): Promise<PrivacyResult> {
+  const acl = await readAcl(path, exec);
+  return acl.ok ? judgeAcl(acl.value, path, kind) : { ok: false, message: acl.message };
 }
 
 /**
- * Whether `path` is private to the current user.
- *
- * Stub: nothing is.
+ * Makes `path` private to the current user: inherited entries are removed and
+ * the user is granted full control (a directory passes that on to what is
+ * created in it), then the result is checked. Meant for files and directories
+ * Greenwright has just created, which have only inherited entries. Never throws.
  */
-export async function checkWindowsPrivate(_path: string, _kind: "file" | "directory", _exec: Exec = execFileProcess): Promise<PrivacyResult> {
-  return { ok: false, message: "not implemented yet" };
-}
-
-/**
- * Makes `path` private to the current user.
- *
- * Stub: changes nothing.
- */
-export async function restrictToUser(_path: string, _kind: "file" | "directory", _exec: Exec = execFileProcess): Promise<PrivacyResult> {
-  return { ok: false, message: "not implemented yet" };
+export async function restrictToUser(path: string, kind: "file" | "directory", exec: Exec = execFileProcess): Promise<PrivacyResult> {
+  const acl = await readAcl(path, exec);
+  if (!acl.ok) {
+    return { ok: false, message: acl.message };
+  }
+  const rights = kind === "directory" ? "(OI)(CI)F" : "F";
+  const result = await exec("icacls", [path, "/inheritance:r", "/grant:r", `*${acl.value.user}:${rights}`], {});
+  if (!result.ok) {
+    return { ok: false, message: result.error };
+  }
+  if (result.value.exitCode !== 0) {
+    return { ok: false, message: `cannot make ${path} private: ${firstLine(result.value.stdout || result.value.stderr)}` };
+  }
+  return checkWindowsPrivate(path, kind, exec);
 }
 
 /** Runs a program with child_process.execFile: no shell, a time limit, and bounded output. */
