@@ -5,7 +5,7 @@ export { DEFAULT_LIMITS, MAX_LIMITS, NETWORKS, containerArgs, hardeningArgs, isM
 export type { ContainerArgs, SandboxLimits, SandboxRequest } from "./container-args.js";
 export { runProcess } from "./process.js";
 export type { ProcessOptions, ProcessOutcome, ProcessResult, RunProcess } from "./process.js";
-export { detectRuntime } from "./runtime.js";
+export { describeRuntime, detectRuntime } from "./runtime.js";
 export type { Runtime, RuntimeOutcome } from "./runtime.js";
 export { checkNetworks, ensureNetworks } from "./networks.js";
 export type { NetworkOutcome, NetworkState } from "./networks.js";
@@ -21,3 +21,5 @@ export { EGRESS_PROXY_NAME, egressProxyArgs, egressProxyEnv, startEgressProxy, s
 export type { EgressProxyRequest, EgressStartOutcome } from "./egress-container.js";
 export { MODEL_PROXY_NAME, modelProxyArgs, modelProxyUrl, startModelProxy, stopModelProxy } from "./model-container.js";
 export type { ModelProxyEndpoints, ModelProxyRequest, ModelStartOutcome } from "./model-container.js";
+export { hostPathFrom, runtimePath, sharedPath } from "./host-paths.js";
+export type { RuntimePathOutcome } from "./host-paths.js";

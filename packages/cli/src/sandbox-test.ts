@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_LIMITS, detectRuntime, ensureNetworks, runSandbox, type RunProcess } from "@greenwright/sandbox";
+import { DEFAULT_LIMITS, describeRuntime, detectRuntime, ensureNetworks, runSandbox, type RunProcess } from "@greenwright/sandbox";
 
 /** What the self-test needs from the outside world. */
 export interface SandboxTestDeps {
@@ -62,7 +62,7 @@ export async function runSandboxTest(deps: SandboxTestDeps, image: string): Prom
     print(`✗ ${runtime.error}`);
     return 1;
   }
-  print(`✓ Container runtime: rootless ${runtime.value.command}`);
+  print(`✓ Container runtime: ${describeRuntime(runtime.value)}`);
 
   const networks = await ensureNetworks(runtime.value, run);
   if (!networks.ok) {

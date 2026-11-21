@@ -30,6 +30,18 @@ agents:
   builder: { model: claude-haiku-5-5 }
   reviewer: { model: claude-haiku-5-5 }
 `;
+
+/** How the runtime is described on this system: Podman runs in a virtual machine on macOS and Windows. */
+const RUNTIME = process.platform === "darwin" || process.platform === "win32" ? "rootless podman in a virtual machine" : "rootless podman";
+
+/** How doctor says to install Podman on this system. */
+const INSTALL =
+  process.platform === "darwin"
+    ? "brew install podman, then podman machine init and podman machine start"
+    : process.platform === "win32"
+      ? "winget install RedHat.Podman, then podman machine init and podman machine start"
+      : "sudo apt install podman";
+
 const API_KEY = "sk-ant-test-only-not-a-real-key-0123456789";
 
 const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" }, installations_count: 1 };
@@ -106,7 +118,7 @@ describe("runDoctor", () => {
       "✓ GitHub recognises Greenwright (test) (App ID 123456), installed on 1 account(s)",
       "✓ Every agent has a model with known prices (claude-haiku-5-5)",
       "✓ Anthropic API key from ~/.greenwright/anthropic.key, readable by its owner only",
-      "✓ Container runtime: rootless podman",
+      `✓ Container runtime: ${RUNTIME}`,
       "✓ Sandbox networks greenwright-model and greenwright-egress are internal, without DNS",
       "All checks passed.",
     ]);
@@ -207,7 +219,7 @@ describe("runDoctor", () => {
     it("warns when no container runtime is installed", async () => {
       const { deps, printed } = world(200, "24.11.0", { podman: "missing" });
       expect(await runDoctor(deps)).toBe(0);
-      expect(printed).toContain("! No container runtime found; install Podman (for example: sudo apt install podman), since agents run in containers");
+      expect(printed).toContain(`! No container runtime found; install Podman (for example: ${INSTALL}), since agents run in containers`);
     });
 
     it("refuses a container runtime that runs as root", async () => {

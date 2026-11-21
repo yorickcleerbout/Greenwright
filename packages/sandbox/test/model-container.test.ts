@@ -54,6 +54,12 @@ describe("modelProxyArgs", () => {
 });
 
 describe("startModelProxy", () => {
+    it("shares its scripts from Windows through Podman's machine", async () => {
+    const { run, calls } = fakeRuntime();
+    await startModelProxy({ command: "podman", platform: "win32" }, run, { ...REQUEST, scripts: "C:\\Users\\Yoric\\AppData\\Local\\Temp\\greenwright-model" });
+    expect(calls.find((call) => call.startsWith("run "))).toContain("type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-model,target=/proxy,readonly");
+  });
+  
   it("replaces any earlier proxy, connects it to greenwright-model, and finds both of its endpoints", async () => {
     const { run, calls } = fakeRuntime();
     expect(await startModelProxy({ command: "podman" }, run, REQUEST)).toEqual({
