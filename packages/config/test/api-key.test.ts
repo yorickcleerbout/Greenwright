@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makePrivate } from "@greenwright/platform";
-import { IS_WINDOWS, makeReadableByOthers } from "@greenwright/platform/testing";
+import { CAN_SYMLINK_FILES, IS_WINDOWS, makeReadableByOthers } from "@greenwright/platform/testing";
 import { readAnthropicKey } from "../src/index.js";
 
 const KEY = "sk-ant-test-only-not-a-real-key-0123456789";
@@ -70,7 +70,7 @@ describe("readAnthropicKey", () => {
     expect(await readAnthropicKey({}, { home })).toMatchObject({ ok: false, errors: [{ message: expect.stringContaining(message) }] });
   });
 
-  it("refuses a symbolic link, even to a well-protected key", async () => {
+  it.runIf(CAN_SYMLINK_FILES)("refuses a symbolic link, even to a well-protected key", async () => {
     const real = join(home, "real.key");
     await writeFile(real, `${KEY}\n`, { mode: 0o600 });
     const privacy = await makePrivate(real, "file");
