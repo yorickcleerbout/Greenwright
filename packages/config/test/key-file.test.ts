@@ -1,7 +1,9 @@
-import { chmod, mkdir, mkdtemp, rm, open, writeFile, unlink, symlink, readFile, stat, type FileHandle } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { makePrivate } from "@greenwright/platform";
+import { IS_WINDOWS, isPrivate, makeReadableByOthers } from "@greenwright/platform/testing";
 import { readPrivateKey, writeNewPrivateKey } from "../src/index.js";
 
 /** Looks like a GitHub App key to the checks; it is not a real key. */
@@ -18,13 +20,25 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Writes a file into the test's directory with exactly the given permissions. */
+/**
+ * Writes a file into the test's directory with exactly the given permissions:
+ * the mode itself on Linux and macOS; on Windows, which has no modes, a private
+ * access control list when the mode gives others nothing, else one that lets
+ * every account read the file.
+ */
 async function keyFile(name: string, content: string, mode: number): Promise<string> {
   const path = join(dir, name);
   await writeFile(path, content);
-  // A separate chmod, because the mode passed to writeFile is reduced by the
-  // process umask; chmod sets exactly what the test asks for.
-  await chmod(path, mode);
+  if (!IS_WINDOWS) {
+    // A separate chmod, because the mode passed to writeFile is reduced by the
+    // process umask; chmod sets exactly what the test asks for.
+    await chmod(path, mode);
+  } else if ((mode & 0o077) === 0) {
+    const privacy = await makePrivate(path, "file");
+    if (!privacy.ok) throw new Error(privacy.message);
+  } else {
+    await makeReadableByOthers(path, "file");
+  }
   return path;
 }
 
@@ -41,7 +55,7 @@ describe("readPrivateKey", () => {
     expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
   });
 
-    describe("resolves the configured path", () => {
+  describe("resolves the configured path", () => {
     it('expands "~/" to the home directory', async () => {
       await mkdir(join(dir, ".greenwright"));
       await keyFile(".greenwright/app.pem", PEM, 0o600);
@@ -56,21 +70,26 @@ describe("readPrivateKey", () => {
     });
   });
 
-    describe("refuses a key other users could read or own", () => {
-    it.each([0o640, 0o644, 0o604, 0o660, 0o666])("mode %o", async (mode) => {
-      const path = await keyFile("app.pem", PEM, mode);
-      expect(await readPrivateKey(path)).toMatchObject({
-        ok: false,
-        errors: [{ message: expect.stringContaining(`chmod 600 ${path}`) }],
-      });
-    });
+  describe("refuses a key other users could read or own", () => {
+    it.each([0o640, 0o644, 0o604, 0o660, 0o666].map((mode) => [mode.toString(8), mode] as const))(
+      "mode %s",
+      async (_octal, mode) => {
+        const path = await keyFile("app.pem", PEM, mode);
+        expect(await readPrivateKey(path)).toMatchObject({
+          ok: false,
+          errors: [{ message: expect.stringContaining(IS_WINDOWS ? `icacls "${path}"` : `chmod 600 ${path}`) }],
+        });
+      },
+    );
 
-    it("accepts a read-only key (mode 400)", async () => {
+    // Modes and user ids are Linux and macOS ideas; on Windows, the access
+    // control list covers both, and is tested in @greenwright/platform.
+    it.skipIf(IS_WINDOWS)("accepts a read-only key (mode 400)", async () => {
       const path = await keyFile("app.pem", PEM, 0o400);
       expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
     });
 
-    it("refuses a key that belongs to another user", async () => {
+    it.skipIf(IS_WINDOWS)("refuses a key that belongs to another user", async () => {
       const path = await keyFile("app.pem", PEM, 0o600);
       const someoneElse = (process.getuid?.() ?? 0) + 1;
       expect(await readPrivateKey(path, { uid: someoneElse })).toMatchObject({
@@ -80,7 +99,7 @@ describe("readPrivateKey", () => {
     });
   });
 
-    describe("only reads a plain file", () => {
+  describe("only reads a plain file", () => {
     it("refuses a symbolic link, even to a well-protected key", async () => {
       const target = await keyFile("real.pem", PEM, 0o600);
       const link = join(dir, "app.pem");
@@ -101,7 +120,7 @@ describe("readPrivateKey", () => {
     });
   });
 
-    describe("only accepts something that looks like a private key", () => {
+  describe("only accepts something that looks like a private key", () => {
     it("refuses a file larger than 16 KB without reading it", async () => {
       const path = await keyFile("app.pem", PEM + "x".repeat(16_384), 0o600);
       expect(await readPrivateKey(path)).toMatchObject({
@@ -135,7 +154,7 @@ describe("writeNewPrivateKey", () => {
     const path = join(dir, "app.pem");
     expect(await writeNewPrivateKey(path, PEM)).toEqual({ ok: true, value: path });
 
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await isPrivate(path, "file")).toBe(true);
     expect(await readPrivateKey(path)).toEqual({ ok: true, value: PEM });
   });
 
@@ -144,10 +163,9 @@ describe("writeNewPrivateKey", () => {
       ok: true,
       value: join(dir, ".greenwright", "app.pem"),
     });
-    expect((await stat(join(dir, ".greenwright"))).mode & 0o777).toBe(0o700);
+    expect(await isPrivate(join(dir, ".greenwright"), "directory")).toBe(true);
   });
 
-  
   it("never overwrites an existing key", async () => {
     const path = await keyFile("app.pem", "the old key", 0o600);
     expect(await writeNewPrivateKey(path, PEM)).toMatchObject({

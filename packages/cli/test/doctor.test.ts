@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
+import { makePrivate } from "@greenwright/platform";
+import { IS_WINDOWS, makeReadableByOthers } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runDoctor, type DoctorDeps } from "../src/doctor.js";
-import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
 
 /** A fresh RSA key for this test run, in memory. */
 const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
@@ -43,10 +45,17 @@ beforeEach(async () => {
     { home },
   );
   await writeFile(join(home, ".greenwright", "anthropic.key"), `${API_KEY}\n`, { mode: 0o600 });
+  await privateFile(join(home, ".greenwright", "anthropic.key"));
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
+
+/** Makes a file the test wrote private, by this platform's rule; fails the test if it cannot. */
+async function privateFile(path: string): Promise<void> {
+  const privacy = await makePrivate(path, "file");
+  if (!privacy.ok) throw new Error(privacy.message);
+}
 
 /** What the fake container runtime says: rootless or not installed, and how the networks stand. */
 interface FakeRuntime {
@@ -104,19 +113,21 @@ describe("runDoctor", () => {
   });
 
   it("keeps checking after a problem, and reports every one", async () => {
-    await chmod(join(home, ".greenwright"), 0o777);
+    await makeReadableByOthers(join(home, ".greenwright"), "directory");
     const { deps, printed } = world(200, "22.12.0");
 
     expect(await runDoctor(deps)).toBe(1);
     expect(printed.filter((line) => line.startsWith("✗"))).toEqual([
       "✗ Node.js 22.12.0 is too old; Greenwright needs 24 or later",
-      expect.stringContaining("~/.greenwright can be changed by other users (mode 777)"),
+      expect.stringContaining(IS_WINDOWS ? "grants access to other accounts" : "~/.greenwright can be changed by other users (mode 777)"),
     ]);
     expect(printed).toContain("✓ Host config is valid");
     expect(printed.at(-1)).toBe("2 problem(s) found.");
   });
 
-  it("passes with a warning when others can list the directory", async () => {
+  // Listing versus changing is a Linux and macOS idea; on Windows any access
+  // for others is refused, as the test above shows.
+  it.skipIf(IS_WINDOWS)("passes with a warning when others can list the directory", async () => {
     await chmod(join(home, ".greenwright"), 0o755);
     const { deps, printed } = world();
 
@@ -137,7 +148,7 @@ describe("runDoctor", () => {
     const other = new DatabaseSync(join(home, ".greenwright", "state.db"));
     other.exec("PRAGMA user_version = 99");
     other.close();
-    await chmod(join(home, ".greenwright", "state.db"), 0o600);
+    await privateFile(join(home, ".greenwright", "state.db"));
     const { deps, printed } = world();
 
     expect(await runDoctor(deps)).toBe(1);
@@ -146,13 +157,17 @@ describe("runDoctor", () => {
 
   it("warns about a store others can read", async () => {
     await writeFile(join(home, ".greenwright", "state.db"), "");
-    await chmod(join(home, ".greenwright", "state.db"), 0o644);
+    await makeReadableByOthers(join(home, ".greenwright", "state.db"), "file");
     const { deps, printed } = world();
 
     expect(await runDoctor(deps)).toBe(0);
-    expect(printed).toContain(
-      `! Store ~/.greenwright/state.db can be read by other users (mode 644); fix it with: chmod 600 ${join(home, ".greenwright", "state.db")}`,
-    );
+    if (IS_WINDOWS) {
+      expect(printed.find((line) => line.startsWith("! Store ~/.greenwright/state.db:"))).toContain("icacls");
+    } else {
+      expect(printed).toContain(
+        `! Store ~/.greenwright/state.db can be read by other users (mode 644); fix it with: chmod 600 ${join(home, ".greenwright", "state.db")}`,
+      );
+    }
   });
 
   it("reports GitHub's refusal of the App's key", async () => {
@@ -160,7 +175,7 @@ describe("runDoctor", () => {
     expect(await runDoctor(deps)).toBe(1);
     expect(printed.some((line) => line.startsWith("✗") && line.includes("401"))).toBe(true);
   });
-  
+
   describe("what agent runs need", () => {
     it("warns, without failing, when agents have no model and there is no API key yet", async () => {
       await rm(join(home, ".greenwright", "config.yml"));
@@ -182,11 +197,11 @@ describe("runDoctor", () => {
     });
 
     it("refuses an API key file others can read", async () => {
-      await chmod(join(home, ".greenwright", "anthropic.key"), 0o644);
+      await makeReadableByOthers(join(home, ".greenwright", "anthropic.key"), "file");
       const { deps, printed } = world();
 
       expect(await runDoctor(deps)).toBe(1);
-      expect(printed.find((line) => line.startsWith("✗ Anthropic API key"))).toContain("chmod 600");
+      expect(printed.find((line) => line.startsWith("✗ Anthropic API key"))).toContain(IS_WINDOWS ? "icacls" : "chmod 600");
     });
 
     it("warns when no container runtime is installed", async () => {

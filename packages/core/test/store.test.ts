@@ -1,7 +1,8 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isPrivate } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openStore, type Store } from "../src/index.js";
 
@@ -117,10 +118,10 @@ describe("openStore", () => {
     it("creates the file so that only its owner can read it", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
-      expect((await stat(path)).mode & 0o777).toBe(0o600);
+      expect(await isPrivate(path, "file")).toBe(true);
     });
 
-        it("creates a new store with the current layout, version 3", async () => {
+    it("creates a new store with the current layout, version 3", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
 
@@ -178,7 +179,7 @@ describe("openStore", () => {
       reopened.close();
     });
   });
-  
+
   describe("issue keys", () => {
     it("treats repository names in any case as the same repository, as GitHub does", async () => {
       const store = await mustOpen(":memory:");
@@ -198,7 +199,7 @@ describe("openStore", () => {
       store.close();
     });
   });
-  
+
   describe("leases", () => {
     const MINUTE = 60_000;
 
@@ -336,7 +337,7 @@ describe("openStore", () => {
       store.close();
     });
   });
-  
+
   describe("the comment cursor", () => {
     it("moves forward past handled comments, and is remembered", async () => {
       const store = await mustOpen(":memory:");

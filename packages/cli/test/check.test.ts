@@ -1,8 +1,9 @@
 import { generateKeyPairSync, verify } from "node:crypto";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import { IS_WINDOWS, makeReadableByOthers } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCheck, type CheckDeps } from "../src/check.js";
 
@@ -129,11 +130,11 @@ describe("runCheck", () => {
   });
 
   it("refuses a key other users can read, without calling GitHub", async () => {
-    await chmod(join(home, ".greenwright", "app.pem"), 0o644);
+    await makeReadableByOthers(join(home, ".greenwright", "app.pem"), "file");
     const github = fakeGitHub();
 
     expect(await runCheck(github.deps)).toBe(1);
-    expect(github.printed.join("\n")).toContain("chmod 600");
+    expect(github.printed.join("\n")).toContain(IS_WINDOWS ? "icacls" : "chmod 600");
     expect(github.requests).toEqual([]);
   });
 
@@ -144,7 +145,6 @@ describe("runCheck", () => {
     expect(github.printed.join("\n")).toContain("clock");
   });
 
-  
   describe("with --repo", () => {
     const SHOP = { owner: "acme", name: "shop" };
 

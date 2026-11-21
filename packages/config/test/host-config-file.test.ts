@@ -2,8 +2,9 @@ import fc from "fast-check";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isPrivate } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parseHostConfig, renderHostConfig, writeNewHostConfig, privateKeyPathFrom, readHostConfig } from "../src/index.js";
+import { parseHostConfig, privateKeyPathFrom, readHostConfig, renderHostConfig, writeNewHostConfig } from "../src/index.js";
 
 describe("renderHostConfig", () => {
   it("writes a complete host config that parseHostConfig accepts", () => {
@@ -32,7 +33,6 @@ describe("renderHostConfig", () => {
   });
 });
 
-
 describe("writeNewHostConfig", () => {
   /** A fresh, empty temporary directory for each test, deleted afterwards. */
   let dir: string;
@@ -49,7 +49,7 @@ describe("writeNewHostConfig", () => {
     const path = join(dir, ".greenwright", "config.yml");
     expect(await writeNewHostConfig("~/.greenwright/config.yml", text, { home: dir })).toEqual({ ok: true, value: path });
     expect(await readFile(path, "utf8")).toBe(text);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await isPrivate(path, "file")).toBe(true);
   });
 
   it("never overwrites an existing config", async () => {

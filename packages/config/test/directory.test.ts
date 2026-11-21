@@ -1,6 +1,8 @@
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makePrivate } from "@greenwright/platform";
+import { IS_WINDOWS, makeReadableByOthers } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkPrivateDirectory } from "../src/index.js";
 
@@ -12,10 +14,22 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** Creates ~/.greenwright with exactly `mode` (mkdir's mode is reduced by the umask, so chmod after). */
+/**
+ * Creates ~/.greenwright with exactly `mode` (mkdir's mode is reduced by the
+ * umask, so chmod after). On Windows, which has no modes: a private access
+ * control list when the mode gives others nothing, else one open to everyone.
+ */
 async function makeDirectory(mode: number): Promise<void> {
-  await mkdir(join(home, ".greenwright"));
-  await chmod(join(home, ".greenwright"), mode);
+  const path = join(home, ".greenwright");
+  await mkdir(path);
+  if (!IS_WINDOWS) {
+    await chmod(path, mode);
+  } else if ((mode & 0o077) === 0) {
+    const privacy = await makePrivate(path, "directory");
+    if (!privacy.ok) throw new Error(privacy.message);
+  } else {
+    await makeReadableByOthers(path, "directory");
+  }
 }
 
 describe("checkPrivateDirectory", () => {
@@ -30,18 +44,20 @@ describe("checkPrivateDirectory", () => {
   ])("refuses a directory %s, and says how to fix it", async (_description, mode) => {
     await makeDirectory(mode);
     expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([
-      { level: "error", message: expect.stringContaining(`chmod 700 ${join(home, ".greenwright")}`) },
+      { level: "error", message: expect.stringContaining(IS_WINDOWS ? `icacls "${join(home, ".greenwright")}"` : `chmod 700 ${join(home, ".greenwright")}`) },
     ]);
   });
 
-  it("warns about a directory others can list", async () => {
+  // Listing versus changing, and user ids, are Linux and macOS ideas; on
+  // Windows any access for others is refused (tested in @greenwright/platform).
+  it.skipIf(IS_WINDOWS)("warns about a directory others can list", async () => {
     await makeDirectory(0o755);
     expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([
       { level: "warning", message: expect.stringContaining("mode 755") },
     ]);
   });
 
-  it("refuses a directory that belongs to another user", async () => {
+  it.skipIf(IS_WINDOWS)("refuses a directory that belongs to another user", async () => {
     await makeDirectory(0o700);
     const someoneElse = (process.getuid?.() ?? 1000) + 1;
     expect(await checkPrivateDirectory("~/.greenwright", { home, uid: someoneElse })).toEqual([
