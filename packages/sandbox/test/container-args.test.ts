@@ -82,6 +82,11 @@ describe("containerArgs", () => {
     ]);
   });
   
+  it("mounts folders with the names people give them: spaces, accents, apostrophes and ~", () => {
+    const args = argsOf({ ...BUILDER, workspace: "/mnt/c/Users/Jan Peeters/RUNNER~1/Zoë's work" });
+    expect(args).toContain("type=bind,source=/mnt/c/Users/Jan Peeters/RUNNER~1/Zoë's work,target=/workspace");
+  });
+
   describe("refuses a request that is not exactly as expected", () => {
     it.each<[string, object]>([
       ["an image without a digest", { image: "ghcr.io/greenwright/node:latest" }],
@@ -89,6 +94,8 @@ describe("containerArgs", () => {
       ["a name outside Greenwright's", { name: "web-server" }],
       ["no command", { command: [] }],
       ["a workspace path with a comma, which could add mount options", { workspace: "/srv/ws,readonly=false" }],
+      ["a workspace path with a double quote, which the runtime reads as CSV", { workspace: '/srv/"ws' }],
+      ["a workspace path with a line break", { workspace: "/srv/ws\nx" }],
       ["a relative workspace path", { workspace: "srv/ws" }],
       ["a workspace path that climbs out", { workspace: "/srv/ws/../../etc" }],
       ["no workspace for a profile that needs one", { workspace: undefined }],

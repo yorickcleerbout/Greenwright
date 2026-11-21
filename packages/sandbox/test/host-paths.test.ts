@@ -14,6 +14,12 @@ describe("runtimePath", () => {
     expect(runtimePath("E:\\Development\\Greenwright\\", "win32")).toEqual({ ok: true, value: "/mnt/e/Development/Greenwright" });
   });
 
+  it("keeps the folder names Windows gives users and short paths: spaces, accents and ~", () => {
+    expect(runtimePath("C:\\Users\\Jan Peeters\\AppData\\Local\\Temp\\greenwright-x", "win32")).toMatchObject({ value: "/mnt/c/Users/Jan Peeters/AppData/Local/Temp/greenwright-x" });
+    expect(runtimePath("C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\g", "win32")).toMatchObject({ value: "/mnt/c/Users/RUNNER~1/AppData/Local/Temp/g" });
+    expect(runtimePath("C:\\Users\\Zoë\\work", "win32")).toMatchObject({ value: "/mnt/c/Users/Zoë/work" });
+  });
+
   it.each([
     ["a network share", "\\\\fileserver\\share\\repo"],
     ["a relative path", "repo\\src"],
