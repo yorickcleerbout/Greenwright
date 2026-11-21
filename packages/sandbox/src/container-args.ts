@@ -49,12 +49,17 @@ const SANDBOX_USER = "10001:10001";
 const NAME = /^greenwright-[a-z0-9-]{1,48}$/;
 const PINNED_IMAGE = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*@sha256:[0-9a-f]{64}$/;
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
+
 /**
- * A host path that is safe inside a --mount option: absolute, without commas
- * (which would start a new option, such as ",readonly=false") or "=" signs,
- * and without "." or ".." segments.
+ * A host path that is safe inside a --mount option: absolute, made of folder
+ * names as people give them (letters in any script, digits, spaces, "~" and
+ * the punctuation of ordinary file names), but without commas (which would
+ * start a new option, such as ",readonly=false"), "=" signs, double quotes
+ * (the runtime reads the option as CSV; an apostrophe, as in O'Brien, is
+ * fine), backslashes, colons or control characters, and without "." or ".."
+ * segments (checked in isMountSource).
  */
-const MOUNT_SOURCE = /^\/(?:[A-Za-z0-9._@+-]+\/)*[A-Za-z0-9._@+-]+$/;
+const MOUNT_SOURCE = /^\/(?:[^\0-\x1f\x7f,="\\:/]+\/)*[^\0-\x1f\x7f,="\\:/]+$/u;
 
 /**
  * The arguments for `podman run`, after the word "run". Refuses a request
