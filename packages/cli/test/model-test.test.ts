@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderHostConfig, writeNewHostConfig } from "@greenwright/config";
+import { makePrivate } from "@greenwright/platform";
 import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runModelTest } from "../src/model-test.js";
@@ -32,6 +33,8 @@ agents:
 `;
   await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + settings, { home });
   await writeFile(join(home, ".greenwright", "anthropic.key"), "sk-ant-from-the-key-file-0123456789\n", { mode: 0o600 });
+  const privacy = await makePrivate(join(home, ".greenwright", "anthropic.key"), "file");
+  if (!privacy.ok) throw new Error(privacy.message);
 }
 const SOUND = ["key=absent", "wrong-token=401", "answer=200", "direct=blocked"];
 
@@ -120,7 +123,7 @@ describe("runModelTest", () => {
     expect(world.printed).toEqual([expect.stringContaining("set ANTHROPIC_API_KEY")]);
     expect(world.calls).toEqual([]);
   });
-  
+
   describe("from the host configuration", () => {
     it("takes the key from the key file, and the intake agent's model and prices from the host config", async () => {
       await configuredHome();

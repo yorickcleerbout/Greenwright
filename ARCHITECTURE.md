@@ -647,6 +647,7 @@ greenwright/
 │   ├── commands/       # slash-command parser and permission checks
 │   ├── policy/         # diff policy, dependency policy, tighten-only config merge (no I/O)
 │   ├── config/         # zod schemas, JSON Schema export, presets, migrations
+│   ├── platform/       # what differs between Linux, macOS and Windows: private files, ACLs (ADR-0015)
 │   ├── events/         # polling and webhook event sources
 │   ├── github/         # App auth, token minting, Octokit client, Git Data API commits, check runs
 │   ├── onboarding/     # ecosystem detection, onboarding PR, doctor checks
@@ -728,7 +729,7 @@ Greenwright itself is developed test-first.
 - **Model prices and keys in the host config.** The model proxy needs a price for every model; the self-test takes them as flags. Running agents needs them from the host config, with the API key from a private file or the environment (never the repository).
 - **The key in the proxy's environment.** The API key reaches the model proxy container as an environment variable, readable by the same user through the runtime (`podman inspect`). Podman secrets would keep it out of the container's configuration.
 - **Egress allowlist in the host config.** The egress proxy uses a built-in list of registries (npm, PyPI, Maven Central, the Go module proxy, NuGet); a host config setting for private registries is still to come.
-- **Native macOS and Windows support** ([ADR-0015](docs/adr/0015-platform-model.md)). CI runs on all three systems; macOS and Windows become supported when their jobs pass and are required. Still to build: private files through access control lists on Windows, symbolic-link protection without `O_NOFOLLOW`, the container runtime inside a virtual machine (paths, networks), and the self-tests on each system.
+- **Native macOS and Windows support** ([ADR-0015](docs/adr/0015-platform-model.md)). CI runs on all three systems; macOS and Windows become supported when their jobs pass and are required. Built: private files through access control lists on Windows (`@greenwright/platform`), and symbolic-link protection without `O_NOFOLLOW`. Still to build: the container runtime inside a virtual machine (paths, networks), and the self-tests on each system.
 - **JWT issuer.** GitHub recommends the App's client ID as the JWT `iss`; Greenwright uses the App ID, which GitHub also accepts. Storing the client ID from the manifest exchange would allow the switch.
 - **Rate-limit headers.** `watch` backs off after any failure (one minute, doubling to 15 minutes, as GitHub advises when no `retry-after` is given). Honouring `retry-after` and `x-ratelimit-reset` to the second needs response headers passed through `listLabelledIssues`.
 - **More than 100 labelled issues.** `listLabelledIssues` reads the first page only; following GitHub's `Link` headers is needed beyond that.

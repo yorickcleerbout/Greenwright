@@ -2,7 +2,8 @@
 // The store is a cache (ADR-0007): GitHub stays the source of truth, and a
 // deleted store can be rebuilt from it. Uses Node's built-in node:sqlite, so
 // there is no native add-on to compile and no install script to run.
-import { open } from "node:fs/promises";
+import { open, lstat } from "node:fs/promises";
+import { makePrivate } from "@greenwright/platform";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { IssueStateSchema } from "./state-schema.js";
@@ -123,8 +124,20 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
     // Create the file for its owner only before SQLite opens it, so it is
     // never readable by others: it names the repositories Greenwright serves.
     // "a" creates the file if it is missing and leaves an existing one alone.
+    // On Windows the mode means nothing, so a new store gets a private access
+    // control list before anything is written to it (ADR-0015).
     try {
+      const existed = await lstat(path).then(
+        () => true,
+        () => false,
+      );
       await (await open(path, "a", 0o600)).close();
+      if (!existed && process.platform === "win32") {
+        const privacy = await makePrivate(path, "file");
+        if (!privacy.ok) {
+          return fail(`cannot make the store at ${path} private: ${privacy.message}`);
+        }
+      }
     } catch (error) {
       return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
     }

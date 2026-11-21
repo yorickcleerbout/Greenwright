@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isPrivate } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addRepoToHostConfig, readHostConfig, renderHostConfig, writeNewHostConfig } from "../src/index.js";
 
@@ -22,7 +23,7 @@ describe("addRepoToHostConfig", () => {
 
     const config = await readHostConfig("~/.greenwright/config.yml", { home });
     expect(config.ok && config.value.repos).toEqual({ "acme/shop": { allowed_providers: ["anthropic"] } });
-    expect((await stat(join(home, ".greenwright", "config.yml"))).mode & 0o777).toBe(0o600);
+    expect(await isPrivate(join(home, ".greenwright", "config.yml"), "file")).toBe(true);
   });
 
   it("leaves no temporary file behind", async () => {

@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseHostConfig } from "@greenwright/config";
+import { isPrivate } from "@greenwright/platform/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runInit, type InitDeps } from "../src/init.js";
 
@@ -64,7 +65,7 @@ describe("runInit", () => {
 
     const keyPath = join(home, ".greenwright", "app.pem");
     expect(await readFile(keyPath, "utf8")).toBe(PEM);
-    expect((await stat(keyPath)).mode & 0o777).toBe(0o600);
+    expect(await isPrivate(keyPath, "file")).toBe(true);
 
     const config = parseHostConfig(await readFile(join(home, ".greenwright", "config.yml"), "utf8"));
     expect(config).toMatchObject({
