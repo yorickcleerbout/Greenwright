@@ -6,6 +6,7 @@
 import { isIP } from "node:net";
 import { NETWORKS, hardeningArgs, isMountSource, isPinnedImage, type ContainerArgs } from "./container-args.js";
 import { EGRESS_PROXY_PORT } from "./egress-scripts.js";
+import { sharedPath } from "./host-paths.js";
 import type { RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
 
@@ -84,7 +85,12 @@ const START_TIMEOUT_MS = 60_000;
  * greenwright-egress, where sandboxes reach it. Never throws.
  */
 export async function startEgressProxy(runtime: Runtime, run: RunProcess, request: EgressProxyRequest): Promise<EgressStartOutcome> {
-  const args = egressProxyArgs(request);
+    // The scripts as the runtime sees them: on Windows, through Podman's machine.
+  const scripts = sharedPath(runtime, request.scripts);
+  if (!scripts.ok) {
+    return { ok: false, error: scripts.error };
+  }
+  const args = egressProxyArgs({ ...request, scripts: scripts.value });
   if (!args.ok) {
     return args;
   }

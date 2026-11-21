@@ -1,6 +1,7 @@
 // Running one sandbox: the hardened arguments from containerArgs, a wall-clock
 // limit, and cleanup that always happens.
 import { containerArgs, type SandboxRequest } from "./container-args.js";
+import { sharedPath } from "./host-paths.js";
 import type { ProcessResult, RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
 
@@ -21,7 +22,21 @@ export async function runSandbox(
   run: RunProcess,
   options: { readonly timeoutMs: number },
 ): Promise<SandboxOutcome> {
-  const args = containerArgs(request);
+    // The checkout and the dependencies as the runtime sees them: on Windows,
+  // through Podman's machine (ADR-0015). Translated paths are checked again
+  // by containerArgs, like every mount.
+  const shared: { workspace?: string; dependencies?: string } = {};
+  for (const key of ["workspace", "dependencies"] as const) {
+    const path = request[key];
+    if (path !== undefined) {
+      const translated = sharedPath(runtime, path);
+      if (!translated.ok) {
+        return { ok: false, error: translated.error };
+      }
+      shared[key] = translated.value;
+    }
+  }
+  const args = containerArgs({ ...request, ...shared });
   if (!args.ok) {
     return args;
   }

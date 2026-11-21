@@ -5,6 +5,7 @@
 // /mnt/c, so C:\Users\me\x becomes /mnt/c/Users/me/x. The translated path is
 // checked again with the same rule as every mount (isMountSource).
 import { isMountSource } from "./container-args.js";
+import type { Runtime } from "./runtime.js";
 
 /** A path the runtime can mount, or why there is none. */
 export type RuntimePathOutcome = { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string };
@@ -43,4 +44,9 @@ export function hostPathFrom(path: string, platform: NodeJS.Platform): string {
     return path;
   }
   return `${(mounted[1] ?? "").toUpperCase()}:\\${(mounted[2] ?? "").split("/").join("\\")}`;
+}
+
+/** The path under which `runtime` sees `hostPath` (see runtimePath); a runtime without a platform is on Linux. */
+export function sharedPath(runtime: Runtime, hostPath: string): RuntimePathOutcome {
+  return runtimePath(hostPath, runtime.platform ?? "linux");
 }

@@ -21,5 +21,5 @@ export { EGRESS_PROXY_NAME, egressProxyArgs, egressProxyEnv, startEgressProxy, s
 export type { EgressProxyRequest, EgressStartOutcome } from "./egress-container.js";
 export { MODEL_PROXY_NAME, modelProxyArgs, modelProxyUrl, startModelProxy, stopModelProxy } from "./model-container.js";
 export type { ModelProxyEndpoints, ModelProxyRequest, ModelStartOutcome } from "./model-container.js";
-export { hostPathFrom, runtimePath } from "./host-paths.js";
+export { hostPathFrom, runtimePath, sharedPath } from "./host-paths.js";
 export type { RuntimePathOutcome } from "./host-paths.js";

@@ -8,6 +8,7 @@ import { isIP } from "node:net";
 import { MODEL_ADMIN_PORT, MODEL_PROXY_PORT, type ModelPrice } from "@greenwright/proxy";
 import { NETWORKS, hardeningArgs, isMountSource, isPinnedImage, type ContainerArgs } from "./container-args.js";
 import type { RunProcess } from "./process.js";
+import { sharedPath } from "./host-paths.js";
 import type { Runtime } from "./runtime.js";
 
 /** The proxy container's name. */
@@ -107,7 +108,12 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest): Co
  * contains the key or the secret.
  */
 export async function startModelProxy(runtime: Runtime, run: RunProcess, request: ModelProxyRequest): Promise<ModelStartOutcome> {
-  const args = modelProxyArgs(runtime, request);
+    // The scripts as the runtime sees them: on Windows, through Podman's machine.
+  const scripts = sharedPath(runtime, request.scripts);
+  if (!scripts.ok) {
+    return { ok: false, error: scripts.error };
+  }
+  const args = modelProxyArgs(runtime, { ...request, scripts: scripts.value });
   if (!args.ok) {
     return args;
   }
