@@ -4,8 +4,13 @@
 import type { RunProcess } from "./process.js";
 
 /** The runtime to use: its command, which takes the same `run` arguments either way. */
+/** The runtime to use: its command, which takes the same `run` arguments either way. */
 export interface Runtime {
   readonly command: "podman" | "docker";
+  /** The system Greenwright runs on, which decides how host paths are shared (ADR-0015). Absent: Linux. */
+  readonly platform?: NodeJS.Platform;
+  /** False only for Docker on macOS, which runs as root inside its virtual machine. Absent: rootless. */
+  readonly rootless?: boolean;
 }
 
 /** The runtime, or why there is none Greenwright will use. */
@@ -19,7 +24,7 @@ const INFO_TIMEOUT_MS = 15_000;
  * Docker. An installed runtime that is not rootless is refused, not skipped:
  * quietly falling back to another one would hide the problem. Never throws.
  */
-export async function detectRuntime(run: RunProcess): Promise<RuntimeOutcome> {
+export async function detectRuntime(run: RunProcess, _platform: NodeJS.Platform = process.platform): Promise<RuntimeOutcome> {
   const podman = await run("podman", ["info", "--format", "{{.Host.Security.Rootless}}"], { timeoutMs: INFO_TIMEOUT_MS });
   if (podman.ok) {
     if (podman.value.exitCode !== 0) {
@@ -46,4 +51,13 @@ export async function detectRuntime(run: RunProcess): Promise<RuntimeOutcome> {
 /** The first line of a runtime's error output, enough to recognise the problem. */
 function firstLine(text: string): string {
   return text.trim().split("\n")[0] ?? "";
+}
+
+/**
+ * How the runtime isolates containers, for messages.
+ *
+ * Stub: describes nothing.
+ */
+export function describeRuntime(_runtime: Runtime): string {
+  return "";
 }
