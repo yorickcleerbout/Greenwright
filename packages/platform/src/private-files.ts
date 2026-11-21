@@ -13,10 +13,19 @@ export interface PlatformOptions {
 }
 
 /**
- * Makes `path` private to the current user.
- *
- * Stub: changes nothing.
+ * Makes `path` private to the current user: mode 600 for a file and 700 for
+ * a directory on Linux and macOS; on Windows, an access control list for the
+ * user only, inheriting nothing. Meant for what Greenwright has just created.
+ * Never throws.
  */
-export async function makePrivate(_path: string, _kind: "file" | "directory", _options: PlatformOptions = {}): Promise<PrivacyResult> {
-  return { ok: false, message: "not implemented yet" };
+export async function makePrivate(path: string, kind: "file" | "directory", options: PlatformOptions = {}): Promise<PrivacyResult> {
+  if ((options.platform ?? process.platform) === "win32") {
+    return restrictToUser(path, kind, options.exec ?? execFileProcess);
+  }
+  try {
+    await chmod(path, kind === "file" ? 0o600 : 0o700);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: `cannot make ${path} private: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
