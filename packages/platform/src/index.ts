@@ -1,0 +1,3 @@
+// Public entry point of @greenwright/platform: what differs between Linux, macOS and Windows (ADR-0015).
+export { ADMINISTRATORS_SID, SYSTEM_SID, judgeAcl, parseAclReport } from "./acl.js";
+export type { AclReport, PrivacyResult } from "./acl.js";

@@ -221,6 +221,9 @@ importers:
       '@greenwright/github':
         specifier: workspace:*
         version: link:../github
+      '@greenwright/platform':
+        specifier: workspace:*
+        version: link:../platform
       '@greenwright/policy':
         specifier: workspace:*
         version: link:../policy
@@ -235,6 +238,9 @@ importers:
 
   packages/config:
     dependencies:
+      '@greenwright/platform':
+        specifier: workspace:*
+        version: link:../platform
       '@greenwright/policy':
         specifier: workspace:*
         version: link:../policy
@@ -250,6 +256,9 @@ importers:
       '@greenwright/commands':
         specifier: workspace:*
         version: link:../commands
+      '@greenwright/platform':
+        specifier: workspace:*
+        version: link:../platform
       '@greenwright/policy':
         specifier: workspace:*
         version: link:../policy
@@ -265,6 +274,8 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/platform: {}
 
   packages/policy: {}
 
