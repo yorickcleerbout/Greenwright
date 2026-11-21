@@ -1,0 +1,34 @@
+# 0015. Linux, macOS and Windows: one platform model
+
+- Status: Accepted
+- Date: 2026-11-21
+- Supersedes: the open item "Windows hosts: supported only through WSL2 at v1"
+
+## Context
+
+Greenwright was built and tested on Linux (including WSL2). Its security rests on a few assumptions that hold there but not everywhere: files holding secrets are protected by Unix permission bits and owners; `O_NOFOLLOW` refuses symbolic links when a secret is opened; containers run on a rootless runtime that shares the host's kernel. The maintainer wants Greenwright to run natively on Linux, macOS and Windows, with its files in `.greenwright` in the user's home directory on each.
+
+## Decision
+
+- **One home, everywhere.** `~/.greenwright` means `.greenwright` in the directory Node.js reports as the user's home (`os.homedir()`): `/home/<user>` on Linux, `/Users/<user>` on macOS, `C:\Users\<user>` on Windows. WSL2 counts as Linux, with its own home.
+- **"Private" is defined per platform, with the same meaning:** only the user running Greenwright can read or change a secret.
+  - Linux and macOS: the existing checks (owner is the current user; no permission bits for group or others; the directory not writable by others).
+  - Windows: the file's or directory's access control list grants access to the current user only, apart from the operating system's own accounts (SYSTEM and the Administrators group, who can take any file anyway); inheritance from the parent folder is switched off. Greenwright creates secrets with exactly that list and refuses any file whose list grants anyone else access.
+- **No symbolic links for secrets, on every platform.** Where `O_NOFOLLOW` exists, it is used. On Windows, a secret is refused if it is a symbolic link or junction, and the file that was opened must be the file that was checked (same volume and file id), so it cannot be swapped in between.
+- **A container escape must never land with root on the host.** On Linux this means a rootless runtime, as before. On macOS and Windows, Podman and Docker run containers inside a Linux virtual machine; there, the virtual machine is the wall between a container and the host, and a rootless runtime inside it is preferred. The hardening of every container (unprivileged user, no capabilities, read-only system, internal networks without DNS, the proxies) is the same on every platform.
+- **Host paths are translated, never trusted.** Paths that are mounted into containers are converted to the form the runtime's virtual machine understands, and checked again after conversion with the same rules as on Linux.
+- **Every platform is proven in CI.** The test suite runs on Linux, macOS and Windows. Tests that exercise a platform's own mechanism (permission bits, access control lists) run on that platform; everything else runs everywhere. A platform becomes supported when its CI job is required for merging.
+
+## Consequences
+
+- Positive: Greenwright runs where its users work, without WSL as a requirement on Windows.
+- Positive: the security rules keep one meaning, written down once, with a separate, tested mechanism per platform.
+- Negative: Windows access control lists can only be read and changed through Windows' own tools (Node.js has no API for them), so Greenwright runs `icacls` for that, and must parse its output carefully.
+- Negative: on macOS and Windows, the container runtime is a virtual machine that must be set up (`podman machine init`, or Docker Desktop), and mount paths depend on how that machine shares the host's files.
+- Negative: until a platform's CI job is green and required, that platform is not supported, whatever the code does.
+
+## Alternatives considered
+
+- **WSL2 only on Windows** (the earlier plan): simpler, but leaves Windows users outside WSL unserved, and was not what the maintainer wants.
+- **Skipping the permission checks on Windows:** would leave secrets readable by any program of any user on the machine. Refused.
+- **A Node.js package for Windows access control lists:** adds a native dependency, compiled per platform, to the most security-sensitive code. `icacls` ships with every Windows version Greenwright supports.
