@@ -37,9 +37,23 @@ describe("readAcl", () => {
     expect(JSON.stringify(call?.args)).not.toContain("Yoric");
   });
 
-  it("encodes the script as UTF-16LE in base64, as PowerShell expects", () => {
+    it("encodes the script as UTF-16LE in base64, as PowerShell expects", () => {
     expect(Buffer.from(encodeCommand(ACL_SCRIPT), "base64").toString("utf16le")).toBe(ACL_SCRIPT);
-    expect(ACL_SCRIPT).toContain("Get-Acl -LiteralPath $env:GREENWRIGHT_ACL_PATH");
+    expect(ACL_SCRIPT).toContain("$env:GREENWRIGHT_ACL_PATH");
+  });
+
+  it("uses .NET only, no cmdlets, so a PowerShell 7 module path in the environment cannot break it", () => {
+    // Started from PowerShell 7, Windows PowerShell inherits PSModulePath and
+    // then fails to load its own modules, such as the one with Get-Acl.
+    for (const cmdlet of ["Get-Acl", "Get-Item", "ConvertTo-Json", "Write-Output", "Write-Error"]) {
+      expect(ACL_SCRIPT).not.toContain(cmdlet);
+    }
+    expect(ACL_SCRIPT).toContain("GetAccessControl");
+  });
+
+  it("reports PowerShell's own error message, as plain text", async () => {
+    const exec: Exec = async () => ({ ok: true, value: { exitCode: 1, stdout: "", stderr: "Could not find file 'C:\\missing.pem'.\r\n" } });
+    expect(await readAcl(PATH, exec)).toEqual({ ok: false, message: `cannot read the permissions of ${PATH}: Could not find file 'C:\\missing.pem'.` });
   });
 
   it("reports an answer it cannot read, rather than guessing", async () => {

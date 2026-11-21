@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makePrivate } from "@greenwright/platform";
-import { IS_WINDOWS, isPrivate, makeReadableByOthers } from "@greenwright/platform/testing";
+import { CAN_SYMLINK_FILES, IS_WINDOWS, isPrivate, makeReadableByOthers } from "@greenwright/platform/testing";
 import { readPrivateKey, writeNewPrivateKey } from "../src/index.js";
 
 /** Looks like a GitHub App key to the checks; it is not a real key. */
@@ -100,7 +100,7 @@ describe("readPrivateKey", () => {
   });
 
   describe("only reads a plain file", () => {
-    it("refuses a symbolic link, even to a well-protected key", async () => {
+    it.runIf(CAN_SYMLINK_FILES)("refuses a symbolic link, even to a well-protected key", async () => {
       const target = await keyFile("real.pem", PEM, 0o600);
       const link = join(dir, "app.pem");
       await symlink(target, link);
@@ -175,7 +175,7 @@ describe("writeNewPrivateKey", () => {
     expect(await readFile(path, "utf8")).toBe("the old key");
   });
 
-  it("refuses a symbolic link, even one pointing nowhere, and creates nothing", async () => {
+  it.runIf(CAN_SYMLINK_FILES)("refuses a symbolic link, even one pointing nowhere, and creates nothing", async () => {
     const link = join(dir, "app.pem");
     const target = join(dir, "somewhere-else.pem");
     await symlink(target, link);

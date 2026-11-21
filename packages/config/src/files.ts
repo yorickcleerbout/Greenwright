@@ -45,6 +45,22 @@ export async function createNewFile(path: string, content: string, mode: number,
     return describeOpenError(dirname(path), error);
   }
 
+  // On Windows, "wx" follows a symbolic link that points nowhere and creates
+  // the file it points to. So anything already at the path, a link included,
+  // is refused before the file is created; and below, the file that was
+  // created must be the one now at the path.
+  if (process.platform === "win32") {
+    try {
+      await lstat(path);
+      return `${path} already exists; Greenwright never overwrites ${what} (move the old one away first)`;
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (code !== "ENOENT") {
+        return describeOpenError(path, error);
+      }
+    }
+  }
+
   let handle: FileHandle;
   try {
     // "wx": create the file, and fail if anything at all already exists at
@@ -60,9 +76,17 @@ export async function createNewFile(path: string, content: string, mode: number,
     return describeOpenError(path, error);
   }
 
-    // On Windows the mode means nothing either: the file is made private before
+     // On Windows the mode means nothing either: the file is made private before
   // anything is written to it, so its content is never readable by others.
+  // First, the path must still name the file that was just created (same
+  // volume and file id, and no link), so icacls changes that file only.
   if (process.platform === "win32") {
+    const opened = await handle.stat({ bigint: true });
+    const atPath = await lstat(path, { bigint: true }).catch(() => undefined);
+    if (atPath === undefined || atPath.isSymbolicLink() || atPath.dev !== opened.dev || atPath.ino !== opened.ino) {
+      await handle.close();
+      return `${path} was replaced while Greenwright was creating it; try again`;
+    }
     const privacy = await makePrivate(path, "file");
     if (!privacy.ok) {
       await handle.close();

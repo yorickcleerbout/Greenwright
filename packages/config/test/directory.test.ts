@@ -67,7 +67,8 @@ describe("checkPrivateDirectory", () => {
 
   it("refuses a symbolic link, even to a private directory", async () => {
     await mkdir(join(home, "elsewhere"), { mode: 0o700 });
-    await symlink(join(home, "elsewhere"), join(home, ".greenwright"));
+    // On Windows a junction: a link to a directory that needs no privilege.
+    await symlink(join(home, "elsewhere"), join(home, ".greenwright"), IS_WINDOWS ? "junction" : undefined);
     expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([
       { level: "error", message: expect.stringContaining("symbolic link") },
     ]);
