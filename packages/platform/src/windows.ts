@@ -18,17 +18,28 @@ export type Exec = (file: string, args: readonly string[], env: Readonly<Record<
  * The PowerShell script that reports a path's access control list as JSON:
  * the current user, the owner and every rule, all as SIDs, and whether the
  * list inherits from its folder. The path comes from GREENWRIGHT_ACL_PATH.
+ *
+ * It uses .NET only, never a cmdlet: started from PowerShell 7, Windows
+ * PowerShell inherits PS7's PSModulePath and then fails to load its own
+ * modules (the one with Get-Acl, the one with ConvertTo-Json). The JSON is
+ * built by hand from SIDs and fixed words, which parseAclReport checks. An
+ * error is written to the error stream as plain text, not as the CLIXML that
+ * PowerShell uses for errors when its output is not a console.
  */
 export const ACL_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
-  "$type = [System.Security.Principal.SecurityIdentifier]",
-  "$acl = Get-Acl -LiteralPath $env:GREENWRIGHT_ACL_PATH",
-  "[pscustomobject]@{",
-  "  user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-  "  owner = $acl.GetOwner($type).Value",
-  "  protected = $acl.AreAccessRulesProtected",
-  "  rules = @($acl.GetAccessRules($true, $true, $type) | ForEach-Object { [pscustomobject]@{ sid = $_.IdentityReference.Value; type = [string]$_.AccessControlType } })",
-  "} | ConvertTo-Json -Compress -Depth 3",
+  "try {",
+  "  $path = $env:GREENWRIGHT_ACL_PATH",
+  "  if ([System.IO.Directory]::Exists($path)) { $acl = [System.IO.Directory]::GetAccessControl($path) } else { $acl = [System.IO.File]::GetAccessControl($path) }",
+  "  $type = [System.Security.Principal.SecurityIdentifier]",
+  "  $rules = @(foreach ($rule in $acl.GetAccessRules($true, $true, $type)) { '{\"sid\":\"' + $rule.IdentityReference.Value + '\",\"type\":\"' + $rule.AccessControlType + '\"}' })",
+  "  $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+  "  $protected = if ($acl.AreAccessRulesProtected) { 'true' } else { 'false' }",
+  "  [Console]::Out.Write('{\"user\":\"' + $user + '\",\"owner\":\"' + $acl.GetOwner($type).Value + '\",\"protected\":' + $protected + ',\"rules\":[' + ($rules -join ',') + ']}')",
+  "} catch {",
+  "  [Console]::Error.WriteLine($_.Exception.Message)",
+  "  exit 1",
+  "}",
 ].join("\n");
 
 /** A script in the form `powershell -EncodedCommand` takes: UTF-16LE, in base64. Nothing in it is parsed by a shell. */
