@@ -20,6 +20,7 @@ import {
 import { openStore } from "@greenwright/core";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
+import { checkWindowsPrivate } from "@greenwright/platform";
 import { NETWORKS, checkNetworks, detectRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 
 /** What `greenwright doctor` needs from the outside world. */
@@ -142,6 +143,15 @@ async function checkStore(home: string, report: Report): Promise<void> {
     return;
   }
   opened.value.close();
+    if (process.platform === "win32") {
+    const privacy = await checkWindowsPrivate(path, "file");
+    if (privacy.ok) {
+      report.good(`Store ${DEFAULT_STORE_PATH} opens, and is readable by its owner only`);
+    } else {
+      report.warn(`Store ${DEFAULT_STORE_PATH}: ${privacy.message}`);
+    }
+    return;
+  }
   if ((mode & 0o077) !== 0) {
     report.warn(`Store ${DEFAULT_STORE_PATH} can be read by other users (mode ${(mode & 0o777).toString(8)}); fix it with: chmod 600 ${path}`);
   } else {

@@ -1,8 +1,12 @@
 // Files Greenwright keeps in the user's home directory: resolving their paths
 // and creating them safely. Shared by the private key and the host config.
-import { mkdir, open, unlink, type FileHandle } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+// "Private" means the same on every platform (ADR-0015): only the user running
+// Greenwright can read or change the file. Linux and macOS check permission
+// bits; Windows checks the file's access control list.
 import { constants } from "node:fs";
+import { lstat, mkdir, open, unlink, type FileHandle } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
+import { checkWindowsPrivate, makePrivate } from "@greenwright/platform";
 
 /**
  * Turns a configured path into an absolute one. "~/" means the home
@@ -25,10 +29,18 @@ export function resolveHomePath(configured: string, home: string): string | unde
  * exists, complete and on disk. `what` names the file in messages.
  */
 export async function createNewFile(path: string, content: string, mode: number, what: string): Promise<string | undefined> {
-  try {
+    try {
     // The directory (usually ~/.greenwright) is created for its owner only, if
-    // it does not exist yet. An existing directory is left as it is.
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    // it does not exist yet. An existing directory is left as it is. On
+    // Windows the mode means nothing, so a new directory gets a private
+    // access control list instead.
+    const created = await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    if (created !== undefined && process.platform === "win32") {
+      const privacy = await makePrivate(dirname(path), "directory");
+      if (!privacy.ok) {
+        return privacy.message;
+      }
+    }
   } catch (error) {
     return describeOpenError(dirname(path), error);
   }
@@ -46,6 +58,17 @@ export async function createNewFile(path: string, content: string, mode: number,
       return `${path} already exists; Greenwright never overwrites ${what} (move the old one away first)`;
     }
     return describeOpenError(path, error);
+  }
+
+    // On Windows the mode means nothing either: the file is made private before
+  // anything is written to it, so its content is never readable by others.
+  if (process.platform === "win32") {
+    const privacy = await makePrivate(path, "file");
+    if (!privacy.ok) {
+      await handle.close();
+      await unlink(path).catch(() => {});
+      return privacy.message;
+    }
   }
 
   try {
@@ -85,6 +108,10 @@ export type PrivateFileResult = { readonly ok: true; readonly text: string } | {
  * secret in messages, e.g. "a private key". Never throws.
  */
 export async function readPrivateFile(path: string, what: string, maxBytes: number, uid: number | undefined): Promise<PrivateFileResult> {
+  if (process.platform === "win32") {
+    return readPrivateFileOnWindows(path, what, maxBytes);
+  }
+
   let handle: FileHandle;
   try {
     // O_NOFOLLOW: refuse to open the file at all if it is a symbolic link.
@@ -117,6 +144,51 @@ export async function readPrivateFile(path: string, what: string, maxBytes: numb
     return { ok: true, text: await handle.readFile({ encoding: "utf8" }) };
   } finally {
     // Runs whether we return early or not, so the file is always closed.
+    await handle.close();
+  }
+}
+
+/**
+ * readPrivateFile on Windows, which has neither O_NOFOLLOW nor permission
+ * bits. A symbolic link or junction is refused by looking at the path itself
+ * (lstat); the access control list must be private; and the file that is
+ * opened must be the very file that was checked (same volume and file id),
+ * so it cannot be swapped in between. Never throws.
+ */
+async function readPrivateFileOnWindows(path: string, what: string, maxBytes: number): Promise<PrivateFileResult> {
+  let checked;
+  try {
+    checked = await lstat(path, { bigint: true });
+  } catch (error) {
+    return { ok: false, message: describeOpenError(path, error) };
+  }
+  if (checked.isSymbolicLink()) {
+    return { ok: false, message: `${path} is a symbolic link; point Greenwright at ${what} itself` };
+  }
+  if (!checked.isFile()) {
+    return { ok: false, message: `${path} is not a regular file` };
+  }
+  if (checked.size > BigInt(maxBytes)) {
+    return { ok: false, message: `${path} is larger than ${maxBytes} bytes, too large to be ${what}` };
+  }
+  const privacy = await checkWindowsPrivate(path, "file");
+  if (!privacy.ok) {
+    return { ok: false, message: privacy.message };
+  }
+
+  let handle: FileHandle;
+  try {
+    handle = await open(path, "r");
+  } catch (error) {
+    return { ok: false, message: describeOpenError(path, error) };
+  }
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (opened.dev !== checked.dev || opened.ino !== checked.ino) {
+      return { ok: false, message: `${path} was replaced while Greenwright was checking it; try again` };
+    }
+    return { ok: true, text: await handle.readFile({ encoding: "utf8" }) };
+  } finally {
     await handle.close();
   }
 }

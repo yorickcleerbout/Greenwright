@@ -5,6 +5,7 @@
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolveHomePath } from "./files.js";
+import { checkWindowsPrivate } from "@greenwright/platform";
 
 /** Where Greenwright keeps its files. */
 export const DEFAULT_GREENWRIGHT_DIRECTORY = "~/.greenwright";
@@ -47,7 +48,11 @@ export async function checkPrivateDirectory(configured: string, options: Directo
   if (!stats.isDirectory()) {
     return [error(`${configured} is not a directory`)];
   }
-
+  // On Windows, "closed to others" is the directory's access control list.
+  if (process.platform === "win32") {
+    const privacy = await checkWindowsPrivate(path, "directory");
+    return privacy.ok ? [] : [error(privacy.message)];
+  }
   const findings: Finding[] = [];
   const uid = options.uid ?? process.getuid?.();
   if (uid !== undefined && stats.uid !== uid) {
