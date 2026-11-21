@@ -47,14 +47,11 @@ jobs:
       - name: Test
         run: pnpm test
 
-  # macOS and Windows (ADR-0015). Not required for merging yet, and allowed to
-  # fail, while Greenwright is made to pass there; each becomes a required
-  # check once its job is green.
+  # macOS and Windows (ADR-0015): supported, and required for merging.
   platforms:
     name: Test on ${{ matrix.os }} (Node 24)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
