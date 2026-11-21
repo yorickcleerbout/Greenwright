@@ -49,6 +49,12 @@ describe("egressProxyArgs", () => {
 });
 
 describe("startEgressProxy", () => {
+    it("shares its scripts from Windows through Podman's machine", async () => {
+      const { run, calls } = fakeRuntime();
+      await startEgressProxy({ command: "podman", platform: "win32" }, run, { ...REQUEST, scripts: "C:\\Users\\Yoric\\AppData\\Local\\Temp\\greenwright-egress" });
+      expect(calls.find((call) => call.startsWith("run "))).toContain("type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-egress,target=/proxy,readonly");
+    });
+    
     it("replaces any earlier proxy, starts it, connects it to the outside, and returns its address", async () => {
     const { run, calls } = fakeRuntime();
     expect(await startEgressProxy({ command: "podman" }, run, REQUEST)).toEqual({ ok: true, value: { address: "10.89.1.2" } });

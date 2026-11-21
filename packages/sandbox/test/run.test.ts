@@ -27,6 +27,25 @@ const finished = (exitCode: number, timedOut = false): ProcessOutcome => ({
 });
 
 describe("runSandbox", () => {
+    it("shares a Windows checkout through Podman's machine, under /mnt", async () => {
+    const { run, calls } = fakeRuntime(finished(0));
+    const windows = { ...REQUEST, workspace: "C:\\Users\\Yoric\\runs\\7f3a9c\\workspace", dependencies: "C:\\Users\\Yoric\\runs\\7f3a9c\\deps" };
+
+    await runSandbox({ command: "podman", platform: "win32" }, windows, run, { timeoutMs: 600_000 });
+    const args = calls[0]?.args ?? [];
+    expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toEqual([
+      "type=bind,source=/mnt/c/Users/Yoric/runs/7f3a9c/workspace,target=/workspace,readonly",
+      "type=bind,source=/mnt/c/Users/Yoric/runs/7f3a9c/deps,target=/deps,readonly",
+    ]);
+  });
+
+  it("refuses a folder the machine cannot see, before starting anything", async () => {
+    const { run, calls } = fakeRuntime(finished(0));
+    const share = { ...REQUEST, workspace: "\\\\fileserver\\share\\repo" };
+
+    expect(await runSandbox({ command: "podman", platform: "win32" }, share, run, { timeoutMs: 600_000 })).toMatchObject({ ok: false, error: expect.stringContaining("not on a drive") });
+    expect(calls).toEqual([]);
+  });
   it("runs the hardened container with the time limit, and returns what it printed", async () => {
     const { run, calls } = fakeRuntime(finished(0));
 
