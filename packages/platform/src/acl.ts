@@ -20,20 +20,65 @@ export interface AclReport {
 /** Private, or why not. */
 export type PrivacyResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
+/** A security identifier: "S-1-" and dash-separated numbers. */
+const SID = /^S-1-[0-9]+(-[0-9]+)+$/;
+
 /**
- * Reads the JSON report printed by the PowerShell script.
- *
- * Stub: reads nothing.
+ * Reads the JSON report printed by the PowerShell script, checking every
+ * field: anything unexpected means "unknown", never "private". Never throws.
  */
-export function parseAclReport(_text: string): AclReport | undefined {
-  return undefined;
+export function parseAclReport(text: string): AclReport | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const { user, owner, protected: isProtected, rules } = value as Record<string, unknown>;
+  if (typeof user !== "string" || !SID.test(user) || typeof owner !== "string" || !SID.test(owner) || typeof isProtected !== "boolean") {
+    return undefined;
+  }
+  if (!Array.isArray(rules)) {
+    return undefined;
+  }
+  const checked: { sid: string; type: "Allow" | "Deny" }[] = [];
+  for (const rule of rules as unknown[]) {
+    const { sid, type } = (typeof rule === "object" && rule !== null ? rule : {}) as Record<string, unknown>;
+    if (typeof sid !== "string" || !SID.test(sid) || (type !== "Allow" && type !== "Deny")) {
+      return undefined;
+    }
+    checked.push({ sid, type });
+  }
+  return { user, owner, protected: isProtected, rules: checked };
 }
 
 /**
- * Whether the access control list in `report` is private to its user.
- *
- * Stub: nothing is private.
+ * Whether the access control list in `report` is private to its user: owned
+ * by the user or the system, inheriting nothing from its folder, and granting
+ * access to no one but the user, SYSTEM and Administrators. Deny entries only
+ * take access away, so they never make a list less private. Every refusal
+ * says how to fix it, with the user's SID, which works in every shell.
  */
-export function judgeAcl(_report: AclReport, _path: string, _kind: "file" | "directory"): PrivacyResult {
-  return { ok: false, message: "not implemented yet" };
+export function judgeAcl(report: AclReport, path: string, kind: "file" | "directory"): PrivacyResult {
+  const trusted = new Set([report.user, SYSTEM_SID, ADMINISTRATORS_SID]);
+  const rights = kind === "directory" ? "(OI)(CI)F" : "F";
+  const fix = `fix it with: icacls "${path}" /inheritance:r /grant:r "*${report.user}:${rights}"`;
+
+  if (!trusted.has(report.owner)) {
+    return { ok: false, message: `${path} is owned by another account (${report.owner})` };
+  }
+  if (!report.protected) {
+    return { ok: false, message: `${path} inherits permissions from its folder, so others may read it; ${fix}` };
+  }
+  const others = report.rules.filter((rule) => rule.type === "Allow" && !trusted.has(rule.sid)).map((rule) => rule.sid);
+  if (others.length > 0) {
+    return { ok: false, message: `${path} grants access to other accounts (${[...new Set(others)].join(", ")}); ${fix}` };
+  }
+  if (!report.rules.some((rule) => rule.type === "Allow" && rule.sid === report.user)) {
+    return { ok: false, message: `${path} grants you no access; ${fix}` };
+  }
+  return { ok: true };
 }
