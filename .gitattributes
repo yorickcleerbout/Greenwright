@@ -1,0 +1,7 @@
+# Every text file is stored and checked out with LF line endings, on every
+# platform, so tests and scripts see the same bytes everywhere (ADR-0015).
+* text=auto eol=lf
+
+# Files that are never text.
+*.png binary
+*.db binary
