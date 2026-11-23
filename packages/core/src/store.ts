@@ -27,6 +27,14 @@ export interface StoredIssue {
   readonly lease?: Lease;
   /** Where reading the issue's comments continues: only later comments can hold commands. */
   readonly commentCursor: CommentCursor;
+  /** What the agent runs on this issue have used so far, all runs together. */
+  readonly usage: Usage;
+}
+
+/** Tokens and money used by AI models, as the model proxy counts them. */
+export interface Usage {
+  readonly tokens: number;
+  readonly costUsd: number;
 }
 
 /** Where reading comments continues: after this comment id, created at or after this time (ISO 8601). */
@@ -61,6 +69,8 @@ export interface Store {
   release(key: IssueKey, holder: string): StoreResult<undefined>;
   /** Moves the issue's comment cursor forward, past comments that have been handled. Never backwards. */
   advanceCommentCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
+  /** Adds what one agent run used to the issue's total, and returns the new total. */
+  addUsage(key: IssueKey, usage: Usage): StoreResult<Usage>;
   /** Closes the database. */
   close(): void;
 }
@@ -195,6 +205,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         state: state.data,
         updatedAtMs: parsed.data.updated_at,
         commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
+        usage: { tokens: 0, costUsd: 0 },
         ...(lease === undefined ? {} : { lease }),
       },
     };
@@ -351,6 +362,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         setCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
       });
+    },
+    // Stub: adds nothing.
+    addUsage() {
+      return fail("not implemented yet");
     },
 
     close() {

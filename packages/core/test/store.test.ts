@@ -41,6 +41,7 @@ describe("openStore", () => {
         state: { kind: "intake" },
         updatedAtMs: clock.now(),
         commentCursor: { afterId: 0, since: new Date(clock.now()).toISOString() },
+        usage: { tokens: 0, costUsd: 0 },
       },
     });
     expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "intake" } } });
@@ -121,12 +122,12 @@ describe("openStore", () => {
       expect(await isPrivate(path, "file")).toBe(true);
     });
 
-    it("creates a new store with the current layout, version 3", async () => {
+    it("creates a new store with the current layout, version 4", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
       inspector.close();
     });
 
@@ -143,14 +144,14 @@ describe("openStore", () => {
 
       const store = await mustOpen(path);
       const upgraded = store.get(SHOP_7);
-      expect(upgraded).toMatchObject({ ok: true, value: { state: { kind: "baseline" }, commentCursor: { afterId: 0 } } });
+      expect(upgraded).toMatchObject({ ok: true, value: { state: { kind: "baseline" }, commentCursor: { afterId: 0 }, usage: { tokens: 0, costUsd: 0 } } });
       // The cursor starts at the moment of the upgrade, not at the beginning of time.
       const since = upgraded.ok ? Date.parse(upgraded.value?.commentCursor.since ?? "") : Number.NaN;
       expect(Math.abs(since - Date.now())).toBeLessThan(60_000);
       store.close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
       inspector.close();
     });
 
@@ -334,6 +335,52 @@ describe("openStore", () => {
       const store = await mustOpen(":memory:");
       store.track(SHOP_7);
       expect(store.acquire(SHOP_7, holder, ttlMs)).toMatchObject({ ok: false });
+      store.close();
+    });
+  });
+
+    describe("usage", () => {
+    it("adds what each agent run used to the issue's total", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+
+      expect(store.addUsage(SHOP_7, { tokens: 1200, costUsd: 0.0031 })).toEqual({ ok: true, value: { tokens: 1200, costUsd: 0.0031 } });
+      expect(store.addUsage(SHOP_7, { tokens: 800, costUsd: 0.0019 })).toEqual({ ok: true, value: { tokens: 2000, costUsd: 0.005 } });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { usage: { tokens: 2000, costUsd: 0.005 } } });
+      store.close();
+    });
+
+    it("counts money in millionths of a dollar, rounding each run up, so the total never drifts below what was spent", async () => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      for (let run = 0; run < 10; run += 1) {
+        store.addUsage(SHOP_7, { tokens: 1, costUsd: 0.1 });
+      }
+      store.addUsage(SHOP_7, { tokens: 1, costUsd: 0.0000001 });
+
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { usage: { tokens: 11, costUsd: 1.000001 } } });
+      store.close();
+    });
+
+    it.each([
+      ["negative tokens", { tokens: -1, costUsd: 0 }],
+      ["a fractional token", { tokens: 1.5, costUsd: 0 }],
+      ["a negative cost", { tokens: 0, costUsd: -0.01 }],
+      ["NaN as cost", { tokens: 0, costUsd: Number.NaN }],
+      ["an infinite cost", { tokens: 0, costUsd: Number.POSITIVE_INFINITY }],
+    ])("refuses %s, and keeps the total", async (_description, usage) => {
+      const store = await mustOpen(":memory:");
+      store.track(SHOP_7);
+      store.addUsage(SHOP_7, { tokens: 10, costUsd: 0.01 });
+
+      expect(store.addUsage(SHOP_7, usage)).toMatchObject({ ok: false });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { usage: { tokens: 10, costUsd: 0.01 } } });
+      store.close();
+    });
+
+    it("refuses usage for an issue it does not track", async () => {
+      const store = await mustOpen(":memory:");
+      expect(store.addUsage(SHOP_7, { tokens: 1, costUsd: 0 })).toMatchObject({ ok: false, error: expect.stringContaining("not tracked") });
       store.close();
     });
   });
