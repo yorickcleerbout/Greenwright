@@ -45,10 +45,12 @@ import {
   type RepoRef,
 } from "@greenwright/github";
 import type { Limits } from "@greenwright/policy";
+import type { RunProcess } from "@greenwright/sandbox";
 import { compareIssues } from "./changes.js";
 import type { CheckDeps } from "./check.js";
 import { repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
+import type { ProxiesOutcome, ProxiesRequest } from "./proxies.js";
 import { printable } from "./terminal.js";
 
 /** What `greenwright watch` needs from the outside world. */
@@ -61,6 +63,10 @@ export type WatchDeps = CheckDeps & {
   readonly leaseHolder?: string;
   /** The agents that work on issues; the stand-ins unless given (tests give others). */
   readonly agents?: Agents;
+  /** Runs the container runtime's command line; runProcess unless given. */
+  readonly run?: RunProcess;
+  /** Starts both proxies; startProxies unless given (tests give a fake). */
+  readonly startProxies?: (request: ProxiesRequest) => Promise<ProxiesOutcome>;
 };
 
 /** What `greenwright watch` was asked to do. */
