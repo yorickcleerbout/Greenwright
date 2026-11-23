@@ -54,6 +54,8 @@ const ModelSettings = z
     }
   });
 
+/** A container image pinned by digest: "name@sha256:" and 64 hexadecimal digits (the same rule as the sandbox's). */
+const PINNED_IMAGE = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+)?(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*@sha256:[0-9a-f]{64}$/;
 /** The agents that talk to a model, as they are named in the host config. */
 export const AGENTS = ["intake", "spec_writer", "planner", "builder", "reviewer"] as const;
 export type AgentName = (typeof AGENTS)[number];
@@ -91,6 +93,15 @@ export const HostConfigSchema = z.strictObject({
    * written before models existed stays valid; agents cannot run without it.
    */
   models: z.record(ModelName, ModelSettings).optional(),
+    /**
+   * The Node.js image both proxies run on (Section 8.4), pinned by digest so
+   * it cannot change under the same name. Needed once every agent has a model.
+   */
+  proxies: z
+    .strictObject({
+      image: z.string().regex(PINNED_IMAGE, "must be an image pinned by digest, such as docker.io/library/node@sha256:<64 hexadecimal digits>"),
+    })
+    .optional(),
   /** Which model each agent uses; every model named here must be in `models`. */
   agents: z.strictObject(Object.fromEntries(AGENTS.map((agent) => [agent, AgentSettings.optional()])) as Record<AgentName, z.ZodOptional<typeof AgentSettings>>).optional(),
   repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
@@ -243,4 +254,13 @@ export function agentModel(config: HostConfig, agent: AgentName, allowedProvider
     return { ok: false, errors: [{ path, message: `the ${agent} agent's model ${model} is served by ${settings.provider}, which this repository does not allow` }] };
   }
   return { ok: true, value: { model, provider: settings.provider } };
+}
+
+
+/**
+ * Whether every agent has a model: then watch runs the agents through the
+ * model proxy (Section 8.4); until then, it runs the stand-ins without it.
+ */
+export function agentsReady(config: HostConfig): boolean {
+  return AGENTS.every((agent) => config.agents?.[agent] !== undefined);
 }

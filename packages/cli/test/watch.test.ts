@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { DEFAULT_REPO_CONFIG, addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
 import { createStubAgents, openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AdminClient, Grant } from "@greenwright/proxy";
+import type { ProxiesRequest, RunningProxies } from "../src/proxies.js";
 import { runWatch, type WatchDeps } from "../src/watch.js";
 
 /** A fresh RSA key for this test run, in memory. */
@@ -53,13 +55,14 @@ afterEach(async () => {
 });
 
 
-/** Writes the host config, with spec approval as given, and lists acme/shop in it unless told not to. */
-async function writeHostConfig({ specApproval = true, listed = true } = {}): Promise<void> {
+/**
+ * Writes the host config, with spec approval as given and `extra` sections
+ * added, and lists acme/shop in it unless told not to.
+ */
+async function writeHostConfig({ specApproval = true, listed = true, extra = "" } = {}): Promise<void> {
   await rm(join(home, ".greenwright", "config.yml"), { force: true });
-  const text = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }).replace(
-    "spec_approval: true",
-    `spec_approval: ${specApproval}`,
-  );
+  const text =
+    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }).replace("spec_approval: true", `spec_approval: ${specApproval}`) + extra;
   await writeNewHostConfig("~/.greenwright/config.yml", text, { home });
   if (listed) {
     await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home });
@@ -497,6 +500,130 @@ describe("runWatch", () => {
         "! The repository's config asks for specApproval: false, which would loosen the host's limit; true applies",
       );
       expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
+    });
+  });
+    describe("the proxies (Section 8.4)", () => {
+    const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
+    const API_KEY = "sk-ant-test-only-not-a-real-key-0123456789";
+    const MODELS = `
+models:
+  claude-haiku-5-5:
+    provider: anthropic
+    prices: { input: 0.10, output: 0.50, cache_write: 0.20, cache_read: 0.01 }
+agents:
+  intake: { model: claude-haiku-5-5 }
+  spec_writer: { model: claude-haiku-5-5 }
+  planner: { model: claude-haiku-5-5 }
+  builder: { model: claude-haiku-5-5 }
+  reviewer: { model: claude-haiku-5-5 }
+`;
+    const PROXIES = `proxies:\n  image: ${NODE}\n`;
+
+    /** Fake proxies: an admin server that records grants and revocations, and reports 1,200 tokens and $0.0031 per run. */
+    function fakeProxies(outcome: "start" | "fail" = "start") {
+      const requests: ProxiesRequest[] = [];
+      const grants: Grant[] = [];
+      const revoked: string[] = [];
+      let stopped = 0;
+      const admin: AdminClient = {
+        issue: async (grant) => (grants.push(grant), { ok: true, value: `gwr_test-only-token-${grants.length}` }),
+        usage: async () => ({ ok: true, value: { tokens: 1200, costUsd: 0.0031 } }),
+        revoke: async (runId) => (revoked.push(runId), { ok: true, value: undefined }),
+      };
+      const running: RunningProxies = {
+        runtime: { command: "podman", platform: "linux" },
+        admin,
+        modelUrl: "http://10.89.0.7:8080",
+        egressEnv: { HTTPS_PROXY: "http://10.89.1.2:3128" },
+        stop: async () => {
+          stopped += 1;
+        },
+      };
+      const start = async (request: ProxiesRequest) => {
+        requests.push(request);
+        return outcome === "start" ? { ok: true as const, value: running } : { ok: false as const, error: "could not start the model proxy" };
+      };
+      return { start, requests, grants, revoked, stopped: () => stopped };
+    }
+
+    /** A watch over issue #7, with every agent given a model, the proxies' image, and an API key. */
+    async function watchWithProxies(proxies: ReturnType<typeof fakeProxies>, { extra = MODELS + PROXIES, env = { ANTHROPIC_API_KEY: API_KEY } as Record<string, string> } = {}) {
+      await writeHostConfig({ extra });
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+      const code = await runWatch({ ...world.deps, env, startProxies: proxies.start }, OPTIONS);
+      return { code, world };
+    }
+
+    it("starts the proxies with the image, the key and the prices from the host config, and stops them when watching ends", async () => {
+      const proxies = fakeProxies();
+      const { code, world } = await watchWithProxies(proxies);
+
+      expect(code).toBe(0);
+      expect(proxies.requests).toEqual([
+        {
+          image: NODE,
+          anthropicKey: API_KEY,
+          prices: { "claude-haiku-5-5": { inputPerMillion: 0.1, outputPerMillion: 0.5, cacheWritePerMillion: 0.2, cacheReadPerMillion: 0.01 } },
+        },
+      ]);
+      expect(world.printed).toContain("✓ Model proxy and egress proxy running (rootless podman)");
+      expect(proxies.stopped()).toBe(1);
+      expect(world.printed.slice(-2)).toEqual(["Stopped watching.", "Stopped the proxies."]);
+    });
+
+    it("gives every model agent's run its own token, revokes it, and shows what the runs cost in the status comment", async () => {
+      const proxies = fakeProxies();
+      const { world } = await watchWithProxies(proxies);
+
+      // Intake, then spec and plan; the baseline in between calls no model.
+      expect(proxies.grants.map((grant) => grant.agent)).toEqual(["intake", "spec-writer-planner"]);
+      expect(proxies.grants.every((grant) => grant.runId.startsWith("acme-shop-7-") && grant.models.join() === "claude-haiku-5-5")).toBe(true);
+      expect(proxies.revoked).toEqual(proxies.grants.map((grant) => grant.runId));
+      expect(world.writes.at(-1)?.body).toContain("AI models used for this issue so far: 2,400 tokens, $0.01.");
+    });
+
+    it("gives each run what is left of the issue's limits, and the run's time limit", async () => {
+      const proxies = fakeProxies();
+      await watchWithProxies(proxies);
+
+      expect(proxies.grants.map((grant) => grant.budget)).toEqual([
+        { maxTokens: 3_000_000, maxCostUsd: 40 },
+        { maxTokens: 3_000_000 - 1200, maxCostUsd: 40 - 0.0031 },
+      ]);
+      const lifetime = (proxies.grants[0]?.expiresAtMs ?? 0) - Date.now();
+      expect(lifetime).toBeGreaterThan(89 * 60_000);
+      expect(lifetime).toBeLessThanOrEqual(90 * 60_000);
+    });
+
+    it.each([
+      ["proxies.image is not set", { extra: MODELS }, "proxies.image is not set"],
+      ["there is no API key", { env: {} }, "set ANTHROPIC_API_KEY"],
+    ])("stops at once, without calling GitHub, when %s", async (_description, setup, message) => {
+      const proxies = fakeProxies();
+      const { code, world } = await watchWithProxies(proxies, setup);
+
+      expect(code).toBe(1);
+      expect(world.printed.join("\n")).toContain(message);
+      expect(proxies.requests).toEqual([]);
+      expect(world.ifNoneMatch).toEqual([]);
+    });
+
+    it("stops at once, without calling GitHub, when the proxies cannot start", async () => {
+      const proxies = fakeProxies("fail");
+      const { code, world } = await watchWithProxies(proxies);
+
+      expect(code).toBe(1);
+      expect(world.printed).toContain("✗ Proxies: could not start the model proxy");
+      expect(world.ifNoneMatch).toEqual([]);
+    });
+
+    it("runs the stand-ins without the proxies while some agent has no model", async () => {
+      const proxies = fakeProxies();
+      const { code, world } = await watchWithProxies(proxies, { extra: PROXIES });
+
+      expect(code).toBe(0);
+      expect(proxies.requests).toEqual([]);
+      expect(world.writes.at(-1)?.body).not.toContain("AI models used");
     });
   });
 });
