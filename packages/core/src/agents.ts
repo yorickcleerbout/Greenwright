@@ -3,11 +3,17 @@
 // answers. Real agents, which call an AI model inside a sandbox, replace the
 // stand-ins once the sandbox and proxies exist; the orchestrator does not
 // change when they do.
+import type { RunAccess } from "./runs.js";
 
 /** The issue an agent works on. More (title, body, comments) arrives with real agents. */
 export interface AgentIssue {
   readonly repo: string;
   readonly number: number;
+   /**
+   * The run's access to a model, when the agent calls one and watch runs the
+   * model proxy (Section 8.4). The stand-ins ignore it.
+   */
+  readonly run?: RunAccess;
 }
 
 /** What intake decided about an issue. */

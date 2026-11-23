@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createStubAgents, openStore, runStep, runUntilIdle, type Store } from "../src/index.js";
+import { createStubAgents, openStore, runStep, runUntilIdle, type RunBroker, type RunBudget, type Store, type Usage } from "../src/index.js";
 
 const SHOP_7 = { repo: "acme/shop", number: 7 };
 const OPTIONS = { holder: "test-host:1:abcd", specApproval: true };
@@ -173,6 +173,141 @@ describe("runUntilIdle", () => {
       ok: false,
       error: expect.stringContaining("did not settle after 20 steps"),
     });
+    store.close();
+  });
+});
+
+
+describe("runStep with the model proxy (Section 8.4)", () => {
+  const LIMITS = { maxTokens: 10_000, maxCostUsd: 40 };
+
+  /** A fake broker: opens runs run-1, run-2, …, reports `usage` when one ends, and records what it was asked. */
+  function fakeBroker(options: { usage?: Usage; begin?: "refuse"; end?: "fail" } = {}) {
+    const calls: string[] = [];
+    const budgets: RunBudget[] = [];
+    let opened = 0;
+    const broker: RunBroker = {
+      begin: async (_issue, agents, budget) => {
+        calls.push(`begin ${agents.join(",")}`);
+        budgets.push(budget);
+        if (options.begin === "refuse") return { ok: false, error: "the admin server did not answer" };
+        opened += 1;
+        return { ok: true, value: { runId: `run-${opened}`, token: "gwr_test-only-token", modelUrl: "http://10.89.0.7:8080" } };
+      },
+      end: async (access) => {
+        calls.push(`end ${access.runId}`);
+        return options.end === "fail" ? { ok: false, error: "the admin server did not answer" } : { ok: true, value: options.usage ?? { tokens: 1500, costUsd: 0.002 } };
+      },
+    };
+    return { broker, calls, budgets };
+  }
+
+  /** What the stored issue looks like after a step. */
+  const storedOf = (store: Store) => {
+    const stored = store.get(SHOP_7);
+    return stored.ok ? stored.value : undefined;
+  };
+
+  it("gives the intake agent its own run token, and revokes it when the agent is done", async () => {
+    const store = await storeWith();
+    const { broker, calls } = fakeBroker();
+    const seen: unknown[] = [];
+    const { agents } = recordingAgents({ intake: async (issue) => (seen.push(issue.run), "actionable") });
+
+    expect(await runStep(store, SHOP_7, agents, { ...OPTIONS, runs: { broker, limits: LIMITS } })).toMatchObject({ ok: true, value: { kind: "moved" } });
+    expect(seen).toEqual([{ runId: "run-1", token: "gwr_test-only-token", modelUrl: "http://10.89.0.7:8080" }]);
+    expect(calls).toEqual(["begin intake", "end run-1"]);
+    store.close();
+  });
+
+  it("adds what the run used to the issue's total", async () => {
+    const store = await storeWith();
+    const { broker } = fakeBroker({ usage: { tokens: 1500, costUsd: 0.002 } });
+
+    await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(storedOf(store)?.usage).toEqual({ tokens: 1500, costUsd: 0.002 });
+    store.close();
+  });
+
+  it("opens the spec and plan run for the models of both the spec writer and the planner", async () => {
+    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+    const { broker, calls } = fakeBroker();
+
+    await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(calls).toEqual(["begin spec_writer,planner", "end run-1"]);
+    store.close();
+  });
+
+  it("runs the baseline without model access: it runs the tests, not a model", async () => {
+    const store = await storeWith({ type: "intake.actionable" });
+    const { broker, calls } = fakeBroker();
+    const seen: unknown[] = [];
+    const { agents } = recordingAgents({ baseline: async (issue) => (seen.push(issue.run), { green: true }) });
+
+    await runStep(store, SHOP_7, agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(calls).toEqual([]);
+    expect(seen).toEqual([undefined]);
+    store.close();
+  });
+
+  it("limits each run to what is left of the issue's budget", async () => {
+    const store = await storeWith();
+    store.addUsage(SHOP_7, { tokens: 1000, costUsd: 1.5 });
+    const { broker, budgets } = fakeBroker();
+
+    await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(budgets).toEqual([{ maxTokens: 9000, maxCostUsd: 38.5 }]);
+    store.close();
+  });
+
+  it.each([
+    ["its tokens", { tokens: 10_000, costUsd: 1 }],
+    ["its money", { tokens: 10, costUsd: 40 }],
+  ])("fails the run, without opening it, once the issue has spent %s", async (_description, used) => {
+    const store = await storeWith();
+    store.addUsage(SHOP_7, used);
+    const { broker, calls } = fakeBroker();
+    const { agents, ran } = recordingAgents();
+
+    await runStep(store, SHOP_7, agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(storedOf(store)?.state).toMatchObject({ kind: "failed", reason: expect.stringContaining("budget") });
+    expect(calls).toEqual([]);
+    expect(ran).toEqual([]);
+    store.close();
+  });
+
+  it("revokes the token and counts the usage even when the agent fails", async () => {
+    const store = await storeWith();
+    const { broker, calls } = fakeBroker({ usage: { tokens: 700, costUsd: 0.001 } });
+    const { agents } = recordingAgents({
+      intake: async () => {
+        throw new Error("the model answered nonsense");
+      },
+    });
+
+    await runStep(store, SHOP_7, agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(calls).toEqual(["begin intake", "end run-1"]);
+    expect(storedOf(store)).toMatchObject({ state: { kind: "failed" }, usage: { tokens: 700, costUsd: 0.001 } });
+    store.close();
+  });
+
+  it("fails the run, without starting the agent, when no run can be opened", async () => {
+    const store = await storeWith();
+    const { broker } = fakeBroker({ begin: "refuse" });
+    const { agents, ran } = recordingAgents();
+
+    await runStep(store, SHOP_7, agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(storedOf(store)?.state).toMatchObject({ kind: "failed", reason: expect.stringContaining("could not open a run") });
+    expect(ran).toEqual([]);
+    store.close();
+  });
+
+  it("fails the run when it cannot be closed, since what it used is unknown", async () => {
+    const store = await storeWith();
+    const { broker } = fakeBroker({ end: "fail" });
+
+    await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
+    expect(storedOf(store)?.state).toMatchObject({ kind: "failed", reason: expect.stringContaining("could not close the run") });
     store.close();
   });
 });
