@@ -10,10 +10,15 @@ import { hostname } from "node:os";
 import {
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_STORE_PATH,
+  agentModel,
+  agentsReady,
+  modelPricesFrom,
   privateKeyPathFrom,
+  readAnthropicKey,
   readHostConfig,
   readPrivateKey,
   resolveHomePath,
+  type HostConfig,
 } from "@greenwright/config";
 import { parseCommand } from "@greenwright/commands";
 import {
@@ -25,6 +30,8 @@ import {
   type Agents,
   type IssueKey,
   type IssueState,
+  type StepOptions,
+  type Usage,
 } from "@greenwright/core";
 import {
   checkLabelTrust,
@@ -45,12 +52,13 @@ import {
   type RepoRef,
 } from "@greenwright/github";
 import type { Limits } from "@greenwright/policy";
-import type { RunProcess } from "@greenwright/sandbox";
+import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 import { compareIssues } from "./changes.js";
 import type { CheckDeps } from "./check.js";
 import { repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
-import type { ProxiesOutcome, ProxiesRequest } from "./proxies.js";
+import { startProxies, type ProxiesOutcome, type ProxiesRequest, type RunningProxies } from "./proxies.js";
+import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 
 /** What `greenwright watch` needs from the outside world. */
@@ -119,6 +127,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     return 1;
   }
   const store = opened.value;
+    // Started once the limits are known, when every agent has a model; stopped
+  // however watching ends.
+  let proxies: RunningProxies | undefined;
 
   try {
     // Who Greenwright is on GitHub: its comments are written by "<slug>[bot]",
@@ -147,7 +158,11 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     if (limits === undefined) {
       return 1;
     }
-    const stepOptions = { holder, specApproval: limits.specApproval };
+    const runs = await startRuns(limits);
+    if (runs === "stop") {
+      return 1;
+    }
+    const stepOptions: StepOptions = { holder, specApproval: limits.specApproval, ...(runs === undefined ? {} : { runs }) };
 
     print(`Watching ${fullName} for issues labelled "${printable(label)}" (Ctrl+C to stop)`);
 
@@ -177,6 +192,48 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
     print("Stopped watching.");
     return 0;
+
+        /**
+     * Once every agent has a model, starts both proxies and returns how agent
+     * runs reach their models (Section 8.4): a run token per run, within what
+     * is left of the issue's limits. Until then, the agents are the stand-ins
+     * and need no model: returns undefined. Returns "stop" after printing why
+     * the proxies cannot run.
+     */
+    async function startRuns(limits: Limits): Promise<StepOptions["runs"] | "stop"> {
+      if (!agentsReady(hostConfig)) {
+        return undefined;
+      }
+      const image = hostConfig.proxies?.image;
+      if (image === undefined) {
+        print(`✗ Every agent has a model, so watch runs the proxies, but proxies.image is not set in ${DEFAULT_HOST_CONFIG_PATH} (see the example there)`);
+        return "stop";
+      }
+      const apiKey = await readAnthropicKey(deps.env, { home: deps.home });
+      if (!apiKey.ok) {
+        for (const error of apiKey.errors) {
+          print(`✗ Anthropic API key: ${error.message}`);
+        }
+        return "stop";
+      }
+      const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
+      const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig) });
+      if (!started.ok) {
+        print(`✗ Proxies: ${started.error}`);
+        return "stop";
+      }
+      proxies = started.value;
+      print(`✓ Model proxy and egress proxy running (${describeRuntime(proxies.runtime)})`);
+
+      const broker = createProxyBroker({
+        admin: proxies.admin,
+        modelUrl: proxies.modelUrl,
+        // watch serves one repository, so the merged limits say which providers it allows.
+        modelFor: (agent) => modelOf(hostConfig, agent, limits.allowedProviders),
+        runTimeoutMs: limits.maxRuntimeMinutes * 60_000,
+      });
+      return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
+    }
 
     /**
      * Reads the repository's config from its default branch and merges it
@@ -314,14 +371,20 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
     }
 
-    if (!commands.statusRequested && written.get(issue.number) === JSON.stringify(state)) {
-      return true;
-    }
-      const ok = await writeStatus(key, state);
+          // With the proxies, the status shows the cost so far, which only grows
+      // when agents run; it is compared too, so a new cost is never left out.
+      const usage = runs === undefined ? undefined : store.get(key);
+      const shown = usage?.ok === true ? usage.value?.usage : undefined;
+      const status = JSON.stringify({ state, usage: shown });
+      if (!commands.statusRequested && written.get(issue.number) === status) {
+        return true;
+      }
+      const ok = await writeStatus(key, state, shown);
       if (ok) {
-        written.set(issue.number, JSON.stringify(state));
+        written.set(issue.number, status);
       }
       return ok;
+    
     }
 
     /** Lets the agents work on the issue until it waits; returns where it ended, or undefined after printing why not. */
@@ -447,8 +510,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
     }
     
-    /** Writes the issue's status comment while holding its lease. */
-    async function writeStatus(key: IssueKey, state: IssueState): Promise<boolean> {
+ /** Writes the issue's status comment, with the cost so far when it is known, while holding its lease. */
+    async function writeStatus(key: IssueKey, state: IssueState, usage: Usage | undefined): Promise<boolean> {
       const lease = store.acquire(key, holder, LEASE_MS);
       if (!lease.ok) {
         print(`✗ #${key.number}: ${lease.error}`);
@@ -462,7 +525,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         }
         const run = randomBytes(4).toString("hex");
         const target = { token: token.value.token, repo, issue: key.number, appSlug };
-        const result = await upsertStatusComment(target, run, statusFor(state), deps.fetch);
+        const result = await upsertStatusComment(target, run, statusFor(state, usage), deps.fetch);
         if (!result.ok) {
           print(`✗ #${key.number}: ${result.error}`);
           return false;
@@ -481,10 +544,23 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         notes.set(issue.number, text);
       }
     }
-  } finally {
-    // However watching ends, the database is closed properly.
+    } finally {
+    // However watching ends, the proxies are removed (with them, every run
+    // token they issued) and the database is closed properly.
+    if (proxies !== undefined) {
+      await proxies.stop();
+      print("Stopped the proxies.");
+    }
     store.close();
   }
+}
+
+/** The model the host config gives `agent`, if the repository allows its provider; for the run broker. */
+function modelOf(config: HostConfig, agent: Parameters<typeof agentModel>[1], allowedProviders: readonly string[]) {
+  const model = agentModel(config, agent, allowedProviders);
+  return model.ok
+    ? { ok: true as const, value: model.value.model }
+    : { ok: false as const, error: model.errors.map((error) => error.message).join("; ") };
 }
 
 /** One line about an issue; everything that came from GitHub is made safe to print. */
