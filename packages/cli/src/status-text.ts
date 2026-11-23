@@ -10,8 +10,24 @@ const SHOWN_HASH_LENGTH = 12;
 /** A reminder that the agents are stand-ins, until real ones exist. */
 const STAND_IN = "The agents are stand-ins for now: nothing is built yet.";
 
-/** The status for `state`. */
-export function statusFor(state: IssueState, _usage?: Usage): Status {
+/**
+ * The status for `state`, ending with what the AI models have used for the
+ * issue so far when `usage` is given (watch gives it when it runs the model
+ * proxy, Section 8.4).
+ */
+export function statusFor(state: IssueState, usage?: Usage): Status {
+  const status = statusOfState(state);
+  return usage === undefined ? status : { ...status, detail: `${status.detail}\n\nAI models used for this issue so far: ${describeUsage(usage)}.` };
+}
+
+/** "12,345 tokens, $0.43"; a cost below a cent that is not nothing is "less than $0.01". */
+function describeUsage(usage: Usage): string {
+  const money = usage.costUsd > 0 && usage.costUsd < 0.005 ? "less than $0.01" : `$${usage.costUsd.toFixed(2)}`;
+  return `${usage.tokens.toLocaleString("en-US")} tokens, ${money}`;
+}
+
+/** The status for `state` alone. */
+function statusOfState(state: IssueState): Status {
   switch (state.kind) {
     case "intake":
       return { headline: "Picked up", detail: "Greenwright has picked up this issue and will read it next. Nothing is needed from you yet." };
