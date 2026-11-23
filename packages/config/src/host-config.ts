@@ -244,3 +244,12 @@ export function agentModel(config: HostConfig, agent: AgentName, allowedProvider
   }
   return { ok: true, value: { model, provider: settings.provider } };
 }
+
+/**
+ * Whether every agent has a model.
+ *
+ * Stub: never.
+ */
+export function agentsReady(_config: HostConfig): boolean {
+  return false;
+}
