@@ -1,7 +1,7 @@
 // What the status comment says in each state (Section 4.3): where the run is,
 // and what, if anything, a person should do next. Written by Greenwright
 // only: nothing here comes from the issue or its comments.
-import type { IssueState } from "@greenwright/core";
+import type { IssueState, Usage } from "@greenwright/core";
 import type { Status } from "@greenwright/github";
 
 /** How much of a spec hash is shown: enough to approve with (ADR-0005). */
@@ -11,7 +11,7 @@ const SHOWN_HASH_LENGTH = 12;
 const STAND_IN = "The agents are stand-ins for now: nothing is built yet.";
 
 /** The status for `state`. */
-export function statusFor(state: IssueState): Status {
+export function statusFor(state: IssueState, _usage?: Usage): Status {
   switch (state.kind) {
     case "intake":
       return { headline: "Picked up", detail: "Greenwright has picked up this issue and will read it next. Nothing is needed from you yet." };
