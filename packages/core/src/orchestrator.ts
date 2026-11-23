@@ -4,6 +4,7 @@
 // they move only when a person acts (a command) or GitHub changes (a merge).
 import { createHash } from "node:crypto";
 import type { Agents } from "./agents.js";
+import type { IssueLimits, RunBroker } from "./runs.js";
 import type { IssueEvent, IssueState } from "./state-machine.js";
 import type { IssueKey, Store, StoreResult } from "./store.js";
 
@@ -20,6 +21,12 @@ export interface StepOptions {
   readonly holder: string;
   /** Whether a spec waits for a maintainer's approval (from the merged limits, Step 6). */
   readonly specApproval: boolean;
+  /**
+   * Model access for agent runs, through the model proxy, and the issue's
+   * limits that every run's budget comes from. Without it, agents run with no
+   * model access (the stand-ins need none).
+   */
+  readonly runs?: { readonly broker: RunBroker; readonly limits: IssueLimits };
 }
 
 /** How long a step holds the issue. Long enough for any stub; real agents will renew it. */
