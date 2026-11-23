@@ -3,8 +3,8 @@
 // result as an event in the store. Waiting and finished states are left alone:
 // they move only when a person acts (a command) or GitHub changes (a merge).
 import { createHash } from "node:crypto";
-import type { Agents } from "./agents.js";
-import type { IssueLimits, RunBroker } from "./runs.js";
+import type { AgentIssue, Agents } from "./agents.js";
+import type { IssueLimits, ModelAgent, RunBroker } from "./runs.js";
 import type { IssueEvent, IssueState } from "./state-machine.js";
 import type { IssueKey, Store, StoreResult } from "./store.js";
 
@@ -29,6 +29,18 @@ export interface StepOptions {
   readonly runs?: { readonly broker: RunBroker; readonly limits: IssueLimits };
 }
 
+/**
+ * The agents whose run calls a model, per working state, by the names the
+ * host config gives them models under. Baseline runs the repository's own
+ * tests, so it calls no model.
+ */
+const MODEL_AGENTS: Partial<Record<IssueState["kind"], readonly ModelAgent[]>> = {
+  intake: ["intake"],
+  "spec-and-plan": ["spec_writer", "planner"],
+  build: ["builder"],
+  review: ["reviewer"],
+};
+
 /** How long a step holds the issue. Long enough for any stub; real agents will renew it. */
 const STEP_LEASE_MS = 10 * 60_000;
 
@@ -51,7 +63,52 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
       return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
     }
     const from = stored.value.state;
-    const event = await work(from, { repo: stored.value.repo, number: stored.value.number }, agents, options);
+    const issue = { repo: stored.value.repo, number: stored.value.number };
+    const modelAgents = MODEL_AGENTS[from.kind];
+
+    // Without model access, or in a state whose agent calls no model, the
+    // agent simply works.
+    if (options.runs === undefined || modelAgents === undefined) {
+      const event = await work(from, issue, agents, options);
+      if (event === undefined) {
+        return { ok: true, value: { kind: "idle", state: from } };
+      }
+      const applied = store.apply(key, event);
+      return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
+    }
+
+    // A run: its budget is what is left of the issue's limits, all runs
+    // together. Once that is spent, no run is opened at all.
+    const { broker, limits } = options.runs;
+    const used = stored.value.usage;
+    const budget = { maxTokens: limits.maxTokens - used.tokens, maxCostUsd: limits.maxCostUsd - used.costUsd };
+    let event: IssueEvent | undefined;
+    if (budget.maxTokens <= 0 || budget.maxCostUsd <= 0) {
+      event = {
+        type: "run.failed",
+        reason: `the budget for this issue is spent: ${used.tokens} of ${limits.maxTokens} tokens, $${used.costUsd.toFixed(2)} of $${limits.maxCostUsd.toFixed(2)}`,
+      };
+    } else {
+      const access = await broker.begin(issue, modelAgents, budget);
+      if (!access.ok) {
+        event = { type: "run.failed", reason: `could not open a run with the model proxy: ${access.error}` };
+      } else {
+        event = await work(from, { ...issue, run: access.value }, agents, options);
+        // Always closed, whatever the agent did: the token is revoked, and
+        // what the run used counts, a failed run's too. A run that cannot be
+        // closed fails, because what it used is unknown (its token still
+        // expires on its own).
+        const ended = await broker.end(access.value);
+        if (!ended.ok) {
+          event = { type: "run.failed", reason: `could not close the run with the model proxy: ${ended.error}` };
+        } else {
+          const counted = store.addUsage(key, ended.value);
+          if (!counted.ok) {
+            return counted;
+          }
+        }
+      }
+    }
     if (event === undefined) {
       return { ok: true, value: { kind: "idle", state: from } };
     }
@@ -69,7 +126,7 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
  */
 async function work(
   state: IssueState,
-  issue: { readonly repo: string; readonly number: number },
+  issue: AgentIssue,
   agents: Agents,
   options: StepOptions,
 ): Promise<IssueEvent | undefined> {
