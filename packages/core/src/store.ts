@@ -100,6 +100,10 @@ const MIGRATIONS: readonly string[] = [
   `ALTER TABLE issues ADD COLUMN comments_after_id INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE issues ADD COLUMN comments_since TEXT NOT NULL DEFAULT '';
    UPDATE issues SET comments_since = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');`,
+  // 3 → 4: what the agent runs on each issue have used. Money in millionths
+  // of a dollar, as a whole number, so adding many small runs never drifts.
+  `ALTER TABLE issues ADD COLUMN used_tokens INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE issues ADD COLUMN used_micro_usd INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -115,7 +119,12 @@ const IssueRow = z.object({
   lease_expires_at: z.number().nullable(),
   comments_after_id: z.number(),
   comments_since: z.iso.datetime(),
+  used_tokens: z.number(),
+  used_micro_usd: z.number(),
 });
+
+/** Millionths of a dollar in one dollar. */
+const MICRO = 1_000_000;
 
 /** A lease holder's name: short, and only characters that are safe in logs and messages. */
 const HOLDER = /^[A-Za-z0-9._:-]{1,100}$/;
@@ -175,11 +184,12 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
 }
 
 function createStore(db: DatabaseSync, now: () => number): Store {
-  const select = db.prepare(`SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since FROM issues WHERE repo = ? AND number = ?`);
+  const select = db.prepare(`SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,);
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
+  const setUsage = db.prepare("UPDATE issues SET used_tokens = ?, used_micro_usd = ? WHERE repo = ? AND number = ?");
 
   const read = (key: Key): StoreResult<StoredIssue | undefined> => {
     const row = select.get(key.repo, key.number);
@@ -205,7 +215,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         state: state.data,
         updatedAtMs: parsed.data.updated_at,
         commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
-        usage: { tokens: 0, costUsd: 0 },
+        usage: { tokens: parsed.data.used_tokens, costUsd: parsed.data.used_micro_usd / MICRO },
         ...(lease === undefined ? {} : { lease }),
       },
     };
@@ -363,9 +373,28 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         return { ok: true, value: cursor };
       });
     },
-    // Stub: adds nothing.
-    addUsage() {
-      return fail("not implemented yet");
+    
+    addUsage(raw, usage) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      // "Not within range" on purpose, so that NaN and Infinity are refused too.
+      if (!(Number.isSafeInteger(usage.tokens) && usage.tokens >= 0) || !(usage.costUsd >= 0 && usage.costUsd < Number.MAX_SAFE_INTEGER / MICRO)) {
+        return fail("usage needs a whole, non-negative number of tokens and a non-negative cost");
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Each run's cost is rounded up to a whole millionth of a dollar, so
+        // the total is never below what was actually spent.
+        const tokens = stored.value.usage.tokens + usage.tokens;
+        const microUsd = Math.round(stored.value.usage.costUsd * MICRO) + Math.ceil(usage.costUsd * MICRO - 1e-6);
+        setUsage.run(tokens, microUsd, key.value.repo, key.value.number);
+        return { ok: true, value: { tokens, costUsd: microUsd / MICRO } };
+      });
     },
 
     close() {
