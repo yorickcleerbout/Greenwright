@@ -49,11 +49,53 @@ process.stdin.on("end", async () => {
 /** A model's answer takes seconds; the sandbox gets five minutes before it is stopped. */
 const INTAKE_TIMEOUT_MS = 300_000;
 
+/** What the program in the sandbox prints. */
+type CallerOutput = { readonly status: number; readonly body: unknown } | { readonly error: string };
+
 /**
- * Asks `model` to judge `issue`, from inside the intake sandbox.
- *
- * Stub: asks nothing.
+ * Asks `model` to judge `issue`, from inside the intake sandbox, and checks
+ * the answer. Errors are Greenwright's own words: nothing the sandbox or the
+ * model printed is repeated. Never throws.
  */
-export async function runIntake(_deps: IntakeRunDeps, _issue: IntakeIssue, _access: RunAccess, _model: string): Promise<IntakeAnswer> {
-  return { ok: false, error: "not implemented yet" };
+export async function runIntake(deps: IntakeRunDeps, issue: IntakeIssue, access: RunAccess, model: string): Promise<IntakeAnswer> {
+  const randomId = deps.randomId ?? (() => randomBytes(4).toString("hex"));
+  const outcome = await runSandbox(
+    deps.runtime,
+    {
+      profile: "intake",
+      name: `greenwright-intake-${randomId()}`,
+      image: deps.image,
+      command: ["node", "-e", INTAKE_CALLER],
+      env: { GREENWRIGHT_MODEL_URL: access.modelUrl },
+      input: JSON.stringify({ token: access.token, request: intakeRequest(issue, model) }),
+    },
+    deps.run,
+    { timeoutMs: INTAKE_TIMEOUT_MS },
+  );
+  if (!outcome.ok) {
+    return { ok: false, error: outcome.error };
+  }
+  if (outcome.value.timedOut) {
+    return { ok: false, error: "the intake sandbox took too long" };
+  }
+  if (outcome.value.exitCode !== 0) {
+    return { ok: false, error: `the intake sandbox ended with exit code ${outcome.value.exitCode}` };
+  }
+
+  let output: CallerOutput;
+  try {
+    output = JSON.parse(outcome.value.stdout.trim()) as CallerOutput;
+  } catch {
+    return { ok: false, error: "the intake sandbox printed something unexpected" };
+  }
+  if (typeof output !== "object" || output === null) {
+    return { ok: false, error: "the intake sandbox printed something unexpected" };
+  }
+  if ("error" in output) {
+    return { ok: false, error: "the intake sandbox could not reach the model proxy" };
+  }
+  if (output.status !== 200) {
+    return { ok: false, error: `the model proxy answered HTTP ${output.status}` };
+  }
+  return parseIntakeAnswer(output.body);
 }
