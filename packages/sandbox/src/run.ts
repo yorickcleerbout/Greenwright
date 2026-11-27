@@ -40,7 +40,10 @@ export async function runSandbox(
   if (!args.ok) {
     return args;
   }
-  const result = await run(runtime.command, ["run", ...args.value], { timeoutMs: options.timeoutMs });
+    const result = await run(runtime.command, ["run", ...args.value], {
+    timeoutMs: options.timeoutMs,
+    ...(request.input === undefined ? {} : { input: request.input }),
+  });
   if (result.ok && !result.value.timedOut) {
     return result;
   }

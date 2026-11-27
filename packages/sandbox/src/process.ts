@@ -41,8 +41,15 @@ export const runProcess: RunProcess = (command, args, options) =>
   new Promise((resolve) => {
     const limit = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     // shell: false (the default) is the point: no shell parses the arguments.
-    // stdin is closed: nothing can be typed into the program.
-    const child = spawn(command, [...args], { stdio: ["ignore", "pipe", "pipe"], shell: false });
+    // stdin carries the input, if there is any, and is closed after it:
+    // nothing else can be typed into the program.
+    const child = spawn(command, [...args], { stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"], shell: false });
+    if (options.input !== undefined && child.stdin !== null) {
+      // A program that exits without reading all of its input closes the
+      // pipe; that is its business, not an error here.
+      child.stdin.on("error", () => {});
+      child.stdin.end(options.input, "utf8");
+    }
 
     const collected = { stdout: [] as Buffer[], stderr: [] as Buffer[] };
     const sizes = { stdout: 0, stderr: 0 };
@@ -60,8 +67,9 @@ export const runProcess: RunProcess = (command, args, options) =>
       collected[stream].push(part);
       sizes[stream] += part.length;
     };
-    child.stdout.on("data", keep("stdout"));
-    child.stderr.on("data", keep("stderr"));
+    // Both are pipes, so never null; with stdio chosen at run time, the types cannot know that.
+    child.stdout?.on("data", keep("stdout"));
+    child.stderr?.on("data", keep("stderr"));
 
     let timedOut = false;
     const timer = setTimeout(() => {

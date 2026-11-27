@@ -95,6 +95,11 @@ export function containerArgs(request: SandboxRequest): ContainerArgs {
     args.push("--env", `${name}=${value}`);
   }
 
+  // Only a container that is handed input keeps its stdin open.
+  if (request.input !== undefined) {
+    args.push("--interactive");
+  }
+
   args.push(...mounts(profile.workspace, request.workspace, "/workspace"));
   args.push(...mounts(profile.dependencies, request.dependencies, "/deps"));
   if (profile.workspace !== "none") {
