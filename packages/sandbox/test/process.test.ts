@@ -18,6 +18,18 @@ describe("runProcess", () => {
     expect(result).toMatchObject({ ok: true, value: { stdout: tricky } });
   });
 
+  it("hands the program its input on stdin, and nothing else", async () => {
+    const read = 'let text = ""; process.stdin.on("data", (chunk) => (text += chunk)); process.stdin.on("end", () => process.stdout.write(`${text.length}:${text}`));';
+    const input = '{"token":"gwr_test","request":"' + "x".repeat(200_000) + '"}';
+    const result = await runProcess(process.execPath, ["-e", read], { timeoutMs: 10_000, input, maxOutputBytes: 1024 * 1024 });
+    expect(result).toMatchObject({ ok: true, value: { exitCode: 0, stdout: `${input.length}:${input}` } });
+  });
+
+  it("closes stdin when there is no input, so nothing can be typed in", async () => {
+    const read = 'let text = ""; process.stdin.on("data", (chunk) => (text += chunk)); process.stdin.on("end", () => process.stdout.write(`[${text}]`));';
+    expect(await node(read)).toMatchObject({ ok: true, value: { stdout: "[]" } });
+  });
+
   it("kills a program that runs past its time limit", async () => {
     const started = Date.now();
     expect(await node("setInterval(() => {}, 1000)", { timeoutMs: 300 })).toMatchObject({

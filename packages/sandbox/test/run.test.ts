@@ -13,9 +13,9 @@ const REQUEST: SandboxRequest = {
 
 /** A fake runtime: `run` answers with `outcome`, everything else succeeds. Records every call. */
 function fakeRuntime(outcome: ProcessOutcome) {
-  const calls: { args: readonly string[]; timeoutMs: number }[] = [];
+  const calls: { args: readonly string[]; timeoutMs: number; input?: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
-    calls.push({ args, timeoutMs: options.timeoutMs });
+    calls.push({ args, timeoutMs: options.timeoutMs, input: options.input });
     return args[0] === "run" ? outcome : { ok: true, value: { exitCode: 0, stdout: "", stderr: "", timedOut: false, truncated: false } };
   };
   return { run, calls };
@@ -27,6 +27,13 @@ const finished = (exitCode: number, timedOut = false): ProcessOutcome => ({
 });
 
 describe("runSandbox", () => {
+    it("hands the container its input on stdin, never as an argument", async () => {
+    const { run, calls } = fakeRuntime(finished(0));
+    await runSandbox(PODMAN, { ...REQUEST, input: '{"token":"gwr_secret-run-token"}' }, run, { timeoutMs: 600_000 });
+    expect(calls[0]?.input).toBe('{"token":"gwr_secret-run-token"}');
+    expect(calls[0]?.args.join(" ")).not.toContain("gwr_secret-run-token");
+  });
+  
     it("shares a Windows checkout through Podman's machine, under /mnt", async () => {
     const { run, calls } = fakeRuntime(finished(0));
     const windows = { ...REQUEST, workspace: "C:\\Users\\Yoric\\runs\\7f3a9c\\workspace", dependencies: "C:\\Users\\Yoric\\runs\\7f3a9c\\deps" };

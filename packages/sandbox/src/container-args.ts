@@ -19,6 +19,12 @@ export interface SandboxRequest {
   readonly dependencies?: string;
   /** The only environment the container gets: nothing is passed from the host. */
   readonly env?: Readonly<Record<string, string>>;
+    /**
+   * Text handed to the program on stdin: the way to give it something secret
+   * or large, since arguments and the environment can be read with
+   * `podman inspect`, and Windows limits a command line to 32,767 characters.
+   */
+  readonly input?: string;
   readonly limits?: Partial<SandboxLimits>;
 }
 

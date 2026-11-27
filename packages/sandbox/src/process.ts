@@ -20,6 +20,8 @@ export interface ProcessOptions {
   readonly timeoutMs: number;
   /** The most output kept, per stream. */
   readonly maxOutputBytes?: number;
+  /** Text to hand the program on stdin, which is closed after it. Without it, stdin is closed at once. */
+  readonly input?: string;
 }
 
 /** A program run, or why it could not be started. */
