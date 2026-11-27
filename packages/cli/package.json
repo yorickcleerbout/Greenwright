@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@greenwright/agents": "workspace:*",
     "@greenwright/commands": "workspace:*",
     "@greenwright/config": "workspace:*",
     "@greenwright/core": "workspace:*",

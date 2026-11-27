@@ -215,6 +215,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@greenwright/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@greenwright/commands':
         specifier: workspace:*
         version: link:../commands
