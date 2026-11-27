@@ -87,6 +87,11 @@ describe("containerArgs", () => {
     expect(args).toContain("type=bind,source=/mnt/c/Users/Jan Peeters/RUNNER~1/Zoë's work,target=/workspace");
   });
 
+  it("keeps stdin open (--interactive) only for a request that has input", () => {
+    expect(argsOf({ ...BUILDER, input: "{}" })).toContain("--interactive");
+    expect(argsOf(BUILDER)).not.toContain("--interactive");
+  });
+
   describe("refuses a request that is not exactly as expected", () => {
     it.each<[string, object]>([
       ["an image without a digest", { image: "ghcr.io/greenwright/node:latest" }],
