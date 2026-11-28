@@ -12,6 +12,8 @@ export interface IntakeIssue {
   readonly author: string;
   readonly title: string;
   readonly body: string;
+  /** The issue's comments, oldest first, without Greenwright's own; written by anyone, so untrusted text. */
+  readonly comments?: readonly { readonly author: string; readonly body: string }[];
 }
 
 /** A request for the Anthropic Messages API, as the model proxy accepts it. */
@@ -25,6 +27,9 @@ export interface MessagesRequest {
 /** How much of an issue intake reads: GitHub allows 65,536 characters; a decision needs far fewer. */
 export const INTAKE_MAX_TITLE = 256;
 export const INTAKE_MAX_BODY = 32_000;
+/** How many of the latest comments intake reads, and how much of each. */
+export const INTAKE_MAX_COMMENTS = 20;
+export const INTAKE_MAX_COMMENT = 4_000;
 /** How long the model's answer may be: a verdict, a summary and a few questions fit easily. */
 export const INTAKE_MAX_TOKENS = 1024;
 
