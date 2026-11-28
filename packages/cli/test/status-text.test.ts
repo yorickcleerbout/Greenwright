@@ -56,3 +56,18 @@ describe("statusFor with the cost so far", () => {
     expect(statusFor(BUILD).detail).not.toContain("AI models used");
   });
 });
+
+describe("statusFor with what intake told the author", () => {
+  it("lists intake's questions, as plain text that pings and links nobody, and says how to answer", () => {
+    const { headline, detail } = statusFor({ kind: "needs-info", questions: ["Which page?", "Ask @octocat, or see <!-- x -->"] });
+    expect(headline).toBe("Needs more information");
+    expect(detail).toContain("\n\n- Which page?\n- Ask @\u200Boctocat, or see &lt;\\!-- x --&gt;\n\n");
+    expect(detail).toContain("Answer them in a comment on this issue");
+  });
+
+  it("gives intake's reason for declining, as plain text", () => {
+    expect(statusFor({ kind: "declined", reason: "A *support* question, see #12." }).detail).toBe(
+      "Greenwright will not work on this issue.\n\nWhy: A \\*support\\* question, see #\u200B12.",
+    );
+  });
+});
