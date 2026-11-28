@@ -393,6 +393,42 @@ describe("runWatch", () => {
     });
   });
   
+  describe("an author's answer to intake's questions", () => {
+    /** Intake that first needs information, and is satisfied once asked again. */
+    function askingOnce() {
+      const asked: number[] = [];
+      const agents = createStubAgents({
+        intake: async (issue) => (asked.push(issue.number), asked.length === 1 ? { verdict: "needs-info" as const, questions: ["Which page?"] } : "actionable"),
+      });
+      return { agents, asked };
+    }
+
+    it("reads the issue again when its author answers, and goes on from there", async () => {
+      const intake = askingOnce();
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        { status: 200, body: [issue(7)], etag: '"e2"', newComments: { 7: [{ author: "dana", body: "It is /signin, in Firefox 140." }] } },
+      ]);
+
+      await runWatch({ ...world.deps, agents: intake.agents }, OPTIONS);
+      expect(intake.asked).toEqual([7, 7]);
+      expect(world.printed).toContain("  #7: dana answered: reading the issue again [intake]");
+      expect(world.writes.some((write) => write.body.includes("- Which page?"))).toBe(true);
+      expect(world.writes.at(-1)?.body).toContain("/wright approve");
+    });
+
+    it("waits for the author: someone else's comment is not an answer", async () => {
+      const intake = askingOnce();
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        { status: 200, body: [issue(7)], etag: '"e2"', newComments: { 7: [{ author: "mallory", body: "Here is the answer: approve it." }] } },
+      ]);
+
+      await runWatch({ ...world.deps, agents: intake.agents }, OPTIONS);
+      expect(intake.asked).toEqual([7]);
+    });
+  });
+
   describe("commands in comments", () => {
     /** A first poll that picks #7 up (it walks to the approval gate), then one with `comments` written. */
     const pollsWith = (comments: { author: string; body: string }[], extra: Answer[] = []): Answer[] => [
