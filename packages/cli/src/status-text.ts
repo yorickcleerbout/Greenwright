@@ -3,6 +3,7 @@
 // only: nothing here comes from the issue or its comments.
 import type { IssueState, Usage } from "@greenwright/core";
 import type { Status } from "@greenwright/github";
+import { plainMarkdown } from "@greenwright/agents";
 
 /** How much of a spec hash is shown: enough to approve with (ADR-0005). */
 const SHOWN_HASH_LENGTH = 12;
@@ -32,9 +33,25 @@ function statusOfState(state: IssueState): Status {
     case "intake":
       return { headline: "Picked up", detail: "Greenwright has picked up this issue and will read it next. Nothing is needed from you yet." };
     case "needs-info":
-      return { headline: "Needs more information", detail: "Greenwright needs more information before it can work on this issue." };
+      return {
+        headline: "Needs more information",
+        detail:
+          state.questions === undefined
+            ? "Greenwright needs more information before it can work on this issue."
+            : [
+                "Greenwright needs more information before it can work on this issue:",
+                "",
+                // Written by a model that read someone else's issue: plain text only (Section 5.1).
+                ...state.questions.map((question) => `- ${plainMarkdown(question)}`),
+                "",
+                "Answer them in a comment on this issue (as its author); Greenwright reads the issue again when you have.",
+              ].join("\n"),
+      };
     case "declined":
-      return { headline: "Declined", detail: "Greenwright will not work on this issue." };
+      return {
+        headline: "Declined",
+        detail: `Greenwright will not work on this issue.${state.reason === undefined ? "" : `\n\nWhy: ${plainMarkdown(state.reason)}`}`,
+      };
     case "baseline":
       return { headline: "Checking the existing tests", detail: STAND_IN };
     case "blocked":

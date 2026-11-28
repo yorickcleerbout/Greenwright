@@ -40,6 +40,7 @@ import {
   createTokenStore,
   getApp,
   getDefaultBranch,
+  getIssue,
   getRepoAccess,
   listLabelledIssues,
   listNewComments,
@@ -53,7 +54,9 @@ import {
 } from "@greenwright/github";
 import type { Limits } from "@greenwright/policy";
 import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
+import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
+import { createIntakeAgent } from "./intake-agent.js";
 import type { CheckDeps } from "./check.js";
 import { repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
@@ -143,7 +146,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     const appSlug = app.value.slug;
     const holder = deps.leaseHolder ?? leaseHolderName(hostname(), process.pid, randomBytes(4).toString("hex"));
 
-    const agents = deps.agents ?? createStubAgents();
+    // The stand-ins, until startRuns gives intake its real agent.
+    let agents: Agents = deps.agents ?? createStubAgents();
     
 
      // Tokens are minted on demand and reused while fresh (Step 10): one that
@@ -232,7 +236,42 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         modelFor: (agent) => modelOf(hostConfig, agent, limits.allowedProviders),
         runTimeoutMs: limits.maxRuntimeMinutes * 60_000,
       });
+
+      
+            // The real intake agent replaces its stand-in; the other agents stay
+      // stand-ins until their own steps. Tests that give their own agents keep them.
+      const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
+      if (!intakeModel.ok) {
+        print(`✗ Intake agent: ${intakeModel.error}`);
+        return "stop";
+      }
+      if (deps.agents === undefined) {
+        const intake = createIntakeAgent({ run: deps.run ?? runProcess, runtime: proxies.runtime, image, model: intakeModel.value, readIssue });
+        agents = { ...agents, intake };
+      }
       return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
+    }
+
+    /**
+     * Reads an issue for intake, just before its run: the title, the body, and
+     * the comments, without Greenwright's own, with a token that can only read.
+     */
+    async function readIssue(number: number): Promise<{ ok: true; value: IntakeIssue } | { ok: false; error: string }> {
+      const token = await tokens.get(repo, { issues: "read" });
+      if (!token.ok) {
+        return { ok: false, error: token.error };
+      }
+      const read = await getIssue(token.value.token, repo, number, deps.fetch);
+      if (!read.ok) {
+        return read;
+      }
+      const comments = await listNewComments(token.value.token, repo, number, { afterId: 0, since: new Date(0).toISOString() }, deps.fetch);
+      if (!comments.ok) {
+        return comments;
+      }
+      const others = comments.value.filter((comment) => comment.author !== `${appSlug}[bot]`);
+      const { author, title, body } = read.value;
+      return { ok: true, value: { repo: fullName, number, author, title, body, comments: others.map((comment) => ({ author: comment.author, body: comment.body })) } };
     }
 
     /**
@@ -360,7 +399,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     // Commands written since last time. Read after the agents have run, so
     // that an approval written while the spec was being written finds the
     // issue at the gate it is meant for.
-    const commands = await readCommands(key, readToken);
+    const commands = await readCommands(key, readToken, issue.author);
     if (commands === undefined) {
       return false;
     }
@@ -411,6 +450,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     async function readCommands(
       key: IssueKey,
       readToken: string,
+      issueAuthor: string,
     ): Promise<{ moved: boolean; statusRequested: boolean } | undefined> {
       const stored = store.get(key);
       if (!stored.ok || stored.value === undefined) {
@@ -426,7 +466,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       let moved = false;
       let statusRequested = false;
       for (const comment of comments.value) {
-        const outcome = await carryOut(key, comment, readToken);
+        const outcome = await carryOut(key, comment, readToken, issueAuthor);
         if (outcome === undefined) {
           // Could not decide (say, GitHub did not answer the permission check):
           // stop here, without moving the cursor, and read this comment again.
@@ -457,6 +497,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       key: IssueKey,
       comment: NewComment,
       readToken: string,
+      issueAuthor: string,
     ): Promise<{ note?: string; reaction?: Reaction; moved: boolean; statusRequested: boolean } | undefined> {
       const nothing = { moved: false, statusRequested: false };
       // Greenwright's own comments (its status comment, for one) are never commands.
@@ -465,10 +506,22 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       const who = printable(comment.author);
       const parsed = parseCommand(comment.body);
-      if (!parsed.ok) {
-        return parsed.error.reason === "no-command"
-          ? nothing
-          : { ...nothing, reaction: "confused", note: `  #${key.number}: could not read the command from ${who} (${parsed.error.reason})` };
+            if (!parsed.ok) {
+        if (parsed.error.reason !== "no-command") {
+          return { ...nothing, reaction: "confused", note: `  #${key.number}: could not read the command from ${who} (${parsed.error.reason})` };
+        }
+        // An ordinary comment. From the issue's author, while intake waits for
+        // answers, it is the answer: intake reads the issue again. Anyone
+        // else's comment is read with the issue then, but moves nothing.
+        const stored = store.get(key);
+        const waiting = stored.ok && stored.value?.state.kind === "needs-info";
+        if (!waiting || comment.author.toLowerCase() !== issueAuthor.toLowerCase()) {
+          return nothing;
+        }
+        const replied = store.apply(key, { type: "reporter.replied" });
+        return replied.ok
+          ? { moved: true, statusRequested: false, note: `  #${key.number}: ${who} answered: reading the issue again [${replied.value.state.kind}]` }
+          : { ...nothing, note: `  #${key.number}: ${replied.error}` };
       }
 
       const { name } = parsed.command;

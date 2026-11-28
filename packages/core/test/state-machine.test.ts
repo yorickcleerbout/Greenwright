@@ -78,6 +78,8 @@ describe("transition", () => {
       ["asks the reporter for more information", { kind: "intake" }, { type: "intake.needs-info" }, { kind: "needs-info" }],
       ["triages again when the reporter replies", { kind: "needs-info" }, { type: "reporter.replied" }, { kind: "intake" }],
       ["declines an issue that is out of scope", { kind: "intake" }, { type: "intake.declined" }, { kind: "declined" }],
+      ["remembers the questions intake has for the reporter", { kind: "intake" }, { type: "intake.needs-info", questions: ["Which page?"] }, { kind: "needs-info", questions: ["Which page?"] }],
+      ["remembers why intake declined", { kind: "intake" }, { type: "intake.declined", reason: "A support question." }, { kind: "declined", reason: "A support question." }],
       ["blocks when the existing tests fail", { kind: "baseline" }, { type: "baseline.red", reason: "2 tests fail" }, { kind: "blocked", reason: "2 tests fail" }],
       ["checks the baseline again on /wright retry", { kind: "blocked", reason: "2 tests fail" }, { type: "command.retry" }, { kind: "baseline" }],
       ["builds again when review asks for changes", { kind: "review", specHash: HASH }, { type: "review.changes-requested" }, { kind: "build", specHash: HASH }],

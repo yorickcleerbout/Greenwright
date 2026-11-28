@@ -13,6 +13,16 @@ describe("IssueStateSchema", () => {
   });
 
   it.each([
+    [{ kind: "needs-info", questions: ["Which page?", "Which browser?"] }],
+    [{ kind: "declined", reason: "A support question." }],
+  ])("accepts what intake told the author: %o", (value) => {
+    expect(IssueStateSchema.safeParse(value)).toEqual({ success: true, data: value });
+  });
+
+  it.each([
+    ["more than 5 questions", { kind: "needs-info", questions: ["a", "b", "c", "d", "e", "f"] }],
+    ["an empty question", { kind: "needs-info", questions: [""] }],
+    ["a reason that is too long", { kind: "declined", reason: "x".repeat(501) }],
     ["an unknown kind", { kind: "exploded" }],
     ["an extra field", { kind: "intake", note: "hello" }],
     ["a missing field", { kind: "build" }],

@@ -17,8 +17,9 @@ const workingState = z.discriminatedUnion("kind", [
 /** Every IssueState, as a zod schema. The type annotation makes the compiler check that the two match. */
 export const IssueStateSchema: z.ZodType<IssueState> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("intake") }),
-  z.strictObject({ kind: z.literal("needs-info") }),
-  z.strictObject({ kind: z.literal("declined") }),
+  // What intake told the author: the limits of intake's answer (Section 5.1).
+  z.strictObject({ kind: z.literal("needs-info"), questions: z.array(z.string().min(1).max(300)).min(1).max(5).exactOptional() }),
+  z.strictObject({ kind: z.literal("declined"), reason: z.string().min(1).max(500).exactOptional() }),
   z.strictObject({ kind: z.literal("baseline") }),
   z.strictObject({ kind: z.literal("blocked"), reason: z.string() }),
   z.strictObject({ kind: z.literal("spec-and-plan") }),

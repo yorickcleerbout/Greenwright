@@ -133,8 +133,21 @@ async function work(
  try {
     switch (state.kind) {
         case "intake": {
-            const verdict = await agents.intake(issue);
-            return { type: `intake.${verdict}` as const };
+            const result = await agents.intake(issue);
+            // The stand-ins answer with a verdict alone; a real intake also
+            // says what the author should read.
+            if (typeof result === "string") {
+              return { type: `intake.${result}` as const };
+            }
+            switch (result.verdict) {
+              case "actionable":
+                return { type: "intake.actionable" };
+              case "needs-info":
+                return { type: "intake.needs-info", questions: result.questions };
+              case "declined":
+                return { type: "intake.declined", reason: result.reason };
+            }
+            return assertNever(result);
         }
         case "baseline": {
             const result = await agents.baseline(issue);

@@ -19,6 +19,13 @@ export interface AgentIssue {
 /** What intake decided about an issue. */
 export type IntakeVerdict = "actionable" | "needs-info" | "declined";
 
+/** What intake decided, with what the author should read: the questions to answer, or why it declined. */
+export type IntakeResult =
+  | IntakeVerdict
+  | { readonly verdict: "actionable" }
+  | { readonly verdict: "needs-info"; readonly questions: readonly string[] }
+  | { readonly verdict: "declined"; readonly reason: string };
+
 /** What checking the existing tests found. */
 export type BaselineResult = { readonly green: true } | { readonly green: false; readonly reason: string };
 
@@ -27,7 +34,7 @@ export type ReviewVerdict = "passed" | "changes-requested";
 
 /** One method per working state. Each may throw; the orchestrator turns that into a failed run. */
 export interface Agents {
-  intake(issue: AgentIssue): Promise<IntakeVerdict>;
+  intake(issue: AgentIssue): Promise<IntakeResult>;
   baseline(issue: AgentIssue): Promise<BaselineResult>;
   /** The spec and plan, as text; the orchestrator computes its hash. */
   specAndPlan(issue: AgentIssue): Promise<string>;
