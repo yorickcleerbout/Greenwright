@@ -360,7 +360,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     // Commands written since last time. Read after the agents have run, so
     // that an approval written while the spec was being written finds the
     // issue at the gate it is meant for.
-    const commands = await readCommands(key, readToken);
+    const commands = await readCommands(key, readToken, issue.author);
     if (commands === undefined) {
       return false;
     }
@@ -411,6 +411,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     async function readCommands(
       key: IssueKey,
       readToken: string,
+      issueAuthor: string,
     ): Promise<{ moved: boolean; statusRequested: boolean } | undefined> {
       const stored = store.get(key);
       if (!stored.ok || stored.value === undefined) {
@@ -426,7 +427,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       let moved = false;
       let statusRequested = false;
       for (const comment of comments.value) {
-        const outcome = await carryOut(key, comment, readToken);
+        const outcome = await carryOut(key, comment, readToken, issueAuthor);
         if (outcome === undefined) {
           // Could not decide (say, GitHub did not answer the permission check):
           // stop here, without moving the cursor, and read this comment again.
@@ -457,6 +458,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       key: IssueKey,
       comment: NewComment,
       readToken: string,
+      issueAuthor: string,
     ): Promise<{ note?: string; reaction?: Reaction; moved: boolean; statusRequested: boolean } | undefined> {
       const nothing = { moved: false, statusRequested: false };
       // Greenwright's own comments (its status comment, for one) are never commands.
@@ -465,10 +467,22 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       const who = printable(comment.author);
       const parsed = parseCommand(comment.body);
-      if (!parsed.ok) {
-        return parsed.error.reason === "no-command"
-          ? nothing
-          : { ...nothing, reaction: "confused", note: `  #${key.number}: could not read the command from ${who} (${parsed.error.reason})` };
+            if (!parsed.ok) {
+        if (parsed.error.reason !== "no-command") {
+          return { ...nothing, reaction: "confused", note: `  #${key.number}: could not read the command from ${who} (${parsed.error.reason})` };
+        }
+        // An ordinary comment. From the issue's author, while intake waits for
+        // answers, it is the answer: intake reads the issue again. Anyone
+        // else's comment is read with the issue then, but moves nothing.
+        const stored = store.get(key);
+        const waiting = stored.ok && stored.value?.state.kind === "needs-info";
+        if (!waiting || comment.author.toLowerCase() !== issueAuthor.toLowerCase()) {
+          return nothing;
+        }
+        const replied = store.apply(key, { type: "reporter.replied" });
+        return replied.ok
+          ? { moved: true, statusRequested: false, note: `  #${key.number}: ${who} answered: reading the issue again [${replied.value.state.kind}]` }
+          : { ...nothing, note: `  #${key.number}: ${replied.error}` };
       }
 
       const { name } = parsed.command;
