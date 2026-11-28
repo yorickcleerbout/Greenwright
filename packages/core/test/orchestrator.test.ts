@@ -109,6 +109,21 @@ describe("runStep", () => {
   });
 });
 
+describe("runStep with what intake tells the author", () => {
+  it.each([
+    [{ verdict: "needs-info" as const, questions: ["Which page?"] }, { kind: "needs-info", questions: ["Which page?"] }],
+    [{ verdict: "declined" as const, reason: "A support question." }, { kind: "declined", reason: "A support question." }],
+    [{ verdict: "actionable" as const }, { kind: "baseline" }],
+  ])("remembers it with the issue: %o", async (result, state) => {
+    const store = await storeWith();
+    const { agents } = recordingAgents({ intake: async () => result });
+
+    await runStep(store, SHOP_7, agents, OPTIONS);
+    expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state } });
+    store.close();
+  });
+});
+
 describe("runStep when no agent should run", () => {
   it.each([
     ["waits for spec approval", [{ type: "intake.actionable" }, { type: "baseline.green" }, { type: "spec.ready", specHash: "a".repeat(64), needsApproval: true }]],

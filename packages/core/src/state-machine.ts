@@ -5,8 +5,8 @@
 /** The states a run can wait in or work in (Section 4 of the architecture). */
 export type IssueState =
   | { readonly kind: "intake" }
-  | { readonly kind: "needs-info" }
-  | { readonly kind: "declined" }
+  | { readonly kind: "needs-info"; readonly questions?: readonly string[] }
+  | { readonly kind: "declined"; readonly reason?: string }
   | { readonly kind: "baseline" }
   | { readonly kind: "blocked"; readonly reason: string }
   | { readonly kind: "spec-and-plan" }
@@ -24,8 +24,8 @@ export type WorkingState = Extract<IssueState, { kind: "intake" | "baseline" | "
 /** Everything that can happen to a run: results of Greenwright's own work, and human actions. */
 export type IssueEvent =
   | { readonly type: "intake.actionable" }
-  | { readonly type: "intake.needs-info" }
-  | { readonly type: "intake.declined" }
+  | { readonly type: "intake.needs-info"; readonly questions?: readonly string[] }
+  | { readonly type: "intake.declined"; readonly reason?: string }
   | { readonly type: "reporter.replied" }
   | { readonly type: "baseline.green" }
   | { readonly type: "baseline.red"; readonly reason: string }

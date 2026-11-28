@@ -133,8 +133,9 @@ async function work(
  try {
     switch (state.kind) {
         case "intake": {
-            const verdict = await agents.intake(issue);
-            return { type: `intake.${verdict}` as const };
+            const result = await agents.intake(issue);
+            // Stub: only the verdict counts.
+            return { type: `intake.${typeof result === "string" ? result : result.verdict}` as const };
         }
         case "baseline": {
             const result = await agents.baseline(issue);
