@@ -40,6 +40,7 @@ import {
   createTokenStore,
   getApp,
   getDefaultBranch,
+  getIssue,
   getRepoAccess,
   listLabelledIssues,
   listNewComments,
@@ -53,7 +54,9 @@ import {
 } from "@greenwright/github";
 import type { Limits } from "@greenwright/policy";
 import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
+import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
+import { createIntakeAgent } from "./intake-agent.js";
 import type { CheckDeps } from "./check.js";
 import { repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
@@ -143,7 +146,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     const appSlug = app.value.slug;
     const holder = deps.leaseHolder ?? leaseHolderName(hostname(), process.pid, randomBytes(4).toString("hex"));
 
-    const agents = deps.agents ?? createStubAgents();
+    // The stand-ins, until startRuns gives intake its real agent.
+    let agents: Agents = deps.agents ?? createStubAgents();
     
 
      // Tokens are minted on demand and reused while fresh (Step 10): one that
@@ -232,7 +236,42 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         modelFor: (agent) => modelOf(hostConfig, agent, limits.allowedProviders),
         runTimeoutMs: limits.maxRuntimeMinutes * 60_000,
       });
+
+      
+            // The real intake agent replaces its stand-in; the other agents stay
+      // stand-ins until their own steps. Tests that give their own agents keep them.
+      const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
+      if (!intakeModel.ok) {
+        print(`✗ Intake agent: ${intakeModel.error}`);
+        return "stop";
+      }
+      if (deps.agents === undefined) {
+        const intake = createIntakeAgent({ run: deps.run ?? runProcess, runtime: proxies.runtime, image, model: intakeModel.value, readIssue });
+        agents = { ...agents, intake };
+      }
       return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
+    }
+
+    /**
+     * Reads an issue for intake, just before its run: the title, the body, and
+     * the comments, without Greenwright's own, with a token that can only read.
+     */
+    async function readIssue(number: number): Promise<{ ok: true; value: IntakeIssue } | { ok: false; error: string }> {
+      const token = await tokens.get(repo, { issues: "read" });
+      if (!token.ok) {
+        return { ok: false, error: token.error };
+      }
+      const read = await getIssue(token.value.token, repo, number, deps.fetch);
+      if (!read.ok) {
+        return read;
+      }
+      const comments = await listNewComments(token.value.token, repo, number, { afterId: 0, since: new Date(0).toISOString() }, deps.fetch);
+      if (!comments.ok) {
+        return comments;
+      }
+      const others = comments.value.filter((comment) => comment.author !== `${appSlug}[bot]`);
+      const { author, title, body } = read.value;
+      return { ok: true, value: { repo: fullName, number, author, title, body, comments: others.map((comment) => ({ author: comment.author, body: comment.body })) } };
     }
 
     /**
