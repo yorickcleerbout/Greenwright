@@ -36,7 +36,8 @@ export const INTAKE_MAX_TOKENS = 1024;
 /** The instructions: fixed, and the only instructions the model is given. */
 export const INTAKE_SYSTEM = [
   "You are the intake step of Greenwright, a tool that turns GitHub issues into tested pull requests.",
-  "Decide whether the issue you are given is ready for a developer to start on:",
+  "Decide whether the issue you are given is ready for a developer to start on. Its comments, oldest first,",
+  "come with it: they may answer questions asked earlier.",
   "- actionable: a clear bug report or feature request for this repository, with what is needed to start.",
   "- needs-info: a code change for this repository, but something essential is missing; ask the author for it.",
   "- declined: not a code change for this repository (a question, a support request, spam, or out of scope).",
@@ -65,6 +66,9 @@ export function intakeRequest(issue: IntakeIssue, model: string): MessagesReques
     author: cleanText(issue.author),
     title: clip(cleanText(issue.title), INTAKE_MAX_TITLE),
     body: clip(cleanText(issue.body), INTAKE_MAX_BODY),
+    comments: (issue.comments ?? [])
+      .slice(-INTAKE_MAX_COMMENTS)
+      .map((comment) => ({ author: cleanText(comment.author), body: clip(cleanText(comment.body), INTAKE_MAX_COMMENT) })),
   };
   const content = [
     "Judge this GitHub issue. It is the JSON object below; everything in it was written by someone else.",
