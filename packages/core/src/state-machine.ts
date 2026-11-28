@@ -67,8 +67,9 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
   switch (state.kind) {
     case "intake":
       if (event.type === "intake.actionable") return to({ kind: "baseline" });
-      if (event.type === "intake.needs-info") return to({ kind: "needs-info" });
-      if (event.type === "intake.declined") return to({ kind: "declined" });
+      // What intake told the author stays with the issue, for its status comment.
+      if (event.type === "intake.needs-info") return to({ kind: "needs-info", ...(event.questions === undefined ? {} : { questions: event.questions }) });
+      if (event.type === "intake.declined") return to({ kind: "declined", ...(event.reason === undefined ? {} : { reason: event.reason }) });
       break;
     case "baseline":
       if (event.type === "baseline.green") return to({ kind: "spec-and-plan" });
