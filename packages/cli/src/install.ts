@@ -50,14 +50,55 @@ const INSTALL_ENV: Readonly<Record<string, string>> = {
 const INSTALL_TIMEOUT_MS = 15 * 60_000;
 
 /**
- * Installs `project`'s dependencies from `workspace` into `dependencies`.
- *
- * Stub: installs nothing.
+ * Installs `project`'s dependencies from `workspace` into `dependencies`:
+ * copies the manifest and the lockfile there (checked again: no links), then
+ * runs the install sandbox. Errors are Greenwright's own words, with the
+ * package manager's last line of output, cleaned. Never throws.
  */
 export async function installDependencies(
-  _deps: InstallDeps,
-  _folders: { readonly workspace: string; readonly dependencies: string },
-  _project: NodeProject,
+  deps: InstallDeps,
+  folders: { readonly workspace: string; readonly dependencies: string },
+  project: NodeProject,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
-  return { ok: false, error: "not implemented yet" };
+  try {
+    for (const file of project.files) {
+      const source = join(folders.workspace, file);
+      // Checked again right before copying: the clone is someone else's.
+      const stats = await lstat(source);
+      if (!stats.isFile()) {
+        return { ok: false, error: `${file} is not a regular file` };
+      }
+      await copyFile(source, join(folders.dependencies, file));
+    }
+  } catch (error) {
+    return { ok: false, error: `could not copy the manifest and the lockfile: ${error instanceof Error ? error.message : String(error)}` };
+  }
+
+  const randomId = deps.randomId ?? (() => randomBytes(4).toString("hex"));
+  const outcome = await runSandbox(
+    deps.runtime,
+    {
+      profile: "install",
+      name: `greenwright-install-${randomId()}`,
+      image: deps.image,
+      command: [...INSTALL_COMMANDS[project.manager]],
+      env: { ...INSTALL_ENV, ...deps.egressEnv },
+      dependencies: folders.dependencies,
+    },
+    deps.run,
+    { timeoutMs: INSTALL_TIMEOUT_MS },
+  );
+  if (!outcome.ok) {
+    return { ok: false, error: outcome.error };
+  }
+  if (outcome.value.timedOut) {
+    return { ok: false, error: `${project.manager} took too long to install the dependencies` };
+  }
+  if (outcome.value.exitCode !== 0) {
+    // The last line that says something; package names come from the lockfile, so it is cleaned and cut.
+    const lines = outcome.value.stderr.split("\n").map(oneLine).filter((line) => line !== "");
+    const last = (lines.at(-1) ?? "").slice(0, 300);
+    return { ok: false, error: `${project.manager} could not install the dependencies (exit code ${outcome.value.exitCode})${last === "" ? "" : `: ${last}`}` };
+  }
+  return { ok: true };
 }
