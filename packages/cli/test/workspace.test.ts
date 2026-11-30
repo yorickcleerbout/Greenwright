@@ -60,6 +60,16 @@ describe("prepareWorkspace", () => {
     expect(clone?.env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1" });
   });
 
+  
+  it("gives git an empty file of its own as its global configuration, on every system", async () => {
+    const git = fakeGit();
+    await prepareWorkspace({ run: git.run, home, randomId: () => "00000001" }, REQUEST);
+
+    // Not the null device, which git for Windows cannot open as a file.
+    const emptyConfig = join(home, ".greenwright", "runs", "acme-shop-7-00000001", "empty.gitconfig");
+    expect(git.calls.map((call) => call.env?.GIT_CONFIG_GLOBAL)).toEqual([emptyConfig, emptyConfig]);
+  });
+
   it("hands git the token in its environment, as a header for GitHub only, never as an argument", async () => {
     const git = fakeGit();
     await prepareWorkspace({ run: git.run, home }, REQUEST);
@@ -99,6 +109,8 @@ describe("prepareWorkspace", () => {
       const remote = await remoteRepository();
       const prepared = await prepareWorkspace({ run: runProcess, home, remoteUrl: () => remote.url, protocols: ["file"] }, REQUEST);
 
+        // The error first, so a failing clone says why.
+      expect(prepared.ok ? "" : prepared.error).toBe("");
       expect(prepared).toMatchObject({ ok: true, value: { commit: remote.commit } });
       if (!prepared.ok) return;
       expect(await readFile(join(prepared.value.workspace, "package.json"), "utf8")).toBe('{ "name": "shop" }\n');
