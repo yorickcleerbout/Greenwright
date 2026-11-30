@@ -7,8 +7,7 @@
 // travels in git's environment, never in its arguments, where another user
 // could read it; it can only read the repository.
 import { randomBytes } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
-import { devNull } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { makePrivate } from "@greenwright/platform";
 import type { RunProcess } from "@greenwright/sandbox";
@@ -56,11 +55,13 @@ const CLONE_TIMEOUT_MS = 300_000;
  * git's environment for a run: none of the user's or the system's git
  * configuration (which could set hooks, helpers or rewrites), no prompts, no
  * large files, and, when given, the token as an HTTP header for GitHub only.
+ * `emptyConfig` is an empty file that stands in for the user's configuration:
+ * not the null device, which git for Windows cannot open as a file.
  */
-function gitEnv(token?: string): Record<string, string> {
+function gitEnv(emptyConfig: string, token?: string): Record<string, string> {
   const env: Record<string, string> = {
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_GLOBAL: emptyConfig,
     GIT_TERMINAL_PROMPT: "0",
     GIT_LFS_SKIP_SMUDGE: "1",
   };
@@ -107,6 +108,8 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
       }
     }
     await mkdir(dependencies, { mode: 0o700 });
+    const emptyConfig = join(dir, "empty.gitconfig");
+    await writeFile(emptyConfig, "", { mode: 0o600 });
 
     const protocols = deps.protocols ?? ["https"];
     const url = (deps.remoteUrl ?? ((repo: string) => `https://github.com/${repo}.git`))(request.repo);
@@ -130,7 +133,7 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
         url,
         workspace,
       ],
-      { timeoutMs: CLONE_TIMEOUT_MS, env: gitEnv(request.token) },
+       { timeoutMs: CLONE_TIMEOUT_MS, env: gitEnv(emptyConfig, request.token) },
     );
     if (!clone.ok || clone.value.exitCode !== 0 || clone.value.timedOut) {
       await remove();
@@ -138,7 +141,7 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
       return { ok: false, error: `could not clone ${request.repo}: ${withoutToken(why, request.token)}` };
     }
 
-    const head = await deps.run("git", ["-C", workspace, "rev-parse", "HEAD"], { timeoutMs: 30_000, env: gitEnv() });
+     const head = await deps.run("git", ["-C", workspace, "rev-parse", "HEAD"], { timeoutMs: 30_000, env: gitEnv(emptyConfig) });
     const commit = head.ok ? head.value.stdout.trim() : "";
     if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(commit)) {
       await remove();
