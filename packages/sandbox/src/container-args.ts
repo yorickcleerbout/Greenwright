@@ -68,11 +68,13 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const MOUNT_SOURCE = /^\/(?:[^\0-\x1f\x7f,="\\:/]+\/)*[^\0-\x1f\x7f,="\\:/]+$/u;
 
 /**
- * The arguments for `podman run`, after the word "run". Refuses a request
- * that is not exactly as expected, so nothing odd reaches the runtime.
- * Never throws.
+ * `mapUserToHost` (Podman only): the sandbox's user, 10001, is the host user
+ * outside the container, rather than one of the unused ids rootless Podman
+ * maps it to by default. Mounted folders then behave as the user's own: a
+ * private folder (mode 700) can be read, and what an install writes can be
+ * removed afterwards. Inside, the user is still 10001, without capabilities.
  */
-export function containerArgs(request: SandboxRequest, _options: { readonly mapUserToHost?: boolean } = {}): ContainerArgs {
+export function containerArgs(request: SandboxRequest, options: { readonly mapUserToHost?: boolean } = {}): ContainerArgs {
   const refused = check(request);
   if (refused !== undefined) {
     return { ok: false, error: refused };
@@ -86,6 +88,7 @@ export function containerArgs(request: SandboxRequest, _options: { readonly mapU
     "--name",
     request.name,
     ...hardeningArgs(limits),
+    ...(options.mapUserToHost === true ? ["--userns", "keep-id:uid=10001,gid=10001"] : []),
     "--network",
     profile.network === "none" ? "none" : NETWORKS[profile.network],
   ];
