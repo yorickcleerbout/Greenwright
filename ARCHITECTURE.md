@@ -291,7 +291,7 @@ The verifier requires machine-readable results: **JUnit XML**, which nearly ever
 
 If a repo cannot produce JUnit XML, `tdd.report: exit-code` falls back to exit codes only and the PR says the red reason was not mechanically verified.
 
-As built so far ([ADR-0016](docs/adr/0016-baseline-workspaces-installs-tests.md), Step 21): every baseline run starts from a fresh, shallow clone of the default branch in a private folder under `~/.greenwright/runs`, made on the host by git without the user's or the system's git configuration, template hooks, submodules or large files, over HTTPS only, with the read-only installation token in git's environment rather than its arguments. Nothing in the clone runs on the host.
+As built so far ([ADR-0016](docs/adr/0016-baseline-workspaces-installs-tests.md), Step 21): every baseline run starts from a fresh, shallow clone of the default branch in a private folder under `~/.greenwright/runs`, made on the host by git without the user's or the system's git configuration, template hooks, submodules or large files, over HTTPS only, with the read-only installation token in git's environment rather than its arguments. Nothing in the clone runs on the host. The package manager follows from the lockfile at the root (npm, pnpm, or Yarn 1; no lockfile, several lockfiles, a monorepo or Yarn 2 and later are refused with the reason), read without following links. Only the manifest and the lockfile are copied into the dependencies folder, and installed there in the install sandbox: through the egress proxy, from the lockfile exactly, without install scripts. Under Podman, the sandbox's user is mapped to the host user outside the container, so the run's private folders can be mounted and cleaned up.
 
 ### 6.4 Flaky tests
 

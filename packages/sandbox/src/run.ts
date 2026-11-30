@@ -36,7 +36,9 @@ export async function runSandbox(
       shared[key] = translated.value;
     }
   }
-  const args = containerArgs({ ...request, ...shared });
+  // Under Podman, the sandbox's user is the host user outside the container,
+  // so the run's private folders can be mounted (Docker has no such mapping).
+  const args = containerArgs({ ...request, ...shared }, { mapUserToHost: runtime.command === "podman" });
   if (!args.ok) {
     return args;
   }
