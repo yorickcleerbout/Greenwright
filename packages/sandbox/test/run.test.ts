@@ -27,6 +27,15 @@ const finished = (exitCode: number, timedOut = false): ProcessOutcome => ({
 });
 
 describe("runSandbox", () => {
+  it.each([
+    ["Podman", { command: "podman" as const }, true],
+    ["Docker, which has no such mapping", { command: "docker" as const }, false],
+  ])("maps the sandbox's user to the host's user under %s: %s", async (_name, runtime, mapped) => {
+    const { run, calls } = fakeRuntime(finished(0));
+    await runSandbox(runtime, REQUEST, run, { timeoutMs: 600_000 });
+    expect(calls[0]?.args.join(" ").includes("--userns keep-id:uid=10001,gid=10001")).toBe(mapped);
+  });
+
     it("hands the container its input on stdin, never as an argument", async () => {
     const { run, calls } = fakeRuntime(finished(0));
     await runSandbox(PODMAN, { ...REQUEST, input: '{"token":"gwr_secret-run-token"}' }, run, { timeoutMs: 600_000 });

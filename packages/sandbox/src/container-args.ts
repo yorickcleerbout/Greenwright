@@ -72,7 +72,7 @@ const MOUNT_SOURCE = /^\/(?:[^\0-\x1f\x7f,="\\:/]+\/)*[^\0-\x1f\x7f,="\\:/]+$/u;
  * that is not exactly as expected, so nothing odd reaches the runtime.
  * Never throws.
  */
-export function containerArgs(request: SandboxRequest): ContainerArgs {
+export function containerArgs(request: SandboxRequest, _options: { readonly mapUserToHost?: boolean } = {}): ContainerArgs {
   const refused = check(request);
   if (refused !== undefined) {
     return { ok: false, error: refused };

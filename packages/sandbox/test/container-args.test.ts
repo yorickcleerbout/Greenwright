@@ -87,6 +87,12 @@ describe("containerArgs", () => {
     expect(args).toContain("type=bind,source=/mnt/c/Users/Jan Peeters/RUNNER~1/Zoë's work,target=/workspace");
   });
 
+  it("maps the sandbox's user to the host's user when asked, so mounted folders behave as the user's own", () => {
+    const mapped = containerArgs(BUILDER, { mapUserToHost: true });
+    expect(mapped.ok && mapped.value.join(" ")).toContain("--userns keep-id:uid=10001,gid=10001");
+    expect(argsOf(BUILDER).join(" ")).not.toContain("--userns");
+  });
+
   it("keeps stdin open (--interactive) only for a request that has input", () => {
     expect(argsOf({ ...BUILDER, input: "{}" })).toContain("--interactive");
     expect(argsOf(BUILDER)).not.toContain("--interactive");
