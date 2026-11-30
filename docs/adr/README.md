@@ -19,6 +19,7 @@ Each ADR records one significant decision: the context, the decision, its conseq
 | [0013](0013-commands-from-comments.md) | Commands from comments: cursor, gates and order | Accepted (amends Section 4.2) |
 | [0014](0014-container-runtime-command-line.md) | Driving the container runtime through its command line | Accepted |
 | [0015](0015-platform-model.md) | Linux, macOS and Windows: one platform model | Accepted |
+| [0016](0016-baseline-workspaces-installs-tests.md) | The baseline: workspaces, installs and tests, Node.js first | Accepted |
 
 ## Template
 

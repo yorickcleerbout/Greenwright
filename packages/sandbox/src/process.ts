@@ -22,6 +22,12 @@ export interface ProcessOptions {
   readonly maxOutputBytes?: number;
   /** Text to hand the program on stdin, which is closed after it. Without it, stdin is closed at once. */
   readonly input?: string;
+  /**
+   * Extra environment variables for the program, added to this process's own.
+   * The place for a secret a program reads from its environment: unlike its
+   * arguments, another user on the machine cannot read it.
+   */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** A program run, or why it could not be started. */
@@ -43,7 +49,11 @@ export const runProcess: RunProcess = (command, args, options) =>
     // shell: false (the default) is the point: no shell parses the arguments.
     // stdin carries the input, if there is any, and is closed after it:
     // nothing else can be typed into the program.
-    const child = spawn(command, [...args], { stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"], shell: false });
+    const child = spawn(command, [...args], {
+      stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      shell: false,
+      ...(options.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
+    });
     if (options.input !== undefined && child.stdin !== null) {
       // A program that exits without reading all of its input closes the
       // pipe; that is its business, not an error here.

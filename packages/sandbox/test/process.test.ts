@@ -25,6 +25,13 @@ describe("runProcess", () => {
     expect(result).toMatchObject({ ok: true, value: { exitCode: 0, stdout: `${input.length}:${input}` } });
   });
 
+  it("gives the program extra environment variables, next to the ones it already has", async () => {
+    const show = 'process.stdout.write(`${process.env.GREENWRIGHT_TEST_VALUE}|${process.env.PATH === undefined ? "no" : "yes"}`)';
+    const result = await runProcess(process.execPath, ["-e", show], { timeoutMs: 10_000, env: { GREENWRIGHT_TEST_VALUE: "set for this program" } });
+    expect(result).toMatchObject({ ok: true, value: { stdout: "set for this program|yes" } });
+    expect(process.env.GREENWRIGHT_TEST_VALUE).toBeUndefined();
+  });
+
   it("closes stdin when there is no input, so nothing can be typed in", async () => {
     const read = 'let text = ""; process.stdin.on("data", (chunk) => (text += chunk)); process.stdin.on("end", () => process.stdout.write(`[${text}]`));';
     expect(await node(read)).toMatchObject({ ok: true, value: { stdout: "[]" } });
