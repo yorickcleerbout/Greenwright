@@ -22,6 +22,12 @@ export interface ProcessOptions {
   readonly maxOutputBytes?: number;
   /** Text to hand the program on stdin, which is closed after it. Without it, stdin is closed at once. */
   readonly input?: string;
+  /**
+   * Extra environment variables for the program, added to this process's own.
+   * The place for a secret a program reads from its environment: unlike its
+   * arguments, another user on the machine cannot read it.
+   */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** A program run, or why it could not be started. */
