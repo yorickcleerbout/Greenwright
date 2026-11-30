@@ -53,10 +53,100 @@ export interface Workspace {
 const CLONE_TIMEOUT_MS = 300_000;
 
 /**
- * Clones `request.repo` into a new workspace.
- *
- * Stub: clones nothing.
+ * git's environment for a run: none of the user's or the system's git
+ * configuration (which could set hooks, helpers or rewrites), no prompts, no
+ * large files, and, when given, the token as an HTTP header for GitHub only.
  */
-export async function prepareWorkspace(_deps: WorkspaceDeps, _request: WorkspaceRequest): Promise<{ readonly ok: true; readonly value: Workspace } | { readonly ok: false; readonly error: string }> {
-  return { ok: false, error: "not implemented yet" };
+function gitEnv(token?: string): Record<string, string> {
+  const env: Record<string, string> = {
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_LFS_SKIP_SMUDGE: "1",
+  };
+  if (token !== undefined) {
+    const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+    Object.assign(env, {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+    });
+  }
+  return env;
+}
+
+/** `text` without the token in any form git could print it. */
+function withoutToken(text: string, token: string): string {
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return text.split(token).join("[token]").split(basic).join("[token]");
+}
+
+/**
+ * Clones `request.repo` into a new, private workspace. On any failure the
+ * folder is removed again, and the error never contains the token. Never throws.
+ */
+export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRequest): Promise<{ readonly ok: true; readonly value: Workspace } | { readonly ok: false; readonly error: string }> {
+  const randomId = deps.randomId ?? (() => randomBytes(4).toString("hex"));
+  const runs = join(deps.home, ".greenwright", "runs");
+  const dir = join(runs, `${request.repo.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${request.number}-${randomId()}`);
+  const workspace = join(dir, "workspace");
+  const dependencies = join(dir, "deps");
+  const remove = () => rm(dir, { recursive: true, force: true }).catch(() => {});
+
+  try {
+    // The runs folder and the run's own folder are private: a private
+    // repository's code is in there.
+    for (const folder of [runs, dir]) {
+      const created = await mkdir(folder, { recursive: true, mode: 0o700 });
+      if (created !== undefined) {
+        const privacy = await makePrivate(folder, "directory");
+        if (!privacy.ok) {
+          await remove();
+          return { ok: false, error: privacy.message };
+        }
+      }
+    }
+    await mkdir(dependencies, { mode: 0o700 });
+
+    const protocols = deps.protocols ?? ["https"];
+    const url = (deps.remoteUrl ?? ((repo: string) => `https://github.com/${repo}.git`))(request.repo);
+    const clone = await deps.run(
+      "git",
+      [
+        // Only the protocols given; no others, whatever the repository asks.
+        "-c",
+        "protocol.allow=never",
+        ...protocols.flatMap((protocol) => ["-c", `protocol.${protocol}.allow=always`]),
+        "clone",
+        // The latest commit of the default branch, nothing else.
+        "--depth",
+        "1",
+        "--single-branch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        // No hooks from a template directory.
+        "--template=",
+        "--quiet",
+        url,
+        workspace,
+      ],
+      { timeoutMs: CLONE_TIMEOUT_MS, env: gitEnv(request.token) },
+    );
+    if (!clone.ok || clone.value.exitCode !== 0 || clone.value.timedOut) {
+      await remove();
+      const why = clone.ok ? (clone.value.timedOut ? "it took too long" : clone.value.stderr.trim().split("\n").at(-1) ?? "") : clone.error;
+      return { ok: false, error: `could not clone ${request.repo}: ${withoutToken(why, request.token)}` };
+    }
+
+    const head = await deps.run("git", ["-C", workspace, "rev-parse", "HEAD"], { timeoutMs: 30_000, env: gitEnv() });
+    const commit = head.ok ? head.value.stdout.trim() : "";
+    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(commit)) {
+      await remove();
+      return { ok: false, error: `could not read which commit of ${request.repo} was cloned` };
+    }
+    return { ok: true, value: { dir, workspace, dependencies, commit, remove } };
+  } catch (error) {
+    await remove();
+    return { ok: false, error: `could not prepare a workspace for ${request.repo}: ${withoutToken(error instanceof Error ? error.message : String(error), request.token)}` };
+  }
 }
