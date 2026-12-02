@@ -15,8 +15,13 @@ export interface SandboxRequest {
   readonly command: readonly string[];
   /** Absolute host path of the checkout; needed when the profile mounts one. */
   readonly workspace?: string;
-  /** Absolute host path of the dependency directory; needed when the profile mounts one. */
+  /**
+   * Absolute host path of the dependencies; needed when the profile mounts
+   * them. Next to the code this is the node_modules folder itself, mounted
+   * at /workspace/node_modules; for the install, the folder it installs into.
+   */
   readonly dependencies?: string;
+  /** Absolute host path of an empty folder for results, at /outputs; needed when the profile mounts one. */
   readonly outputs?: string;
   /** The only environment the container gets: nothing is passed from the host. */
   readonly env?: Readonly<Record<string, string>>;
@@ -105,7 +110,11 @@ export function containerArgs(request: SandboxRequest, options: { readonly mapUs
   }
 
   args.push(...mounts(profile.workspace, request.workspace, "/workspace"));
-  args.push(...mounts(profile.dependencies, request.dependencies, "/deps"));
+  // Next to the code, the dependencies go where Node.js looks for them. The
+  // mount lies inside the read-only workspace, so its folder must exist
+  // there beforehand (the runtime cannot create it); the caller sees to that.
+  args.push(...mounts(profile.dependencies, request.dependencies, profile.workspace === "none" ? "/deps" : "/workspace/node_modules"));
+  args.push(...mounts(profile.outputs, request.outputs, "/outputs"));
   if (profile.workspace !== "none") {
     args.push("--workdir", "/workspace");
   }
@@ -173,6 +182,7 @@ function check(request: SandboxRequest): string | undefined {
   for (const [what, access, source] of [
     ["workspace", profile.workspace, request.workspace],
     ["dependencies", profile.dependencies, request.dependencies],
+    ["outputs", profile.outputs, request.outputs],
   ] as const) {
     if (access === "none" && source !== undefined) {
       return `the ${request.profile} profile does not mount the ${what}`;

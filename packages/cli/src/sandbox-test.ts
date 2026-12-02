@@ -71,13 +71,17 @@ export async function runSandboxTest(deps: SandboxTestDeps, image: string): Prom
   }
   print("✓ Internal networks greenwright-model and greenwright-egress are ready");
 
-  // An empty workspace and dependency directory for the verifier profile,
-  // readable (not writable) by the sandbox's user, removed afterwards.
+  // An empty workspace, dependencies and outputs folder for the verifier
+  // profile, readable (not writable) by the sandbox's user, removed
+  // afterwards. The workspace holds an empty node_modules folder: the
+  // dependencies are mounted there, and the runtime cannot create it in a
+  // read-only mount.
   const scratch = await mkdtemp(join(tmpdir(), "greenwright-sandbox-test-"));
   try {
     const workspace = join(scratch, "workspace");
-    const dependencies = join(scratch, "deps");
-    for (const directory of [scratch, workspace, dependencies]) {
+    const dependencies = join(scratch, "deps", "node_modules");
+    const outputs = join(scratch, "outputs");
+    for (const directory of [scratch, workspace, join(workspace, "node_modules"), join(scratch, "deps"), dependencies, outputs]) {
       await mkdir(directory, { recursive: true });
       await chmod(directory, 0o755);
     }
@@ -91,6 +95,7 @@ export async function runSandboxTest(deps: SandboxTestDeps, image: string): Prom
         command: ["sh", "-c", PROBE],
         workspace,
         dependencies,
+        outputs,
       },
       run,
       { timeoutMs: PROBE_TIMEOUT_MS },

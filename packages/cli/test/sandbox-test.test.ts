@@ -65,7 +65,7 @@ describe("runSandboxTest", () => {
     await runSandboxTest(podman.deps, IMAGE);
         // The paths as the runtime sees them, turned back into host paths (on Windows, from /mnt/c/...).
     const sources = podman.mounts.map((mount) => hostPathFrom(/source=([^,]+)/.exec(mount)?.[1] ?? "", process.platform));
-    expect(sources).toHaveLength(2);
+    expect(sources).toHaveLength(3);
     expect(sources.filter((source) => existsSync(source))).toEqual([]);
   });
 
