@@ -239,6 +239,8 @@ The agents that read the code (the spec writer and the planner, and later the re
 
 Input: issue, read-only checkout at the base SHA, `AGENTS.md` and CONTRIBUTING if present. Output: `SPEC.md` with problem statement, acceptance criteria (Given/When/Then), non-goals, constraints, and, when needed, the test framework bootstrap proposal (Section 6.6).
 
+As built (`@greenwright/agents` and the CLI, Step 22): the spec writer runs the agent loop in its sandbox (at most 25 turns and 400,000 characters read), with the issue and its comments as the same JSON data line intake gets, and fixed instructions to read `AGENTS.md`, `CONTRIBUTING.md` and the README before the code. The answer is accepted only as one JSON object with a title (at most 100 characters), the problem (paragraphs, at most 2,000), 1 to 12 acceptance criteria as given/when/then (at most 400 characters each), and at most 8 non-goals and 8 constraints (at most 300 each); every line is cleaned of invisible characters and put on one line. Greenwright then writes `SPEC.md` from it itself, in one fixed format with the criteria numbered `AC1`, `AC2`, ..., so the same spec always gives the same text and the spec hash changes only when the spec does.
+
 ### 5.3 Planner
 
 Input: spec, read-only checkout. Output: `PLAN.md` containing:
