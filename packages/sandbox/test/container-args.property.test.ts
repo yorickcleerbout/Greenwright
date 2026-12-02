@@ -13,6 +13,7 @@ const request: fc.Arbitrary<SandboxRequest> = fc.record({
   command: fc.array(fc.string(), { minLength: 1, maxLength: 3 }),
   workspace: fc.oneof(fc.constant("/srv/ws"), fc.string()),
   dependencies: fc.oneof(fc.constant("/srv/deps"), fc.string()),
+  outputs: fc.oneof(fc.constant("/srv/out"), fc.string()),
   env: fc.dictionary(fc.string({ maxLength: 8 }), fc.string({ maxLength: 8 }), { maxKeys: 3 }),
 });
 

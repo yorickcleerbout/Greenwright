@@ -16,6 +16,16 @@ tdd:
   # off, advisory or strict. Strict refuses a change unless a test failed
   # before it and passes after it.
   enforce: strict
+  # How test results are read: junit (the default) or exit-code. With junit,
+  # the tests write a JUnit report to /outputs/junit.xml, so Greenwright can
+  # name each failing test. jest-junit and mocha-junit-reporter find that path
+  # on their own; for Vitest, see commands below.
+  # report: junit
+
+# How the tests run, as a list of arguments (no shell). Without it, Greenwright
+# runs the "test" script of package.json. For Vitest with a JUnit report:
+# commands:
+#   test: [npx, vitest, run, --reporter=default, --reporter=junit, --outputFile.junit=/outputs/junit.xml]
 
 policy:
   # Paths Greenwright must never change: its own settings, and CI.

@@ -2,7 +2,7 @@
 export { readPrivateKey, writeNewPrivateKey } from "./key-file.js";
 export type { KeyFileOptions } from "./key-file.js";
 export { MAX_CONFIG_LENGTH } from "./parse.js";
-export { RepoConfigSchema, parseRepoConfig } from "./repo-config.js";
+export { RepoConfigSchema, TDD_REPORTS, parseRepoConfig } from "./repo-config.js";
 export type { RepoConfig } from "./repo-config.js";
 export type { ConfigError, ConfigResult } from "./result.js";
 export { repoConfigToLayer } from "./repo-config-layer.js";

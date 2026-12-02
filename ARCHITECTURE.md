@@ -293,6 +293,8 @@ If a repo cannot produce JUnit XML, `tdd.report: exit-code` falls back to exit c
 
 As built so far ([ADR-0016](docs/adr/0016-baseline-workspaces-installs-tests.md), Step 21): every baseline run starts from a fresh, shallow clone of the default branch in a private folder under `~/.greenwright/runs`, made on the host by git without the user's or the system's git configuration, template hooks, submodules or large files, over HTTPS only, with the read-only installation token in git's environment rather than its arguments. Nothing in the clone runs on the host. The package manager follows from the lockfile at the root (npm, pnpm, or Yarn 1; no lockfile, several lockfiles, a monorepo or Yarn 2 and later are refused with the reason), read without following links. Only the manifest and the lockfile are copied into the dependencies folder, and installed there in the install sandbox: through the egress proxy, from the lockfile exactly, without install scripts. Under Podman, the sandbox's user is mapped to the host user outside the container, so the run's private folders can be mounted and cleaned up.
 
+The tests run in the baseline sandbox with no network at all. The code is mounted read-only at `/workspace`, the installed `node_modules` read-only at `/workspace/node_modules` (the host makes an empty folder there first, since the runtime cannot create a mount point inside a read-only mount, and refuses a `node_modules` in the repository that is a link or a file), and a fresh, empty `/outputs` folder is the only writable mount. The command is `commands.test` from `.greenwright/config.yml`, an argument list run without a shell, or else `npm test` (npm is in every Node.js image; pnpm would have to be downloaded, which the sandbox cannot). With `tdd.report: junit`, the default, the run writes its report to `/outputs/junit.xml`: the environment tells jest-junit and mocha-junit-reporter that path (and `GREENWRIGHT_JUNIT_FILE` tells a project's own script), and Vitest needs `--reporter=junit --outputFile.junit=/outputs/junit.xml` in `commands.test`. The host reads the report without following links, with a strict reader that refuses a DOCTYPE and any entity beyond XML's five, and names up to 20 failing tests, cleaned to plain text. A run is green only when the exit code is 0 and no test failed or errored; a missing or unreadable report blocks the baseline with how to fix it. One finding for Step 23: Vitest writes an exception thrown in a test as a `<failure>`, not an `<error>`, so for Vitest the red check also has to look at the failure's type or message.
+
 ### 6.4 Flaky tests
 
 A red test that passes on any run is not red. A green suite that fails is re-run once; a test that flips is reported as flaky in the PR and the cycle fails rather than being silently accepted.
@@ -364,7 +366,7 @@ Prompt injection through issues, comments, repo files, dependency content and te
 | Stage | Workspace | Network | Output |
 |---|---|---|---|
 | Intake | None (issue text passed as input) | Model proxy | Verdict |
-| Baseline / Verifier | Read-only checkout + installed deps | **None** | JUnit report, logs |
+| Baseline / Verifier | Read-only checkout + installed deps (at `node_modules`); an empty `/outputs` as the only writable mount | **None** | JUnit report (via `/outputs`), logs |
 | Spec writer | Read-only checkout | Model proxy | `SPEC.md` |
 | Planner | Read-only checkout | Model proxy | `PLAN.md` |
 | Dependency install | Dependency directory only | Egress proxy → allowlisted registries; **no model proxy** | Installed deps, lockfile changes |
@@ -533,7 +535,7 @@ gates:
   pr_approval: human           # human | auto (needs host opt-in)
 tdd:
   enforce: strict              # strict | advisory | off
-  report: junit                # junit | exit-code
+  report: junit                # junit | exit-code; with junit, the tests write /outputs/junit.xml
   test_paths: ["**/*.test.ts", "**/*.spec.ts", "tests/**"]
   quarantine: []
   allow_exemptions: true
@@ -543,7 +545,7 @@ tdd:
     framework: auto            # auto | vitest | jest | pytest | ...
 commands:                      # optional; detected when omitted
   install: npm ci --ignore-scripts
-  test: npm test -- --reporter=junit --outputFile=.greenwright-out/junit.xml
+  test: [npx, vitest, run, --reporter=default, --reporter=junit, --outputFile.junit=/outputs/junit.xml]  # an argument list, no shell
   lint: npm run lint
 deps:
   allow_scripts: [esbuild]

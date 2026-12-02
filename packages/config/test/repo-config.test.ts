@@ -37,6 +37,26 @@ describe("parseRepoConfig", () => {
     });
   });
 
+    it("accepts how the tests are run: a command as an argument list, and how their results are read", () => {
+    const text = [
+      "version: 1",
+      "tdd:",
+      "  report: junit",
+      "commands:",
+      "  test: [npx, vitest, run, --reporter=junit, --outputFile=/outputs/junit.xml]",
+    ].join("\n");
+
+    expect(parseRepoConfig(text)).toEqual({
+      ok: true,
+      value: {
+        version: 1,
+        tdd: { report: "junit" },
+        commands: { test: ["npx", "vitest", "run", "--reporter=junit", "--outputFile=/outputs/junit.xml"] },
+      },
+    });
+    expect(parseRepoConfig("version: 1\ntdd:\n  report: exit-code")).toEqual({ ok: true, value: { version: 1, tdd: { report: "exit-code" } } });
+  });
+
   describe("reports each problem with the path of the offending key", () => {
     it.each([
       ["a budget that is not a number", "budgets:\n  max_cost_usd_per_issue: forty", "budgets.max_cost_usd_per_issue"],
@@ -47,6 +67,12 @@ describe("parseRepoConfig", () => {
       ["an unknown enforcement level", "tdd:\n  enforce: relaxed", "tdd.enforce"],
       ["a gate written as yes", "gates:\n  spec_approval: yes", "gates.spec_approval"],
       ["an empty protected path", 'policy:\n  protected_paths: [""]', "policy.protected_paths.0"],
+      ["an unknown way to read test results", "tdd:\n  report: tap", "tdd.report"],
+      ["a test command written as one string, which would need a shell", "commands:\n  test: npm test", "commands.test"],
+      ["an empty test command", "commands:\n  test: []", "commands.test"],
+      ["an empty argument", 'commands:\n  test: [npm, ""]', "commands.test.1"],
+      ["an argument with a line break", 'commands:\n  test: [npm, "a\\nb"]', "commands.test.1"],
+      ["an argument with a NUL character", 'commands:\n  test: [npm, "a\\0b"]', "commands.test.1"],
     ])("%s", (_description, settings, path) => {
       expect(parseRepoConfig(`version: 1\n${settings}`)).toMatchObject({ ok: false, errors: [{ path }] });
     });

@@ -73,7 +73,7 @@ This document lists what Greenwright protects, who might attack it, where the tr
 | T10 | Container escape | Rootless runtime, non-root user, no capabilities, `no-new-privileges`, read-only root, resource limits, images by digest; optional gVisor (sandbox manager) | Kernel or runtime vulnerabilities; mitigated by keeping the host patched and using gVisor |
 | T11 | Credential theft from inside a sandbox | No GitHub tokens or provider keys in sandboxes; no host env vars; per-run proxy token revoked at end of run (sandbox manager, proxy) | A per-run proxy token can be misused during its own run, within that run's budget |
 | T12 | One run interferes with another (budget theft, shared workspace) | Per-run tokens and budgets; one container and workspace per run; separate networks per run (proxy, sandbox manager) | None known |
-| T13 | Builder fakes test results | Verification happens in a separate, fresh, offline sandbox that the builder cannot influence; JUnit report parsed by the verifier (ADR-0008) | Tests that assert nothing meaningful; reviewers check test quality |
+| T13 | Builder fakes test results | Verification happens in a separate, fresh, offline sandbox that the builder cannot influence; JUnit report parsed by the verifier (ADR-0008). The report comes out only through a fresh, empty `/outputs` folder; the host reads it without following links, with a strict reader that refuses a DOCTYPE and any entity beyond XML's five, and cleans test names to plain text before they reach a status comment (ADR-0016) | Tests that assert nothing meaningful; reviewers check test quality |
 
 ### Repository integrity
 

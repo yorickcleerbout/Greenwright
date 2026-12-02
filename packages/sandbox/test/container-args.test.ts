@@ -57,7 +57,7 @@ describe("containerArgs", () => {
       profile === "install"
         ? { profile, name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps" }
         : profile === "verifier"
-          ? { profile, name: "greenwright-verify-1", image: IMAGE, command: ["npm", "test"], workspace: "/srv/ws", dependencies: "/srv/deps" }
+          ? { profile, name: "greenwright-verify-1", image: IMAGE, command: ["npm", "test"], workspace: "/srv/ws", dependencies: "/srv/deps", outputs: "/srv/out" }
           : BUILDER;
     expect(valueOf(argsOf(request), "--network")).toBe(network);
   });
@@ -67,11 +67,11 @@ describe("containerArgs", () => {
     expect(args.filter((_arg, index) => args[index - 1] === "--env")).toEqual(["GREENWRIGHT_PROXY_TOKEN=run-token-for-tests"]);
   });
 
-  it("mounts the workspace and the dependencies as the profile says", () => {
+    it("mounts the workspace and the dependencies as the profile says, the dependencies where Node.js looks for them", () => {
     const builder = argsOf(BUILDER);
     expect(builder.filter((_arg, index) => builder[index - 1] === "--mount")).toEqual([
       "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/workspace,target=/workspace",
-      "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/deps,target=/deps,readonly",
+      "type=bind,source=/home/yorick/.greenwright/runs/7f3a9c/deps,target=/workspace/node_modules,readonly",
     ]);
     expect(valueOf(builder, "--workdir")).toBe("/workspace");
 
@@ -82,6 +82,28 @@ describe("containerArgs", () => {
     ]);
   });
   
+    it("puts the dependencies at /deps for a sandbox without the code: the install", () => {
+    const install = argsOf({ profile: "install", name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps" });
+    expect(install.filter((_arg, index) => install[index - 1] === "--mount")).toEqual(["type=bind,source=/srv/deps,target=/deps"]);
+  });
+
+  it("gives the baseline the code and the dependencies read-only, and an outputs folder as its only writable mount", () => {
+    const baseline = argsOf({
+      profile: "baseline",
+      name: "greenwright-baseline-1",
+      image: IMAGE,
+      command: ["npm", "test"],
+      workspace: "/srv/ws",
+      dependencies: "/srv/deps/node_modules",
+      outputs: "/srv/out",
+    });
+    expect(baseline.filter((_arg, index) => baseline[index - 1] === "--mount")).toEqual([
+      "type=bind,source=/srv/ws,target=/workspace,readonly",
+      "type=bind,source=/srv/deps/node_modules,target=/workspace/node_modules,readonly",
+      "type=bind,source=/srv/out,target=/outputs",
+    ]);
+  });
+
   it("mounts folders with the names people give them: spaces, accents, apostrophes and ~", () => {
     const args = argsOf({ ...BUILDER, workspace: "/mnt/c/Users/Jan Peeters/RUNNER~1/Zoë's work" });
     expect(args).toContain("type=bind,source=/mnt/c/Users/Jan Peeters/RUNNER~1/Zoë's work,target=/workspace");
@@ -121,6 +143,15 @@ describe("containerArgs", () => {
       const attempt = { ...BUILDER, ...change } as SandboxRequest;
       expect(() => containerArgs(attempt)).not.toThrow();
       expect(containerArgs(attempt)).toMatchObject({ ok: false });
+    });
+
+    it.each([
+      ["a baseline without an outputs folder", { profile: "baseline" }, "the baseline profile needs the outputs"],
+      ["an outputs folder for a profile that has none", { outputs: "/srv/out" }, "the builder profile does not mount the outputs"],
+      ["an outputs path with a comma", { profile: "baseline", outputs: "/srv/out,readonly=false" }, "the baseline profile needs the outputs"],
+    ])("refuses %s", (_description, change, error) => {
+      const attempt = { ...BUILDER, workspace: "/srv/ws", ...change } as SandboxRequest;
+      expect(containerArgs(attempt)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
     });
 
     it("refuses to mount a workspace into a profile that has none", () => {

@@ -18,12 +18,22 @@ export type NetworkAccess =
 export type MountAccess = "none" | "read-only" | "read-write";
 
 /** One profile: the network and the two directories a sandbox can be given. */
+/** One profile: the network and the three directories a sandbox can be given. */
 export interface Profile {
   readonly network: NetworkAccess;
   /** The repository checkout, at /workspace. */
   readonly workspace: MountAccess;
-  /** Installed dependencies, at /deps. */
+  /**
+   * Installed dependencies: at /workspace/node_modules when the profile also
+   * mounts the code, where Node.js looks for them; at /deps otherwise (the
+   * install, which never sees the code).
+   */
   readonly dependencies: MountAccess;
+  /**
+   * An empty folder for results, at /outputs, such as a JUnit report: the
+   * only way something written in a test run gets out (ADR-0016).
+   */
+  readonly outputs: MountAccess;
 }
 
 /**
@@ -32,15 +42,16 @@ export interface Profile {
  */
 export const PROFILES = {
   // Reads the issue text it is given; needs nothing else.
-  intake: { network: "model-proxy", workspace: "none", dependencies: "none" },
+  intake: { network: "model-proxy", workspace: "none", dependencies: "none", outputs: "none" },
   // Runs the existing tests: the code and its dependencies, no network at all.
-  baseline: { network: "none", workspace: "read-only", dependencies: "read-only" },
-  verifier: { network: "none", workspace: "read-only", dependencies: "read-only" },
-  "spec-writer": { network: "model-proxy", workspace: "read-only", dependencies: "none" },
-  planner: { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+  // Their only writable mount is the outputs folder, for the JUnit report.
+  baseline: { network: "none", workspace: "read-only", dependencies: "read-only", outputs: "read-write" },
+  verifier: { network: "none", workspace: "read-only", dependencies: "read-only", outputs: "read-write" },
+  "spec-writer": { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
+  planner: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
   // No agent runs here, and no model can be reached: only the registries.
-  install: { network: "egress-proxy", workspace: "none", dependencies: "read-write" },
+  install: { network: "egress-proxy", workspace: "none", dependencies: "read-write", outputs: "none" },
   // The only profile that may change the code.
-  builder: { network: "model-proxy", workspace: "read-write", dependencies: "read-only" },
-  reviewer: { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+  builder: { network: "model-proxy", workspace: "read-write", dependencies: "read-only", outputs: "none" },
+  reviewer: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
 } as const satisfies Record<ProfileName, Profile>;

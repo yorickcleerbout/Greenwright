@@ -22,11 +22,11 @@ export async function runSandbox(
   run: RunProcess,
   options: { readonly timeoutMs: number },
 ): Promise<SandboxOutcome> {
-    // The checkout and the dependencies as the runtime sees them: on Windows,
+  // The checkout, the dependencies and the outputs as the runtime sees them: on Windows,
   // through Podman's machine (ADR-0015). Translated paths are checked again
   // by containerArgs, like every mount.
-  const shared: { workspace?: string; dependencies?: string } = {};
-  for (const key of ["workspace", "dependencies"] as const) {
+  const shared: { workspace?: string; dependencies?: string; outputs?: string } = {};
+  for (const key of ["workspace", "dependencies", "outputs"] as const) {
     const path = request[key];
     if (path !== undefined) {
       const translated = sharedPath(runtime, path);
