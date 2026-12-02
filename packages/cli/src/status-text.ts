@@ -66,15 +66,18 @@ function statusOfState(state: IssueState): Status {
         detail: `${state.reason}\n\nFix this on the default branch, then comment \`/wright retry\`.`,
       };
     case "spec-and-plan":
-      return { headline: "Writing the spec", detail: STAND_IN };
+      return {
+        headline: "Writing the spec",
+        detail: "Greenwright is writing the spec and the plan, reading the code in sandboxes that can reach nothing but the AI model. Nothing is needed from you yet.",
+      };
     case "awaiting-spec-approval": {
       const shown = state.specHash.slice(0, SHOWN_HASH_LENGTH);
       return {
         headline: "Waiting for spec approval",
         detail: [
-          `The spec is ready (spec \`${shown}\`). ${STAND_IN}`,
+          `The spec and plan are ready (spec \`${shown}\`): read them in Greenwright's spec comment on this issue.`,
           "",
-          "Someone with write access can approve it by commenting:",
+          "Someone with write access can approve them by commenting:",
           "",
           `\`/wright approve ${shown}\``,
           "",
