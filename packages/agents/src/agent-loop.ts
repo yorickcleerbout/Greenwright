@@ -1,0 +1,9 @@
+// The agent loop's program, as text for `node --input-type=module -e`: the
+// sandbox runs a stock Node.js image and gets no files from the host but the
+// mounted workspace, so the program travels as an argument. It holds no
+// secret (the run token arrives on stdin), so showing it in `podman inspect`
+// gives nothing away.
+import { readFileSync } from "node:fs";
+
+/** The text of src/sandbox/agent-loop.mjs. */
+export const AGENT_LOOP = readFileSync(new URL("./sandbox/agent-loop.mjs", import.meta.url), "utf8");

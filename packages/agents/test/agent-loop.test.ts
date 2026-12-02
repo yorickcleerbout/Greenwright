@@ -1,0 +1,152 @@
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { agentLoop } from "../src/sandbox/agent-loop.mjs";
+
+const TOKEN = "gwr_test-only-run-token";
+const MODEL_URL = "http://10.89.0.7:8080";
+const REQUEST = { model: "claude-sonnet-5-5", max_tokens: 4096, system: "You write specs.", messages: [{ role: "user", content: "The issue, as data." }] };
+
+/** A message as the Messages API answers. */
+const message = (stop: string, content: unknown[]) => ({ type: "message", role: "assistant", stop_reason: stop, content });
+const FINAL = message("end_turn", [{ type: "text", text: '{"title":"Discount codes"}' }]);
+const ASKS = message("tool_use", [
+  { type: "thinking", thinking: "Let me look.", signature: "sig" },
+  { type: "tool_use", id: "toolu_1", name: "read_file", input: { path: "package.json" } },
+  { type: "tool_use", id: "toolu_2", name: "read_file", input: { path: "../secret" } },
+]);
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "greenwright-loop-"));
+  await writeFile(join(root, "package.json"), '{ "name": "shop" }\n');
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+/** A fake model proxy that answers with `answers` in turn (a status and body each), recording each request. */
+function fakeFetch(answers: { status: number; body: unknown }[]) {
+  const requests: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
+  const fetchImpl = async (url: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+    const answer = answers.shift() ?? { status: 500, body: { error: "no more answers" } };
+    return new Response(JSON.stringify(answer.body), { status: answer.status });
+  };
+  return { fetchImpl, requests };
+}
+
+const run = (fetchImpl: typeof fetch, limits = {}) => agentLoop({ input: { token: TOKEN, request: REQUEST, limits }, modelUrl: MODEL_URL, root, fetchImpl });
+
+describe("agentLoop", () => {
+  it("asks the model through the proxy with the run token and the tools, and answers with its final message", async () => {
+    const proxy = fakeFetch([{ status: 200, body: FINAL }]);
+    expect(await run(proxy.fetchImpl)).toEqual({ status: 200, body: FINAL, turns: 1 });
+
+    const [first] = proxy.requests;
+    expect(first?.url).toBe(`${MODEL_URL}/v1/messages`);
+    expect(first?.headers.get("x-api-key")).toBe(TOKEN);
+    expect(first?.body).toMatchObject({ model: REQUEST.model, max_tokens: 4096, system: REQUEST.system, messages: REQUEST.messages });
+    expect((first?.body.tools as { name: string }[]).map((tool) => tool.name)).toEqual(["list_files", "read_file", "search"]);
+    expect(first?.body).not.toHaveProperty("tool_choice");
+  });
+
+  it("runs the tools the model asks for, and sends their answers back after the model's own turn, unchanged", async () => {
+    const proxy = fakeFetch([
+      { status: 200, body: ASKS },
+      { status: 200, body: FINAL },
+    ]);
+    expect(await run(proxy.fetchImpl)).toEqual({ status: 200, body: FINAL, turns: 2 });
+
+    const messages = proxy.requests[1]?.body.messages as unknown[];
+    expect(messages).toEqual([
+      ...REQUEST.messages,
+      { role: "assistant", content: ASKS.content },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_1", content: '1\t{ "name": "shop" }', is_error: false },
+          { type: "tool_result", tool_use_id: "toolu_2", content: "../secret is outside the repository.", is_error: true },
+        ],
+      },
+    ]);
+  });
+
+  it("takes the tools away on the last turn, so the model must answer", async () => {
+    const proxy = fakeFetch([
+      { status: 200, body: ASKS },
+      { status: 200, body: FINAL },
+    ]);
+    await run(proxy.fetchImpl, { maxTurns: 2 });
+    expect(proxy.requests[1]?.body.tool_choice).toEqual({ type: "none" });
+  });
+
+  it("gives up when the model still asks for tools after its last turn", async () => {
+    const proxy = fakeFetch([
+      { status: 200, body: ASKS },
+      { status: 200, body: ASKS },
+    ]);
+    expect(await run(proxy.fetchImpl, { maxTurns: 2 })).toEqual({ error: "turns" });
+  });
+
+  it("passes on what the proxy says when it refuses, and stops", async () => {
+    const proxy = fakeFetch([{ status: 429, body: { error: { message: "the run's budget is spent" } } }]);
+    expect(await run(proxy.fetchImpl)).toEqual({ status: 429, body: { error: { message: "the run's budget is spent" } } });
+  });
+
+  it("says when the proxy cannot be reached", async () => {
+    const unreachable = async () => {
+      throw new TypeError("fetch failed");
+    };
+    expect(await run(unreachable)).toEqual({ error: "unreachable" });
+  });
+
+  it("bounds the turns, however many are asked for", async () => {
+    const asks = Array.from({ length: 60 }, () => ({ status: 200, body: ASKS }));
+    const proxy = fakeFetch(asks);
+    expect(await run(proxy.fetchImpl, { maxTurns: 1000 })).toEqual({ error: "turns" });
+    expect(proxy.requests).toHaveLength(50);
+  });
+});
+
+describe("the agent loop as a program in the sandbox", () => {
+  let server: Server | undefined;
+  afterEach(() => {
+    server?.close();
+    server = undefined;
+  });
+
+  it("reads the token and request from stdin, reads /workspace, and prints one line of JSON", async () => {
+    const answers = [ASKS, FINAL];
+    const received: string[] = [];
+    server = createServer((request, response) => {
+      let text = "";
+      request.on("data", (chunk) => (text += chunk));
+      request.on("end", () => {
+        received.push(text);
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answers.shift()));
+      });
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await mkdir(join(root, "src"));
+
+    const program = await readFile(new URL("../src/sandbox/agent-loop.mjs", import.meta.url), "utf8");
+    const child = spawn(process.execPath, ["--input-type=module", "-e", program], {
+      env: { ...process.env, GREENWRIGHT_AGENT_LOOP: "run", GREENWRIGHT_MODEL_URL: url, GREENWRIGHT_WORKSPACE: root },
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stdin.end(JSON.stringify({ token: TOKEN, request: REQUEST }));
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+
+    expect(code).toBe(0);
+    expect(stdout).toMatch(/^\{.*\}$/);
+    expect(JSON.parse(stdout)).toEqual({ status: 200, body: FINAL, turns: 2 });
+    expect(received[1]).toContain('1\\t{ \\"name\\": \\"shop\\" }');
+  });
+});

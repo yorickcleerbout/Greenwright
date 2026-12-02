@@ -1,0 +1,102 @@
+// An agent's run (Section 5): the agent loop runs inside the agent's sandbox,
+// which can reach the model proxy and nothing else, and sees the code
+// read-only at /workspace. The loop asks the model, runs the read-only tools
+// it asks for, and asks again until it answers. The run token, the request
+// and the limits reach the sandbox on stdin only, never as arguments or
+// environment, which `podman inspect` would show. The host reads the final
+// message back; what it must say is checked by the agent that asked.
+import { randomBytes } from "node:crypto";
+import { AGENT_LOOP, type MessagesRequest } from "@greenwright/agents";
+import type { RunAccess } from "@greenwright/core";
+import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
+
+/** What an agent's run needs: the runtime, and the pinned Node.js image the sandbox runs on. */
+export interface AgentRunDeps {
+  readonly run: RunProcess;
+  readonly runtime: Runtime;
+  readonly image: string;
+  /** The random part of the sandbox's name; tests pass a fixed one. */
+  readonly randomId?: () => string;
+}
+
+/** Which sandbox the loop runs in, the code it reads, and how far it may go. */
+export interface AgentSandbox {
+  /** The profiles of the agents that read the code and ask a model (Section 8.3). */
+  readonly profile: "spec-writer" | "planner";
+  /** Absolute host path of the checkout, mounted read-only at /workspace. */
+  readonly workspace: string;
+  /** How often the model may be asked, and how many characters the tools may hand back. */
+  readonly limits: { readonly maxTurns: number; readonly readBudget: number };
+}
+
+/** The model's final message, and how many turns it took. */
+export type AgentOutcome = { readonly ok: true; readonly value: { readonly body: unknown; readonly turns: number } } | { readonly ok: false; readonly error: string };
+
+/** A run of up to 50 turns of a few minutes each: the sandbox gets 30 minutes before it is stopped. */
+const AGENT_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * Runs the agent loop with `request` in `agent`'s sandbox. Errors are
+ * Greenwright's own words: nothing the sandbox or the model printed is
+ * repeated. Never throws.
+ */
+export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: RunAccess, request: MessagesRequest): Promise<AgentOutcome> {
+  const randomId = deps.randomId ?? (() => randomBytes(4).toString("hex"));
+  const outcome = await runSandbox(
+    deps.runtime,
+    {
+      profile: agent.profile,
+      name: `greenwright-${agent.profile}-${randomId()}`,
+      image: deps.image,
+      command: ["node", "--input-type=module", "-e", AGENT_LOOP],
+      env: { GREENWRIGHT_MODEL_URL: access.modelUrl, GREENWRIGHT_AGENT_LOOP: "run" },
+      workspace: agent.workspace,
+      input: JSON.stringify({ token: access.token, request, limits: agent.limits }),
+    },
+    deps.run,
+    { timeoutMs: AGENT_TIMEOUT_MS },
+  );
+  const sandbox = `the ${agent.profile} sandbox`;
+  if (!outcome.ok) {
+    return { ok: false, error: outcome.error };
+  }
+  if (outcome.value.timedOut) {
+    return { ok: false, error: `${sandbox} took too long` };
+  }
+  if (outcome.value.exitCode !== 0) {
+    return { ok: false, error: `${sandbox} ended with exit code ${outcome.value.exitCode}` };
+  }
+
+  let output: unknown;
+  try {
+    output = JSON.parse(outcome.value.stdout.trim());
+  } catch {
+    return { ok: false, error: `${sandbox} printed something unexpected` };
+  }
+  if (typeof output !== "object" || output === null) {
+    return { ok: false, error: `${sandbox} printed something unexpected` };
+  }
+  const printed = output as Record<string, unknown>;
+  switch (printed.error) {
+    case undefined:
+      break;
+    case "unreachable":
+      return { ok: false, error: `${sandbox} could not reach the model proxy` };
+    case "turns":
+      return { ok: false, error: `the ${agent.profile} agent did not answer within ${agent.limits.maxTurns} turns` };
+    case "input":
+      return { ok: false, error: `${sandbox} could not read its input` };
+    default:
+      return { ok: false, error: `${sandbox} printed something unexpected` };
+  }
+  if (typeof printed.status !== "number") {
+    return { ok: false, error: `${sandbox} printed something unexpected` };
+  }
+  if (printed.status !== 200) {
+    return { ok: false, error: `the model proxy answered HTTP ${printed.status}` };
+  }
+  if (typeof printed.turns !== "number" || !("body" in printed)) {
+    return { ok: false, error: `${sandbox} printed something unexpected` };
+  }
+  return { ok: true, value: { body: printed.body, turns: printed.turns } };
+}

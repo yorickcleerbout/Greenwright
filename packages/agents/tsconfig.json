@@ -2,7 +2,11 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
-    "noEmit": true
+    "noEmit": true,
+    // The program that runs inside agent sandboxes is plain JavaScript
+    // (src/sandbox/agent-loop.mjs), checked through its JSDoc types.
+    "allowJs": true,
+    "checkJs": true
   },
   "include": ["src", "test"]
 }
