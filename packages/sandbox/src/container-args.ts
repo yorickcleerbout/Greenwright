@@ -17,6 +17,7 @@ export interface SandboxRequest {
   readonly workspace?: string;
   /** Absolute host path of the dependency directory; needed when the profile mounts one. */
   readonly dependencies?: string;
+  readonly outputs?: string;
   /** The only environment the container gets: nothing is passed from the host. */
   readonly env?: Readonly<Record<string, string>>;
     /**

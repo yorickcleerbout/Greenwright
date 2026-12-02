@@ -9,6 +9,7 @@ const REQUEST: SandboxRequest = {
   command: ["npm", "test"],
   workspace: "/srv/ws",
   dependencies: "/srv/deps",
+  outputs: "/srv/out",
 };
 
 /** A fake runtime: `run` answers with `outcome`, everything else succeeds. Records every call. */
@@ -45,13 +46,19 @@ describe("runSandbox", () => {
   
     it("shares a Windows checkout through Podman's machine, under /mnt", async () => {
     const { run, calls } = fakeRuntime(finished(0));
-    const windows = { ...REQUEST, workspace: "C:\\Users\\Yoric\\runs\\7f3a9c\\workspace", dependencies: "C:\\Users\\Yoric\\runs\\7f3a9c\\deps" };
+    const windows = {
+      ...REQUEST,
+      workspace: "C:\\Users\\Yoric\\runs\\7f3a9c\\workspace",
+      dependencies: "C:\\Users\\Yoric\\runs\\7f3a9c\\deps\\node_modules",
+      outputs: "C:\\Users\\Yoric\\runs\\7f3a9c\\outputs",
+    };
 
     await runSandbox({ command: "podman", platform: "win32" }, windows, run, { timeoutMs: 600_000 });
     const args = calls[0]?.args ?? [];
     expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toEqual([
       "type=bind,source=/mnt/c/Users/Yoric/runs/7f3a9c/workspace,target=/workspace,readonly",
-      "type=bind,source=/mnt/c/Users/Yoric/runs/7f3a9c/deps,target=/deps,readonly",
+      "type=bind,source=/mnt/c/Users/Yoric/runs/7f3a9c/deps/node_modules,target=/workspace/node_modules,readonly",
+      "type=bind,source=/mnt/c/Users/Yoric/runs/7f3a9c/outputs,target=/outputs",
     ]);
   });
 

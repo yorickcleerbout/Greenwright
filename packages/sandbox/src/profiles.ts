@@ -24,6 +24,7 @@ export interface Profile {
   readonly workspace: MountAccess;
   /** Installed dependencies, at /deps. */
   readonly dependencies: MountAccess;
+  readonly outputs: MountAccess;
 }
 
 /**
@@ -32,15 +33,15 @@ export interface Profile {
  */
 export const PROFILES = {
   // Reads the issue text it is given; needs nothing else.
-  intake: { network: "model-proxy", workspace: "none", dependencies: "none" },
+  intake: { network: "model-proxy", workspace: "none", dependencies: "none", outputs: "none" },
   // Runs the existing tests: the code and its dependencies, no network at all.
-  baseline: { network: "none", workspace: "read-only", dependencies: "read-only" },
-  verifier: { network: "none", workspace: "read-only", dependencies: "read-only" },
-  "spec-writer": { network: "model-proxy", workspace: "read-only", dependencies: "none" },
-  planner: { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+  baseline: { network: "none", workspace: "read-only", dependencies: "read-only", outputs: "none" },
+  verifier: { network: "none", workspace: "read-only", dependencies: "read-only", outputs: "none" },
+  "spec-writer": { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
+  planner: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
   // No agent runs here, and no model can be reached: only the registries.
-  install: { network: "egress-proxy", workspace: "none", dependencies: "read-write" },
+  install: { network: "egress-proxy", workspace: "none", dependencies: "read-write", outputs: "none" },
   // The only profile that may change the code.
-  builder: { network: "model-proxy", workspace: "read-write", dependencies: "read-only" },
-  reviewer: { network: "model-proxy", workspace: "read-only", dependencies: "none" },
+  builder: { network: "model-proxy", workspace: "read-write", dependencies: "read-only", outputs: "none" },
+  reviewer: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
 } as const satisfies Record<ProfileName, Profile>;
