@@ -1,16 +1,307 @@
 // @ts-check
-// Stub (ADR-0011): the declarations the tests need, nothing behind them yet.
+// The program that runs inside an agent's sandbox (Section 5): the agent loop.
+//
+// It asks the model through the model proxy, and while the model asks for one
+// of its tools, runs the tool and asks again, until the model answers. The
+// tools only read: they list, read and search the repository's files at
+// /workspace, a read-only mount. Nothing the model asks for is run as a
+// command, and nothing outside the repository can be read: a path is
+// resolved, links included, and refused if it leaves the repository; git's
+// own files are refused too.
+//
+// Plain JavaScript with Node.js built-ins only, so a stock Node.js image runs
+// it with `node --input-type=module -e`; the types are checked through JSDoc.
+// The run token and the request arrive on stdin, never as arguments or
+// environment, which `podman inspect` would show.
 
-/** @type {readonly { name: string; description: string; input_schema: Record<string, unknown> }[]} */
-export const TOOLS = [];
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+
+/** The most characters one tool answer may hold: a long file is cut, and says where it goes on. */
+const MAX_ANSWER = 20_000;
+/** The most lines a search answers with. */
+const MAX_MATCHES = 100;
+/** The most characters of one matching line that a search shows. */
+const MAX_MATCH_LINE = 200;
+/** The most entries a listing shows. */
+const MAX_ENTRIES = 500;
+/** Files larger than this are not searched; read_file reads only their start. */
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+/** The most files one search looks at. */
+const MAX_SEARCHED_FILES = 5_000;
+/** Folders a search does not enter: git's own files, and installed dependencies. */
+const SKIPPED = new Set([".git", "node_modules"]);
+
+/** The tools, as the Messages API describes them. */
+export const TOOLS = [
+  {
+    name: "list_files",
+    description: "Lists the files and folders in a folder of the repository. Folders end with /. Paths are relative to the repository's root.",
+    input_schema: {
+      type: "object",
+      properties: { path: { type: "string", description: "The folder, relative to the repository's root. Leave out for the root." } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_file",
+    description: "Reads a text file of the repository, with line numbers. Long files are cut; read them again from the line given.",
+    input_schema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The file, relative to the repository's root." },
+        start_line: { type: "integer", minimum: 1, description: "The first line to read. Leave out to start at line 1." },
+        end_line: { type: "integer", minimum: 1, description: "The last line to read. Leave out to read to the end." },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search",
+    description: "Finds lines that contain a text, ignoring case, in the repository's files (not in node_modules). Answers with path:line: text.",
+    input_schema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The text to find, as written (not a pattern)." },
+        path: { type: "string", description: "A folder to search in, relative to the repository's root. Leave out for the whole repository." },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+  },
+];
+
+/** @typedef {{ isError: boolean; text: string }} ToolAnswer */
+/** @typedef {{ readLeft: number }} ReadBudget */
+
+/** A problem the model is told about; never a crash. */
+class ToolError extends Error {}
 
 /**
- * @param {string} _root
- * @param {string} _name
- * @param {unknown} _input
- * @param {{ readLeft: number }} _budget
- * @returns {Promise<{ isError: boolean; text: string }>}
+ * Runs the tool `name` with the model's `input` against the repository at
+ * `root`, spending from `budget` what it hands back. Never throws: every
+ * problem becomes an error answer the model can read.
+ *
+ * @param {string} root
+ * @param {string} name
+ * @param {unknown} input
+ * @param {ReadBudget} budget
+ * @returns {Promise<ToolAnswer>}
  */
-export async function runTool(_root, _name, _input, _budget) {
-  return { isError: false, text: "" };
+export async function runTool(root, name, input, budget) {
+  if (budget.readLeft <= 0) {
+    return { isError: true, text: "The reading limit for this run is reached. Answer with what you know now." };
+  }
+  try {
+    const args = /** @type {Record<string, unknown>} */ (typeof input === "object" && input !== null ? input : {});
+    const realRoot = await realpath(root);
+    let text;
+    if (name === "list_files") {
+      text = await listFiles(realRoot, optionalString(args, "path"));
+    } else if (name === "read_file") {
+      text = await readFileTool(realRoot, requiredString(args, "path"), optionalLine(args, "start_line"), optionalLine(args, "end_line"));
+    } else if (name === "search") {
+      text = await search(realRoot, requiredString(args, "text"), optionalString(args, "path"));
+    } else {
+      throw new ToolError(`There is no tool named ${String(name).slice(0, 50)}.`);
+    }
+    budget.readLeft -= text.length;
+    return { isError: false, text };
+  } catch (error) {
+    return { isError: true, text: error instanceof ToolError ? error.message : "The tool failed." };
+  }
+}
+
+/**
+ * @param {Record<string, unknown>} args
+ * @param {string} key
+ */
+function requiredString(args, key) {
+  const value = args[key];
+  if (typeof value !== "string") {
+    throw new ToolError(`The input needs "${key}", a string.`);
+  }
+  return value;
+}
+
+/**
+ * @param {Record<string, unknown>} args
+ * @param {string} key
+ */
+function optionalString(args, key) {
+  return args[key] === undefined ? "" : requiredString(args, key);
+}
+
+/**
+ * @param {Record<string, unknown>} args
+ * @param {string} key
+ */
+function optionalLine(args, key) {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    throw new ToolError(`"${key}" must be a whole number of at least 1.`);
+  }
+  return value;
+}
+
+/**
+ * The real path of `path` inside the repository at `root`, links followed;
+ * refused if it leaves the repository or lies in git's own files.
+ *
+ * @param {string} root
+ * @param {string} path
+ */
+async function inside(root, path) {
+  const wanted = resolve(root, path);
+  let real;
+  try {
+    real = await realpath(wanted);
+  } catch {
+    // Not there: still say "outside" for a path that would leave the repository.
+    if (escapes(root, wanted)) throw new ToolError(`${path} is outside the repository.`);
+    throw new ToolError(`There is no such file or folder: ${path}.`);
+  }
+  if (escapes(root, real)) {
+    throw new ToolError(`${path} is outside the repository.`);
+  }
+  const shown = relative(root, real).split(sep).join("/");
+  if (shown === ".git" || shown.startsWith(".git/")) {
+    throw new ToolError("git's own files are not readable.");
+  }
+  return { real, shown };
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ */
+function escapes(root, path) {
+  const rel = relative(root, path);
+  return rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ */
+async function listFiles(root, path) {
+  const { real, shown } = await inside(root, path);
+  if (!(await stat(real)).isDirectory()) {
+    throw new ToolError(`${shown} is not a folder.`);
+  }
+  const entries = (await readdir(real, { withFileTypes: true }))
+    .filter((entry) => !(shown === "" && entry.name === ".git"))
+    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+    .sort();
+  const listed = entries.slice(0, MAX_ENTRIES);
+  if (entries.length > MAX_ENTRIES) listed.push(`(and ${entries.length - MAX_ENTRIES} more)`);
+  return listed.length === 0 ? "(empty)" : listed.join("\n");
+}
+
+/**
+ * The text of a file, or a refusal for anything that is not text.
+ *
+ * @param {string} real
+ * @param {string} shown
+ */
+async function readText(real, shown) {
+  const info = await stat(real);
+  if (info.isDirectory()) {
+    throw new ToolError(`${shown} is a folder: list it instead.`);
+  }
+  const handle = await open(real, "r");
+  try {
+    const buffer = Buffer.alloc(Math.min(info.size, MAX_FILE_BYTES));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const bytes = buffer.subarray(0, bytesRead);
+    if (bytes.subarray(0, 8000).includes(0)) {
+      throw new ToolError(`${shown} is a binary file.`);
+    }
+    return bytes.toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {number | undefined} startLine
+ * @param {number | undefined} endLine
+ */
+async function readFileTool(root, path, startLine, endLine) {
+  const { real, shown } = await inside(root, path);
+  const lines = (await readText(real, shown)).replace(/\n$/, "").split("\n");
+  const first = startLine ?? 1;
+  const last = Math.min(endLine ?? lines.length, lines.length);
+  const out = [];
+  let size = 0;
+  for (let number = first; number <= last; number += 1) {
+    const line = `${number}\t${lines[number - 1] ?? ""}`;
+    if (size + line.length + 1 > MAX_ANSWER) {
+      out.push(`(The file goes on: read it again from line ${number}.)`);
+      break;
+    }
+    out.push(line);
+    size += line.length + 1;
+  }
+  return out.length === 0 ? `(${shown} has no lines there.)` : out.join("\n");
+}
+
+/**
+ * @param {string} root
+ * @param {string} text
+ * @param {string} path
+ */
+async function search(root, text, path) {
+  if (text.trim() === "") {
+    throw new ToolError("The input needs the text to search for.");
+  }
+  const { real } = await inside(root, path);
+  const needle = text.toLowerCase();
+  /** @type {string[]} */
+  const matches = [];
+  let searched = 0;
+
+  /** @param {string} folder */
+  async function walk(folder) {
+    const entries = (await readdir(folder, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (matches.length >= MAX_MATCHES || searched >= MAX_SEARCHED_FILES) return;
+      if (SKIPPED.has(entry.name)) continue;
+      const full = join(folder, entry.name);
+      // Links are not followed at all: one could lead out of the repository.
+      const info = await lstat(full);
+      if (info.isSymbolicLink()) continue;
+      if (info.isDirectory()) {
+        await walk(full);
+      } else if (info.isFile() && info.size <= MAX_FILE_BYTES) {
+        searched += 1;
+        let content;
+        try {
+          content = await readText(full, entry.name);
+        } catch {
+          continue;
+        }
+        const shown = relative(root, full).split(sep).join("/");
+        const lines = content.split("\n");
+        for (let index = 0; index < lines.length && matches.length < MAX_MATCHES; index += 1) {
+          const line = lines[index] ?? "";
+          if (line.toLowerCase().includes(needle)) {
+            matches.push(`${shown}:${index + 1}: ${line.trim().slice(0, MAX_MATCH_LINE)}`);
+          }
+        }
+      }
+    }
+  }
+
+  if (!(await stat(real)).isDirectory()) {
+    throw new ToolError("Search in a folder, not a file.");
+  }
+  await walk(real);
+  if (matches.length === 0) return "No matches.";
+  if (matches.length >= MAX_MATCHES) matches.push(`(Stopped at ${MAX_MATCHES} matches: search for something more specific.)`);
+  return matches.join("\n");
 }
