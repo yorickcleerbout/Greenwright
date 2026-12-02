@@ -38,6 +38,7 @@ import {
   createAppJwt,
   createAppMinter,
   createTokenStore,
+  findMarkedComment,
   getApp,
   getDefaultBranch,
   getIssue,
@@ -46,6 +47,7 @@ import {
   listNewComments,
   reactToComment,
   readRepoFile,
+  upsertMarkedComment,
   upsertStatusComment,
   type LabelledIssue,
   type NewComment,
@@ -58,6 +60,7 @@ import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
 import { createBaselineAgent } from "./baseline-agent.js";
 import { createIntakeAgent } from "./intake-agent.js";
+import { createSpecAgent } from "./spec-agent.js";
 import type { CheckDeps } from "./check.js";
 import { repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
@@ -239,12 +242,22 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       });
 
       
-      // The real intake and baseline agents replace their stand-ins; the other
-      // agents stay stand-ins until their own steps. Tests that give their own
-      // agents keep them.
+            // The real intake, baseline and spec agents replace their stand-ins;
+      // the builder and the reviewers stay stand-ins until their own steps.
+      // Tests that give their own agents keep them.
       const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
+      const specWriterModel = modelOf(hostConfig, "spec_writer", limits.allowedProviders);
+      const plannerModel = modelOf(hostConfig, "planner", limits.allowedProviders);
       if (!intakeModel.ok) {
         print(`✗ Intake agent: ${intakeModel.error}`);
+        return "stop";
+      }
+      if (!specWriterModel.ok) {
+        print(`✗ Spec writer agent: ${specWriterModel.error}`);
+        return "stop";
+      }
+      if (!plannerModel.ok) {
+        print(`✗ Planner agent: ${plannerModel.error}`);
         return "stop";
       }
       if (deps.agents === undefined) {
@@ -259,15 +272,47 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           home: deps.home,
           image,
           egressEnv: proxies.egressEnv,
-          readToken: async () => {
-            const token = await tokens.get(repo, { contents: "read" });
-            return token.ok ? { ok: true, value: token.value.token } : { ok: false, error: token.error };
+          readToken: readContents,
+          print,
+        });
+        // The spec writer and the planner read the code through the agent
+        // loop. Only the spec agent writes on GitHub: the spec comment, with
+        // a token for issues alone.
+        const specAndPlan = createSpecAgent({
+          run,
+          runtime: proxies.runtime,
+          home: deps.home,
+          image,
+          models: { specWriter: specWriterModel.value, planner: plannerModel.value },
+          readToken: readContents,
+          readIssue,
+          authorCanWrite: async (login) => {
+            const token = await tokens.get(repo, { issues: "read" });
+            const access = token.ok ? await getRepoAccess(token.value.token, repo, login, deps.fetch) : token;
+            return access.ok ? { ok: true, value: access.value.canWrite } : access;
+          },
+          readSpecComment: async (number) => {
+            const token = await tokens.get(repo, { issues: "read" });
+            const found = token.ok ? await findMarkedComment({ token: token.value.token, repo, issue: number, appSlug }, "spec", deps.fetch) : token;
+            return found.ok ? { ok: true, value: found.value?.body } : found;
+          },
+          writeSpecComment: async (number, text) => {
+            const token = await tokens.get(repo, { issues: "write" });
+            const run = randomBytes(4).toString("hex");
+            const written = token.ok ? await upsertMarkedComment({ token: token.value.token, repo, issue: number, appSlug }, run, "spec", text, deps.fetch) : token;
+            return written.ok ? { ok: true, value: undefined } : written;
           },
           print,
         });
-        agents = { ...agents, intake, baseline };
+        agents = { ...agents, intake, baseline, specAndPlan };
       }
       return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
+    }
+
+    /** A token that can only read the repository's contents: for clones. */
+    async function readContents(): Promise<{ ok: true; value: string } | { ok: false; error: string }> {
+      const token = await tokens.get(repo, { contents: "read" });
+      return token.ok ? { ok: true, value: token.value.token } : { ok: false, error: token.error };
     }
 
     /**
