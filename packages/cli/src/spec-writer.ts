@@ -19,6 +19,7 @@ const SPEC_LIMITS = { maxTurns: 25, readBudget: 400_000 };
 /**
  * Asks `model` to write the spec for `issue`, reading the checkout in
  * `workspace`. Errors are Greenwright's own words. Never throws.
+ * after /wright revise, with the maintainer's notes and the spec they revise.
  */
 export async function writeSpec(
   deps: AgentRunDeps,
@@ -26,8 +27,9 @@ export async function writeSpec(
   access: RunAccess,
   issue: IntakeIssue,
   model: string,
+  revision?: { readonly notes: string; readonly previous?: string },
 ): Promise<{ readonly ok: true; readonly value: WrittenSpec } | { readonly ok: false; readonly error: string }> {
-  const ran = await runAgent(deps, { profile: "spec-writer", workspace, limits: SPEC_LIMITS }, access, specRequest(issue, model));
+  const ran = await runAgent(deps, { profile: "spec-writer", workspace, limits: SPEC_LIMITS }, access, specRequest(issue, model, revision));
   if (!ran.ok) {
     return ran;
   }

@@ -32,6 +32,8 @@ export { checkLabelTrust, findLabelActor, getRepoAccess } from "./trust.js";
 export type { LabelTrust, RepoAccess } from "./trust.js";
 export { findStatusComment, renderStatusComment, upsertStatusComment } from "./status-comment.js";
 export type { Status, StatusTarget } from "./status-comment.js";
+export { findMarkedComment, upsertMarkedComment } from "./marked-comment.js";
+export type { CommentTarget } from "./marked-comment.js";
 export { listNewComments } from "./comments.js";
 export type { CommentCursor, NewComment } from "./comments.js";
 export { reactToComment } from "./reactions.js";

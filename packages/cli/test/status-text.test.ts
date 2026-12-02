@@ -74,6 +74,30 @@ describe("statusFor around the baseline", () => {
   });
 });
 
+describe("statusFor around the spec", () => {
+  it("says the spec and plan are being written from the code, and that nothing is needed yet", () => {
+    expect(statusFor({ kind: "spec-and-plan" })).toEqual({
+      headline: "Writing the spec",
+      detail: "Greenwright is writing the spec and the plan, reading the code in sandboxes that can reach nothing but the AI model. Nothing is needed from you yet.",
+    });
+  });
+
+  it("points to the spec comment, and says how to approve the spec or ask for changes", () => {
+    expect(statusFor({ kind: "awaiting-spec-approval", specHash: HASH })).toEqual({
+      headline: "Waiting for spec approval",
+      detail: [
+        "The spec and plan are ready (spec `3f9c2e1a7b4d`): read them in Greenwright's spec comment on this issue.",
+        "",
+        "Someone with write access can approve them by commenting:",
+        "",
+        "`/wright approve 3f9c2e1a7b4d`",
+        "",
+        "or ask for changes with `/wright revise <what to change>`.",
+      ].join("\n"),
+    });
+  });
+});
+
 describe("statusFor with what intake told the author", () => {
   it("lists intake's questions, as plain text that pings and links nobody, and says how to answer", () => {
     const { headline, detail } = statusFor({ kind: "needs-info", questions: ["Which page?", "Ask @octocat, or see <!-- x -->"] });
