@@ -250,6 +250,8 @@ Input: spec, read-only checkout. Output: `PLAN.md` containing:
 - Cycle 0 (test harness bootstrap) when the repo has no test setup.
 - A **budget estimate** (tokens, cost, runtime) shown to the maintainer at spec approval.
 
+As built (`@greenwright/agents` and the CLI, Step 22): the planner runs the agent loop in its sandbox (at most 25 turns and 400,000 characters read) with `SPEC.md` as data, as untrusted as the issue it came from, since nobody has approved it yet. The answer is accepted only as one JSON object: 1 to 20 tests, each with a name, the criterion it checks (`AC1`, `AC2`, ...) and its expected failure; at most 30 files, 10 risks, 10 new dependencies and 10 exempt tasks; a test framework to bootstrap only when the repository has no tests; and an estimate in tokens (at most 20 million) and minutes (at most a day). A plan must also fit its spec: a test for a criterion the spec does not have, or a criterion without a test, refuses the plan. Greenwright writes `PLAN.md` from it in one fixed format, every section always present (with "None." when empty) and numbers written without a locale, so the spec hash over `SPEC.md` and `PLAN.md` changes only when they do.
+
 ### 5.4 Builder
 
 Input: **frozen inputs** only: the approved `SPEC.md` and `PLAN.md` (matching the approved hash), the repo at the pinned base SHA, skills and `AGENTS.md` from the default branch at a pinned SHA, and the budget. The builder never reads the live issue thread, so later comments cannot inject instructions ([ADR-0005](docs/adr/0005-approval-binding-and-frozen-inputs.md)).
