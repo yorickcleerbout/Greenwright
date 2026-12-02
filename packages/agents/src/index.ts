@@ -2,6 +2,10 @@
 export { INTAKE_MAX_BODY, INTAKE_MAX_COMMENT, INTAKE_MAX_COMMENTS, INTAKE_MAX_TITLE, INTAKE_MAX_TOKENS, INTAKE_SYSTEM, intakeRequest } from "./intake-request.js";
 export type { IntakeIssue, MessagesRequest } from "./intake-request.js";
 export { AGENT_LOOP } from "./agent-loop.js";
+export { SPEC_MAX_TOKENS, SPEC_SYSTEM, specRequest } from "./spec-request.js";
+export { parseSpecAnswer } from "./spec-answer.js";
+export { renderSpec } from "./spec-markdown.js";
+export type { AcceptanceCriterion, Spec, SpecAnswer } from "./spec-answer.js";
 export { cleanText, oneLine, plainMarkdown } from "./text.js";
 export { parseIntakeAnswer } from "./intake-answer.js";
 export type { IntakeAnswer, IntakeDecision } from "./intake-answer.js";
