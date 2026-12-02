@@ -1,12 +1,13 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_REPO_CONFIG, addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
 import { createStubAgents, openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AdminClient, Grant } from "@greenwright/proxy";
-import type { RunProcess } from "@greenwright/sandbox";
+import { describeRuntime, hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import type { ProxiesRequest, RunningProxies } from "../src/proxies.js";
 import { runWatch, type WatchDeps } from "../src/watch.js";
 
@@ -577,7 +578,8 @@ agents:
         revoke: async (runId) => (revoked.push(runId), { ok: true, value: undefined }),
       };
       const running: RunningProxies = {
-        runtime: { command: "podman", platform: "linux" },
+        // This system's runtime, so the baseline's folders are shared as they would be here.
+        runtime: { command: "podman", platform: process.platform },
         admin,
         modelUrl: "http://10.89.0.7:8080",
         egressEnv: { HTTPS_PROXY: "http://10.89.1.2:3128" },
@@ -592,15 +594,46 @@ agents:
       return { start, requests, grants, revoked, stopped: () => stopped };
     }
 
-        /** The intake sandbox, faked: it prints `decision` as the model's answer (or `stdout`), and records what it was handed. */
-    function intakeSandbox(decision: object = { verdict: "actionable", summary: "A clear bug." }, stdout?: string) {
+         /** A JUnit report with one passing test, and whatever `more` adds. */
+    const junit = (more = "") => `<testsuites><testsuite name="s"><testcase classname="cart.test.ts" name="adds an item"/>${more}</testsuite></testsuites>`;
+
+    /**
+     * The machine, faked. git "clones" an npm project with a test script; the
+     * install sandbox succeeds; the baseline sandbox writes `report` to the
+     * folder mounted at /outputs and ends with `exitCode`; and the intake
+     * sandbox prints `decision` as the model's answer (or `stdout`). Records
+     * what intake was handed and every call.
+     */
+    function intakeSandbox(
+      decision: object = { verdict: "actionable", summary: "A clear bug." },
+      stdout?: string,
+      tests: { exitCode: number; report: string } = { exitCode: 0, report: junit() },
+    ) {
       const inputs: string[] = [];
-      const run: RunProcess = async (_command, args, options) => {
+      const calls: { command: string; args: readonly string[]; env?: Readonly<Record<string, string>> | undefined }[] = [];
+      const reply = (exitCode: number, out = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout: out, stderr: "", timedOut: false, truncated: false } });
+      const run: RunProcess = async (command, args, options) => {
+        calls.push({ command, args, env: options.env });
+        if (command === "git" && args.includes("clone")) {
+          const workspace = args.at(-1) ?? "";
+          await mkdir(workspace, { recursive: true });
+          await writeFile(join(workspace, "package.json"), '{ "name": "shop", "scripts": { "test": "vitest run" } }');
+          await writeFile(join(workspace, "package-lock.json"), "{}");
+          return reply(0);
+        }
+        if (command === "git") return reply(0, `${"0a1b2c3d".repeat(5)}\n`);
+        const name = args[args.indexOf("--name") + 1] ?? "";
+        if (name.startsWith("greenwright-install-")) return reply(0);
+        if (name.startsWith("greenwright-baseline-")) {
+          const outputs = /source=([^,]+),target=\/outputs/.exec(args.join(" "))?.[1] ?? "";
+          await writeFile(join(hostPathFrom(outputs, process.platform), "junit.xml"), tests.report);
+          return reply(tests.exitCode);
+        }
         if (args[0] === "run") inputs.push(options.input ?? "");
         const message = { type: "message", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(decision) }] };
-        return { ok: true, value: { exitCode: 0, stdout: stdout ?? JSON.stringify({ status: 200, body: message }), stderr: "", timedOut: false, truncated: false } };
+        return reply(0, stdout ?? JSON.stringify({ status: 200, body: message }));
       };
-      return { run, inputs };
+      return { run, inputs, calls };
     }
 
     /** A watch over issue #7, with every agent given a model, the proxies' image, an API key, and the intake sandbox. */
@@ -626,7 +659,7 @@ agents:
           prices: { "claude-haiku-5-5": { inputPerMillion: 0.1, outputPerMillion: 0.5, cacheWritePerMillion: 0.2, cacheReadPerMillion: 0.01 } },
         },
       ]);
-      expect(world.printed).toContain("✓ Model proxy and egress proxy running (rootless podman)");
+      expect(world.printed).toContain(`✓ Model proxy and egress proxy running (${describeRuntime({ command: "podman", platform: process.platform })})`);
       expect(proxies.stopped()).toBe(1);
       expect(world.printed.slice(-2)).toEqual(["Stopped watching.", "Stopped the proxies."]);
     });
@@ -684,6 +717,40 @@ agents:
       expect(code).toBe(0);
       expect(proxies.requests).toEqual([]);
       expect(world.writes.at(-1)?.body).not.toContain("AI models used");
+    });
+    
+        describe("with the real baseline (Section 6.2, ADR-0016)", () => {
+      it("checks the existing tests between intake and the spec: a clone with a read token, the install, the tests", async () => {
+        const proxies = fakeProxies();
+        const sandbox = intakeSandbox();
+        const { world } = await watchWithProxies(proxies, { sandbox });
+
+        const clone = sandbox.calls.find((call) => call.command === "git" && call.args.includes("clone"));
+        expect(clone?.args.at(-2)).toBe("https://github.com/acme/shop.git");
+        expect(JSON.stringify(clone?.env)).toContain(Buffer.from(`x-access-token:${READ_TOKEN}`).toString("base64"));
+        expect(world.printed).toEqual(
+          expect.arrayContaining([
+            "    #7 baseline: cloned acme/shop at 0a1b2c3 (npm)",
+            "    #7 baseline: installing the dependencies",
+            "    #7 baseline: running the tests: npm test",
+            "    #7 baseline: green, 1 test(s)",
+          ]),
+        );
+        expect(existsSync(join(home, ".greenwright", "runs")) ? await readdir(join(home, ".greenwright", "runs")) : []).toEqual([]);
+      });
+
+      it("blocks the issue when the existing tests fail, naming them, before any spec is written", async () => {
+        const proxies = fakeProxies();
+        const sandbox = intakeSandbox(undefined, undefined, { exitCode: 1, report: junit('<testcase classname="cart.test.ts" name="totals"><failure/></testcase>') });
+        const { world } = await watchWithProxies(proxies, { sandbox });
+
+        expect(world.printed).toContain("    #7: intake → baseline → blocked");
+        expect(proxies.grants.map((grant) => grant.agent)).toEqual(["intake"]);
+        const status = world.writes.at(-1)?.body ?? "";
+        expect(status).toContain("Blocked");
+        expect(status).toContain("The existing tests fail on the default branch (commit `0a1b2c3`): 1 of 2 failed.\n\n- cart.test.ts › totals");
+        expect(status).toContain("then comment `/wright retry`");
+      });
     });
     
     describe("with the real intake agent (Section 5.1)", () => {

@@ -57,6 +57,23 @@ describe("statusFor with the cost so far", () => {
   });
 });
 
+describe("statusFor around the baseline", () => {
+  it("says the existing tests are being checked, and that nothing is needed yet", () => {
+    expect(statusFor({ kind: "baseline" })).toEqual({
+      headline: "Checking the existing tests",
+      detail: "Greenwright is running the existing tests on the default branch, in a sandbox without network access. Nothing is needed from you yet.",
+    });
+  });
+
+  it("shows why the issue is blocked, in the baseline's own words, and how to try again", () => {
+    const reason = "The existing tests fail on the default branch (commit `0a1b2c3`): 1 of 3 failed.\n\n- cart.test.ts › totals";
+    expect(statusFor({ kind: "blocked", reason })).toEqual({
+      headline: "Blocked",
+      detail: `${reason}\n\nFix this on the default branch, then comment \`/wright retry\`.`,
+    });
+  });
+});
+
 describe("statusFor with what intake told the author", () => {
   it("lists intake's questions, as plain text that pings and links nobody, and says how to answer", () => {
     const { headline, detail } = statusFor({ kind: "needs-info", questions: ["Which page?", "Ask @octocat, or see <!-- x -->"] });

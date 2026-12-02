@@ -52,12 +52,18 @@ function statusOfState(state: IssueState): Status {
         headline: "Declined",
         detail: `Greenwright will not work on this issue.${state.reason === undefined ? "" : `\n\nWhy: ${plainMarkdown(state.reason)}`}`,
       };
-    case "baseline":
-      return { headline: "Checking the existing tests", detail: STAND_IN };
-    case "blocked":
+        case "baseline":
       return {
-        headline: "Blocked: the existing tests fail",
-        detail: `${state.reason}\n\nFix the tests on the default branch, then comment \`/wright retry\`.`,
+        headline: "Checking the existing tests",
+        detail: "Greenwright is running the existing tests on the default branch, in a sandbox without network access. Nothing is needed from you yet.",
+      };
+    case "blocked":
+      // The reason is Markdown the baseline agent wrote: its own words, with
+      // anything from the repository (test names, errors) already made plain
+      // text there. It says what blocks: failing tests, or why they could not run.
+      return {
+        headline: "Blocked",
+        detail: `${state.reason}\n\nFix this on the default branch, then comment \`/wright retry\`.`,
       };
     case "spec-and-plan":
       return { headline: "Writing the spec", detail: STAND_IN };
