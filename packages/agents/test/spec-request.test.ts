@@ -20,7 +20,7 @@ describe("specRequest", () => {
   });
 
   it("tells the model to read the repository's own guidance first, and what to answer with", () => {
-    for (const text of ["AGENTS.md", "CONTRIBUTING.md", "Given", "acceptance_criteria", "non_goals", "constraints", "untrusted"]) {
+    for (const text of ["AGENTS.md", "CONTRIBUTING.md", "Given", "acceptance_criteria", "non_goals", "constraints", "untrusted", "revision", "previous_spec"]) {
       expect(SPEC_SYSTEM).toContain(text);
     }
   });
@@ -35,5 +35,19 @@ describe("specRequest", () => {
     expect(data.comments).toEqual(ISSUE.comments);
     expect(lines.slice(0, -1).join("\n")).not.toContain("approve");
     expect(SPEC_SYSTEM).not.toContain("SAVE10");
+    expect(data).not.toHaveProperty("revision");
+  });
+  
+  it("hands over a maintainer's revise notes and the spec they revise as data too", () => {
+    const revision = { notes: "Split AC2 in two.", previous: "# Discount codes\n" };
+    const last = specRequest(ISSUE, "claude-sonnet-5-5", revision).messages[0].content.split("\n").at(-1) ?? "";
+    expect(last).toMatch(/^\{.*\}$/);
+    expect((JSON.parse(last) as { revision?: unknown }).revision).toEqual({ notes: "Split AC2 in two.", previous_spec: "# Discount codes\n" });
+  });
+
+  it("says so when the spec being revised could not be found, so the notes stand alone", () => {
+    const last = specRequest(ISSUE, "claude-sonnet-5-5", { notes: "Split AC2 in two." }).messages[0].content.split("\n").at(-1) ?? "";
+    expect(last).toMatch(/^\{.*\}$/);
+    expect((JSON.parse(last) as { revision?: unknown }).revision).toEqual({ notes: "Split AC2 in two.", previous_spec: null });
   });
 });
