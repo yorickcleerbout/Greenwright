@@ -6,7 +6,7 @@ const HASH = "3f9c2e1a7b4d";
 describe("commandAction", () => {
   it.each([
     ["approve", { name: "approve", specHash: HASH }, { requires: "write", event: { type: "command.approve", specHash: HASH } }],
-    ["revise", { name: "revise", notes: "Split the second test." }, { requires: "write", event: { type: "command.revise" } }],
+    ["revise", { name: "revise", notes: "Split the second test." }, { requires: "write", event: { type: "command.revise", notes: "Split the second test." } }],
     ["retry", { name: "retry" }, { requires: "write", event: { type: "command.retry" } }],
     ["cancel", { name: "cancel" }, { requires: "write", event: { type: "command.cancel" } }],
     ["status", { name: "status" }, { requires: "triage" }],

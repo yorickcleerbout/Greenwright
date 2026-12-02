@@ -94,6 +94,19 @@ describe("runStep", () => {
     store.close();
   });
 
+  it.each([
+    ["a test framework to bootstrap", { text: "SPEC.md and PLAN.md", forceApproval: true }, "awaiting-spec-approval"],
+    ["nothing that needs a maintainer", { text: "SPEC.md and PLAN.md", forceApproval: false }, "build"],
+  ] as const)("hashes the text a real spec agent returns, and waits for approval when it says so even with the gate off: %s", async (_description, result, next) => {
+    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+    const { agents } = recordingAgents({ specAndPlan: async () => result });
+    expect(await runStep(store, SHOP_7, agents, { ...OPTIONS, specApproval: false })).toMatchObject({
+      ok: true,
+      value: { to: { kind: next, specHash: createHash("sha256").update("SPEC.md and PLAN.md").digest("hex") } },
+    });
+    store.close();
+  });
+
   it("builds the approved spec, then reviews it", async () => {
     const store = await storeWith(
       { type: "intake.actionable" },
@@ -250,6 +263,21 @@ describe("runStep with the model proxy (Section 8.4)", () => {
 
     await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, runs: { broker, limits: LIMITS } });
     expect(calls).toEqual(["begin spec_writer,planner", "end run-1"]);
+    store.close();
+  });
+
+    it("gives the spec writer a maintainer's revise notes, with the spec they revise", async () => {
+    const store = await storeWith(
+      { type: "intake.actionable" },
+      { type: "baseline.green" },
+      { type: "spec.ready", specHash: SPEC_HASH, needsApproval: true },
+      { type: "command.revise", notes: "Split AC2 in two." },
+    );
+    const seen: unknown[] = [];
+    const { agents } = recordingAgents({ specAndPlan: async (issue) => (seen.push(issue.revision), "A revised spec.") });
+
+    await runStep(store, SHOP_7, agents, OPTIONS);
+    expect(seen).toEqual([{ notes: "Split AC2 in two.", specHash: SPEC_HASH }]);
     store.close();
   });
 

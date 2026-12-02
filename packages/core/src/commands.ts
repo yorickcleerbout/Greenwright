@@ -20,7 +20,7 @@ export function commandAction(command: Command): CommandAction {
     case "approve":
       return { requires: "write", event: { type: "command.approve", specHash: command.specHash } };
     case "revise":
-      return { requires: "write", event: { type: "command.revise" } };
+      return { requires: "write", event: { type: "command.revise", notes: command.notes } };
     case "retry":
       return { requires: "write", event: { type: "command.retry" } };
     case "cancel":

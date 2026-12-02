@@ -9,7 +9,7 @@ export type IssueState =
   | { readonly kind: "declined"; readonly reason?: string }
   | { readonly kind: "baseline" }
   | { readonly kind: "blocked"; readonly reason: string }
-  | { readonly kind: "spec-and-plan" }
+  | { readonly kind: "spec-and-plan"; readonly revision?: Revision }
   | { readonly kind: "awaiting-spec-approval"; readonly specHash: string }
   | { readonly kind: "build"; readonly specHash: string }
   | { readonly kind: "review"; readonly specHash: string }
@@ -17,6 +17,12 @@ export type IssueState =
   | { readonly kind: "merged" }
   | { readonly kind: "failed"; readonly from: WorkingState; readonly reason: string }
   | { readonly kind: "cancelled" };
+
+/** A maintainer's /wright revise: what to change, and the spec it changes (by its hash). */
+export interface Revision {
+  readonly notes: string;
+  readonly specHash: string;
+}
 
 /** States in which Greenwright is doing work, so a run can fail there and be retried. */
 export type WorkingState = Extract<IssueState, { kind: "intake" | "baseline" | "spec-and-plan" | "build" | "review" }>;
@@ -31,7 +37,7 @@ export type IssueEvent =
   | { readonly type: "baseline.red"; readonly reason: string }
   | { readonly type: "spec.ready"; readonly specHash: string; readonly needsApproval: boolean }
   | { readonly type: "command.approve"; readonly specHash: string }
-  | { readonly type: "command.revise" }
+  | { readonly type: "command.revise"; readonly notes: string }
   | { readonly type: "command.retry" }
   | { readonly type: "command.cancel" }
   | { readonly type: "pr.opened" }
@@ -84,7 +90,8 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       break;
     case "awaiting-spec-approval":
       if (event.type === "command.approve") return approve(state.specHash, event.specHash);
-      if (event.type === "command.revise") return to({ kind: "spec-and-plan" });
+      // The notes, and which spec they are about, go to the spec writer.
+      if (event.type === "command.revise") return to({ kind: "spec-and-plan", revision: { notes: event.notes, specHash: state.specHash } });
       break;
     case "build":
       if (event.type === "pr.opened") return to({ kind: "review", specHash: state.specHash });

@@ -63,7 +63,12 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
       return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
     }
     const from = stored.value.state;
-    const issue = { repo: stored.value.repo, number: stored.value.number };
+    // A spec being revised carries the maintainer's notes to the spec writer.
+    const issue = {
+      repo: stored.value.repo,
+      number: stored.value.number,
+      ...(from.kind === "spec-and-plan" && from.revision !== undefined ? { revision: from.revision } : {}),
+    };
     const modelAgents = MODEL_AGENTS[from.kind];
 
     // Without model access, or in a state whose agent calls no model, the
@@ -154,8 +159,12 @@ async function work(
             return result.green ? { type: "baseline.green" } : { type: "baseline.red", reason: result.reason };
         }
         case "spec-and-plan": {
+            // The stand-ins answer with text alone; a real spec agent can also
+            // force the gate on, whatever the limits say: for a test framework
+            // to bootstrap, or an issue author without write access (ADR-0005).
             const spec = await agents.specAndPlan(issue);
-            return { type: "spec.ready", specHash: hashOf(spec), needsApproval: options.specApproval };
+            const { text, forceApproval } = typeof spec === "string" ? { text: spec, forceApproval: false } : spec;
+            return { type: "spec.ready", specHash: hashOf(text), needsApproval: options.specApproval || forceApproval };
         }
         case "build":
             await agents.build(issue, state.specHash);

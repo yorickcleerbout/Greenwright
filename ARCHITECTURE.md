@@ -152,6 +152,9 @@ The implementation (`@greenwright/core`, `transition`) refines the diagram in th
 - **Review rounds are counted by the orchestrator**, not the state machine: review asking for changes always leads back to build, and exceeding `review.max_fix_rounds` is a policy decision expressed as a `run.failed` event.
 - **The spec gate is data on the `spec.ready` event** (`needsApproval`), decided from the merged limits and the outside-author rule (Section 8.5). From approval onwards, every state carries the approved spec hash; an approval counts only for the spec that is waiting, by its full hash or a prefix of at least 12 characters (ADR-0005).
 
+- **`/wright revise` carries its notes** (Step 22). The `command.revise` event holds the maintainer's notes (at most 4,000 characters, the parser's limit), and the issue goes back to spec writing with them and the hash of the spec they are about; the orchestrator hands both to the spec agent. This completes what ADR-0013 left open.
+- **A spec agent can force the gate on.** Besides its text, a real spec agent says whether a maintainer must approve the spec whatever the limits say: when the plan bootstraps a test framework, or when the issue's author has no write access (ADR-0005, Section 8.5). The spec hash is taken over exactly the text it returns: `SPEC.md` followed by `PLAN.md`.
+
 Merged, declined and cancelled runs are final: no event changes them, not even a cancel or a retry. Re-labelling the issue starts a new run.
 
 ### 4.1 Labels

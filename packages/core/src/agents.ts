@@ -4,6 +4,7 @@
 // stand-ins once the sandbox and proxies exist; the orchestrator does not
 // change when they do.
 import type { RunAccess } from "./runs.js";
+import type { Revision } from "./state-machine.js";
 
 /** The issue an agent works on. More (title, body, comments) arrives with real agents. */
 export interface AgentIssue {
@@ -13,7 +14,9 @@ export interface AgentIssue {
    * The run's access to a model, when the agent calls one and watch runs the
    * model proxy (Section 8.4). The stand-ins ignore it.
    */
-  readonly run?: RunAccess;
+   readonly run?: RunAccess;
+  /** For the spec writer after /wright revise: the maintainer's notes, and the spec they are about. */
+  readonly revision?: Revision;
 }
 
 /** What intake decided about an issue. */
@@ -29,6 +32,13 @@ export type IntakeResult =
 /** What checking the existing tests found. */
 export type BaselineResult = { readonly green: true } | { readonly green: false; readonly reason: string };
 
+/** What a real spec agent returns: the text to hash, and whether a maintainer must approve it whatever the limits say. */
+export interface SpecAndPlanResult {
+  /** SPEC.md followed by PLAN.md: the spec hash is taken over exactly this. */
+  readonly text: string;
+  readonly forceApproval: boolean;
+}
+
 /** What review decided about the pull request. */
 export type ReviewVerdict = "passed" | "changes-requested";
 
@@ -37,7 +47,7 @@ export interface Agents {
   intake(issue: AgentIssue): Promise<IntakeResult>;
   baseline(issue: AgentIssue): Promise<BaselineResult>;
   /** The spec and plan, as text; the orchestrator computes its hash. */
-  specAndPlan(issue: AgentIssue): Promise<string>;
+  specAndPlan(issue: AgentIssue): Promise<string | SpecAndPlanResult>;
   /** Builds the approved spec and opens the pull request. */
   build(issue: AgentIssue, specHash: string): Promise<void>;
   review(issue: AgentIssue, specHash: string): Promise<ReviewVerdict>;

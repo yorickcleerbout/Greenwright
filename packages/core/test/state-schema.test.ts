@@ -15,7 +15,9 @@ describe("IssueStateSchema", () => {
   it.each([
     [{ kind: "needs-info", questions: ["Which page?", "Which browser?"] }],
     [{ kind: "declined", reason: "A support question." }],
-  ])("accepts what intake told the author: %o", (value) => {
+    [{ kind: "spec-and-plan", revision: { notes: "Split AC2.", specHash: "a".repeat(64) } }],
+    [{ kind: "failed", from: { kind: "spec-and-plan", revision: { notes: "Split AC2.", specHash: "a".repeat(64) } }, reason: "x" }],
+  ])("accepts what intake told the author, and a maintainer's revise notes: %o", (value) => {
     expect(IssueStateSchema.safeParse(value)).toEqual({ success: true, data: value });
   });
 
@@ -23,6 +25,8 @@ describe("IssueStateSchema", () => {
     ["more than 5 questions", { kind: "needs-info", questions: ["a", "b", "c", "d", "e", "f"] }],
     ["an empty question", { kind: "needs-info", questions: [""] }],
     ["a reason that is too long", { kind: "declined", reason: "x".repeat(501) }],
+    ["revise notes that are too long", { kind: "spec-and-plan", revision: { notes: "x".repeat(4001), specHash: "a".repeat(64) } }],
+    ["empty revise notes", { kind: "spec-and-plan", revision: { notes: "", specHash: "a".repeat(64) } }],
     ["an unknown kind", { kind: "exploded" }],
     ["an extra field", { kind: "intake", note: "hello" }],
     ["a missing field", { kind: "build" }],
