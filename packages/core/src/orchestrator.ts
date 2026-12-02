@@ -159,9 +159,12 @@ async function work(
             return result.green ? { type: "baseline.green" } : { type: "baseline.red", reason: result.reason };
         }
         case "spec-and-plan": {
+            // The stand-ins answer with text alone; a real spec agent can also
+            // force the gate on, whatever the limits say: for a test framework
+            // to bootstrap, or an issue author without write access (ADR-0005).
             const spec = await agents.specAndPlan(issue);
-            // Stub (ADR-0011): a result object is not read yet.
-            return { type: "spec.ready", specHash: hashOf(typeof spec === "string" ? spec : ""), needsApproval: options.specApproval };
+            const { text, forceApproval } = typeof spec === "string" ? { text: spec, forceApproval: false } : spec;
+            return { type: "spec.ready", specHash: hashOf(text), needsApproval: options.specApproval || forceApproval };
         }
         case "build":
             await agents.build(issue, state.specHash);

@@ -32,7 +32,9 @@ export type IntakeResult =
 /** What checking the existing tests found. */
 export type BaselineResult = { readonly green: true } | { readonly green: false; readonly reason: string };
 
+/** What a real spec agent returns: the text to hash, and whether a maintainer must approve it whatever the limits say. */
 export interface SpecAndPlanResult {
+  /** SPEC.md followed by PLAN.md: the spec hash is taken over exactly this. */
   readonly text: string;
   readonly forceApproval: boolean;
 }
