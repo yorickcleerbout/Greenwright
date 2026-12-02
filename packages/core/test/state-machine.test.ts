@@ -65,10 +65,10 @@ describe("transition", () => {
       });
     });
 
-    it("goes back to spec writing on /wright revise", () => {
-      expect(transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.revise" })).toEqual({
+    it("goes back to spec writing on /wright revise, with the notes and the spec they revise", () => {
+      expect(transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.revise", notes: "Split AC2." })).toEqual({
         ok: true,
-        state: { kind: "spec-and-plan" },
+        state: { kind: "spec-and-plan", revision: { notes: "Split AC2.", specHash: HASH } },
       });
     });
   });

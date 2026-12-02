@@ -4,6 +4,7 @@
 // stand-ins once the sandbox and proxies exist; the orchestrator does not
 // change when they do.
 import type { RunAccess } from "./runs.js";
+import type { Revision } from "./state-machine.js";
 
 /** The issue an agent works on. More (title, body, comments) arrives with real agents. */
 export interface AgentIssue {
@@ -14,6 +15,7 @@ export interface AgentIssue {
    * model proxy (Section 8.4). The stand-ins ignore it.
    */
   readonly run?: RunAccess;
+  readonly revision?: Revision;
 }
 
 /** What intake decided about an issue. */

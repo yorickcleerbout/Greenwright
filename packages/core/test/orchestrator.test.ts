@@ -253,6 +253,21 @@ describe("runStep with the model proxy (Section 8.4)", () => {
     store.close();
   });
 
+    it("gives the spec writer a maintainer's revise notes, with the spec they revise", async () => {
+    const store = await storeWith(
+      { type: "intake.actionable" },
+      { type: "baseline.green" },
+      { type: "spec.ready", specHash: SPEC_HASH, needsApproval: true },
+      { type: "command.revise", notes: "Split AC2 in two." },
+    );
+    const seen: unknown[] = [];
+    const { agents } = recordingAgents({ specAndPlan: async (issue) => (seen.push(issue.revision), "A revised spec.") });
+
+    await runStep(store, SHOP_7, agents, OPTIONS);
+    expect(seen).toEqual([{ notes: "Split AC2 in two.", specHash: SPEC_HASH }]);
+    store.close();
+  });
+  
   it("runs the baseline without model access: it runs the tests, not a model", async () => {
     const store = await storeWith({ type: "intake.actionable" });
     const { broker, calls } = fakeBroker();
