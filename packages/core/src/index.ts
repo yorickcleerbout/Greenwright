@@ -1,6 +1,6 @@
 // Public entry point of @greenwright/core.
 export { transition } from "./state-machine.js";
-export type { IssueEvent, IssueState, Transition, WorkingState } from "./state-machine.js";
+export type { IssueEvent, IssueState, Revision, Transition, WorkingState } from "./state-machine.js";
 export { IssueStateSchema } from "./state-schema.js";
 export { openStore } from "./store.js";
 export type { CommentCursor, IssueKey, Lease, Store, StoreResult, StoredIssue, Usage } from "./store.js";

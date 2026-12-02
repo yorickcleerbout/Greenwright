@@ -18,6 +18,7 @@ export type IssueState =
   | { readonly kind: "failed"; readonly from: WorkingState; readonly reason: string }
   | { readonly kind: "cancelled" };
 
+/** A maintainer's /wright revise: what to change, and the spec it changes (by its hash). */
 export interface Revision {
   readonly notes: string;
   readonly specHash: string;
@@ -36,7 +37,7 @@ export type IssueEvent =
   | { readonly type: "baseline.red"; readonly reason: string }
   | { readonly type: "spec.ready"; readonly specHash: string; readonly needsApproval: boolean }
   | { readonly type: "command.approve"; readonly specHash: string }
-  | { readonly type: "command.revise"; readonly notes?: string }
+  | { readonly type: "command.revise"; readonly notes: string }
   | { readonly type: "command.retry" }
   | { readonly type: "command.cancel" }
   | { readonly type: "pr.opened" }
@@ -89,7 +90,8 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       break;
     case "awaiting-spec-approval":
       if (event.type === "command.approve") return approve(state.specHash, event.specHash);
-      if (event.type === "command.revise") return to({ kind: "spec-and-plan" });
+      // The notes, and which spec they are about, go to the spec writer.
+      if (event.type === "command.revise") return to({ kind: "spec-and-plan", revision: { notes: event.notes, specHash: state.specHash } });
       break;
     case "build":
       if (event.type === "pr.opened") return to({ kind: "review", specHash: state.specHash });

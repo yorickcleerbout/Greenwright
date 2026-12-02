@@ -6,10 +6,13 @@ import type { IssueState } from "./state-machine.js";
 
 const specHash = z.string().min(1);
 
+/** A maintainer's revise notes, within the parser's limit (Step 2), and the spec they revise. */
+const revision = z.strictObject({ notes: z.string().min(1).max(4000), specHash });
+
 const workingState = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("intake") }),
   z.strictObject({ kind: z.literal("baseline") }),
-  z.strictObject({ kind: z.literal("spec-and-plan") }),
+  z.strictObject({ kind: z.literal("spec-and-plan"), revision: revision.exactOptional() }),
   z.strictObject({ kind: z.literal("build"), specHash }),
   z.strictObject({ kind: z.literal("review"), specHash }),
 ]);
@@ -22,7 +25,7 @@ export const IssueStateSchema: z.ZodType<IssueState> = z.discriminatedUnion("kin
   z.strictObject({ kind: z.literal("declined"), reason: z.string().min(1).max(500).exactOptional() }),
   z.strictObject({ kind: z.literal("baseline") }),
   z.strictObject({ kind: z.literal("blocked"), reason: z.string() }),
-  z.strictObject({ kind: z.literal("spec-and-plan") }),
+  z.strictObject({ kind: z.literal("spec-and-plan"), revision: revision.exactOptional() }),
   z.strictObject({ kind: z.literal("awaiting-spec-approval"), specHash }),
   z.strictObject({ kind: z.literal("build"), specHash }),
   z.strictObject({ kind: z.literal("review"), specHash }),

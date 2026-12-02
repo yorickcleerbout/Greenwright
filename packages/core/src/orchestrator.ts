@@ -63,7 +63,12 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
       return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
     }
     const from = stored.value.state;
-    const issue = { repo: stored.value.repo, number: stored.value.number };
+    // A spec being revised carries the maintainer's notes to the spec writer.
+    const issue = {
+      repo: stored.value.repo,
+      number: stored.value.number,
+      ...(from.kind === "spec-and-plan" && from.revision !== undefined ? { revision: from.revision } : {}),
+    };
     const modelAgents = MODEL_AGENTS[from.kind];
 
     // Without model access, or in a state whose agent calls no model, the

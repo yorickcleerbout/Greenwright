@@ -14,7 +14,8 @@ export interface AgentIssue {
    * The run's access to a model, when the agent calls one and watch runs the
    * model proxy (Section 8.4). The stand-ins ignore it.
    */
-  readonly run?: RunAccess;
+   readonly run?: RunAccess;
+  /** For the spec writer after /wright revise: the maintainer's notes, and the spec they are about. */
   readonly revision?: Revision;
 }
 
