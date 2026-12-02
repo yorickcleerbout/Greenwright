@@ -6,7 +6,7 @@ export { openStore } from "./store.js";
 export type { CommentCursor, IssueKey, Lease, Store, StoreResult, StoredIssue, Usage } from "./store.js";
 export { leaseHolderName } from "./lease-holder.js";
 export { createStubAgents } from "./agents.js";
-export type { AgentIssue, Agents, BaselineResult, IntakeVerdict, IntakeResult, ReviewVerdict } from "./agents.js";
+export type { AgentIssue, Agents, BaselineResult, IntakeVerdict, IntakeResult, ReviewVerdict, SpecAndPlanResult } from "./agents.js";
 export { runStep, runUntilIdle } from "./orchestrator.js";
 export type { RunOutcome, StepOptions, StepOutcome } from "./orchestrator.js";
 export { commandAction } from "./commands.js";

@@ -32,6 +32,11 @@ export type IntakeResult =
 /** What checking the existing tests found. */
 export type BaselineResult = { readonly green: true } | { readonly green: false; readonly reason: string };
 
+export interface SpecAndPlanResult {
+  readonly text: string;
+  readonly forceApproval: boolean;
+}
+
 /** What review decided about the pull request. */
 export type ReviewVerdict = "passed" | "changes-requested";
 
@@ -40,7 +45,7 @@ export interface Agents {
   intake(issue: AgentIssue): Promise<IntakeResult>;
   baseline(issue: AgentIssue): Promise<BaselineResult>;
   /** The spec and plan, as text; the orchestrator computes its hash. */
-  specAndPlan(issue: AgentIssue): Promise<string>;
+  specAndPlan(issue: AgentIssue): Promise<string | SpecAndPlanResult>;
   /** Builds the approved spec and opens the pull request. */
   build(issue: AgentIssue, specHash: string): Promise<void>;
   review(issue: AgentIssue, specHash: string): Promise<ReviewVerdict>;

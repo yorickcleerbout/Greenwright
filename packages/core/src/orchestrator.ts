@@ -160,7 +160,8 @@ async function work(
         }
         case "spec-and-plan": {
             const spec = await agents.specAndPlan(issue);
-            return { type: "spec.ready", specHash: hashOf(spec), needsApproval: options.specApproval };
+            // Stub (ADR-0011): a result object is not read yet.
+            return { type: "spec.ready", specHash: hashOf(typeof spec === "string" ? spec : ""), needsApproval: options.specApproval };
         }
         case "build":
             await agents.build(issue, state.specHash);
