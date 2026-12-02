@@ -1,7 +1,7 @@
 // `greenwright sandbox test --image <image@sha256:...>`: starts one real
 // sandbox and checks, from inside, that the walls hold: not root, a read-only
-// system and workspace, no programs from /tmp, no network, and working
-// process and memory limits. Run it once after installing a container runtime.
+// system, workspace and dependencies, results written only to /outputs, no
+// programs from /tmp, no network, and working
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,6 +23,8 @@ const PROBE = [
   'echo "uid=$(id -u)"',
   "touch /probe 2>/dev/null && echo root-write=allowed || echo root-write=denied",
   "touch /workspace/probe 2>/dev/null && echo workspace-write=allowed || echo workspace-write=denied",
+  "touch /workspace/node_modules/probe 2>/dev/null && echo dependencies-write=allowed || echo dependencies-write=denied",
+  "touch /outputs/probe 2>/dev/null && echo outputs-write=allowed || echo outputs-write=denied",
   "printf '#!/bin/sh\\necho ran\\n' > /tmp/probe && chmod +x /tmp/probe && /tmp/probe >/dev/null 2>&1 && echo tmp-exec=allowed || echo tmp-exec=denied",
   "wget -q -T 3 -O /dev/null http://example.com 2>/dev/null && echo network=open || echo network=closed",
   'echo "pids-max=$(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unknown)"',
@@ -34,6 +36,14 @@ const EXPECTED: readonly { key: string; value: string; check: string; hint?: str
   { key: "uid", value: "10001", check: "runs as user 10001, not root" },
   { key: "root-write", value: "denied", check: "cannot change its own system files" },
   { key: "workspace-write", value: "denied", check: "cannot change a read-only workspace" },
+  { key: "dependencies-write", value: "denied", check: "cannot change the dependencies" },
+  // The other mounts are read-only and the system too (above), so "only there" holds.
+  {
+    key: "outputs-write",
+    value: "allowed",
+    check: "can write its results to /outputs, and only there",
+    hint: "the outputs folder must be writable by the sandbox's user; under Podman, Greenwright maps that user to you (--userns keep-id)",
+  },
   { key: "tmp-exec", value: "denied", check: "cannot run programs it writes to /tmp" },
   { key: "network", value: "closed", check: "cannot reach the network" },
   {
