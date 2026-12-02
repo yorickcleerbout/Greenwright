@@ -7,6 +7,7 @@ export { parseSpecAnswer } from "./spec-answer.js";
 export { renderSpec } from "./spec-markdown.js";
 export { PLAN_MAX_TOKENS, PLAN_SYSTEM, planRequest } from "./plan-request.js";
 export { parsePlanAnswer } from "./plan-answer.js";
+export { renderPlan } from "./plan-markdown.js";
 export type { Plan, PlanAnswer, PlannedTest } from "./plan-answer.js";
 export type { AcceptanceCriterion, Spec, SpecAnswer } from "./spec-answer.js";
 export { cleanText, oneLine, plainMarkdown } from "./text.js";
