@@ -56,6 +56,7 @@ import type { Limits } from "@greenwright/policy";
 import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
+import { createBaselineAgent } from "./baseline-agent.js";
 import { createIntakeAgent } from "./intake-agent.js";
 import type { CheckDeps } from "./check.js";
 import { repoLimits } from "./limits.js";
@@ -238,16 +239,33 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       });
 
       
-            // The real intake agent replaces its stand-in; the other agents stay
-      // stand-ins until their own steps. Tests that give their own agents keep them.
+      // The real intake and baseline agents replace their stand-ins; the other
+      // agents stay stand-ins until their own steps. Tests that give their own
+      // agents keep them.
       const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
       if (!intakeModel.ok) {
         print(`✗ Intake agent: ${intakeModel.error}`);
         return "stop";
       }
       if (deps.agents === undefined) {
-        const intake = createIntakeAgent({ run: deps.run ?? runProcess, runtime: proxies.runtime, image, model: intakeModel.value, readIssue });
-        agents = { ...agents, intake };
+        const run = deps.run ?? runProcess;
+        const intake = createIntakeAgent({ run, runtime: proxies.runtime, image, model: intakeModel.value, readIssue });
+        // The baseline calls no model, but its install needs the egress proxy,
+        // so it is real only when the proxies run. It clones with a token that
+        // can only read the repository's contents.
+        const baseline = createBaselineAgent({
+          run,
+          runtime: proxies.runtime,
+          home: deps.home,
+          image,
+          egressEnv: proxies.egressEnv,
+          readToken: async () => {
+            const token = await tokens.get(repo, { contents: "read" });
+            return token.ok ? { ok: true, value: token.value.token } : { ok: false, error: token.error };
+          },
+          print,
+        });
+        agents = { ...agents, intake, baseline };
       }
       return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
     }
