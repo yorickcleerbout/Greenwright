@@ -9,7 +9,7 @@ const IMAGE = `docker.io/library/alpine@sha256:${"d".repeat(64)}`;
 const RUNTIME = process.platform === "darwin" || process.platform === "win32" ? "rootless podman in a virtual machine" : "rootless podman";
 
 /** What a sound sandbox prints for the probe. */
-const SOUND = ["uid=10001", "root-write=denied", "workspace-write=denied", "tmp-exec=denied", "network=closed", "pids-max=512", "memory-max=2147483648"];
+const SOUND = ["uid=10001", "root-write=denied", "workspace-write=denied", "dependencies-write=denied", "outputs-write=allowed", "tmp-exec=denied", "network=closed", "pids-max=512", "memory-max=2147483648"];
 
 /** A fake rootless Podman whose test container prints `probe` (one line each). */
 function fakePodman(probe: readonly string[], { exitCode = 0 } = {}) {
@@ -39,6 +39,8 @@ describe("runSandboxTest", () => {
       "✓ The sandbox runs as user 10001, not root",
       "✓ The sandbox cannot change its own system files",
       "✓ The sandbox cannot change a read-only workspace",
+      "✓ The sandbox cannot change the dependencies",
+      "✓ The sandbox can write its results to /outputs, and only there",
       "✓ The sandbox cannot run programs it writes to /tmp",
       "✓ The sandbox cannot reach the network",
       "✓ The sandbox is limited to 512 processes",
