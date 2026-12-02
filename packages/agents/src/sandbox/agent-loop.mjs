@@ -305,3 +305,12 @@ async function search(root, text, path) {
   if (matches.length >= MAX_MATCHES) matches.push(`(Stopped at ${MAX_MATCHES} matches: search for something more specific.)`);
   return matches.join("\n");
 }
+
+// Stub (ADR-0011): the loop's declaration, nothing behind it yet.
+/**
+ * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch }} _options
+ * @returns {Promise<Record<string, unknown>>}
+ */
+export async function agentLoop(_options) {
+  return {};
+}
