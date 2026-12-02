@@ -4,6 +4,16 @@ import type { ConfigResult } from "./result.js";
 import { positiveAmount, positiveInteger } from "./values.js";
 import { parseYamlWith } from "./parse.js";
 
+/** How test results can be read; JUnit is the default (ADR-0008). */
+export const TDD_REPORTS = ["junit", "exit-code"] as const;
+
+/** One argument of a command: not empty, on one line, of a sensible length. */
+const argument = z
+  .string()
+  .min(1)
+  .max(1000)
+  .refine((value) => !/[\0\r\n]/.test(value), "an argument may not contain a line break or a NUL character");
+
 /**
  * Version 1 of .greenwright/config.yml, as far as security settings go.
  * Every object is strict: an unknown key is an error, so a typo can never
@@ -26,11 +36,22 @@ export const RepoConfigSchema = z.strictObject({
   tdd: z
     .strictObject({
       enforce: z.enum(TDD_ENFORCEMENT).optional(),
+      // How test results are read (ADR-0008): from a JUnit report, which
+      // names each failing test, or from the exit code alone.
+      report: z.enum(TDD_REPORTS).optional(),
     })
     .optional(),
   policy: z
     .strictObject({
       protected_paths: z.array(z.string().min(1)).optional(),
+    })
+    .optional(),
+  commands: z
+    .strictObject({
+      // An argument list, run without a shell (ADR-0016): nothing in it can
+      // be read as shell syntax, and a line break or NUL is refused, since it
+      // could make a log line or a status comment say something else.
+      test: z.array(argument).min(1).max(64).optional(),
     })
     .optional(),
 });
