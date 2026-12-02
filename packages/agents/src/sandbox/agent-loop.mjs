@@ -306,11 +306,100 @@ async function search(root, text, path) {
   return matches.join("\n");
 }
 
-// Stub (ADR-0011): the loop's declaration, nothing behind it yet.
+/** How many times the model may be asked in one run, unless the host asks for fewer. */
+const DEFAULT_TURNS = 25;
+/** The most turns any run gets, whatever the host asks for. */
+const MAX_TURNS = 50;
+/** How many characters the tools may hand back in one run, unless the host asks for fewer. */
+const DEFAULT_READ_BUDGET = 400_000;
+/** The most characters any run may read, whatever the host asks for: the whole conversation must stay under the model proxy's 1 MB. */
+const MAX_READ_BUDGET = 600_000;
+/** The most tool calls one turn may hold; the rest are refused. */
+const MAX_CALLS_PER_TURN = 10;
+/** How long one answer from the model may take. */
+const ANSWER_TIMEOUT_MS = 240_000;
+
 /**
- * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch }} _options
+ * The loop: asks the model, runs the tools it asks for, and asks again, until
+ * it answers or the turns run out. On the last turn the tools are taken away
+ * (tool_choice none), so the model must answer. Returns what the program
+ * prints: the final message with the number of turns, what the proxy said
+ * when it refused, or an error word. Never throws.
+ *
+ * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch }} options
  * @returns {Promise<Record<string, unknown>>}
  */
-export async function agentLoop(_options) {
-  return {};
+export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
+  const { token, request, limits } = /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number } }} */ (input);
+  const maxTurns = Math.min(Math.max(1, Math.floor(limits?.maxTurns ?? DEFAULT_TURNS)), MAX_TURNS);
+  const budget = { readLeft: Math.min(Math.max(0, limits?.readBudget ?? DEFAULT_READ_BUDGET), MAX_READ_BUDGET) };
+  /** @type {unknown[]} */
+  const messages = [...(/** @type {unknown[]} */ (request.messages))];
+
+  for (let turn = 1; turn <= maxTurns; turn += 1) {
+    const last = turn === maxTurns;
+    let status;
+    let body;
+    try {
+      const response = await fetchImpl(`${modelUrl}/v1/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": token, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ ...request, messages, tools: TOOLS, ...(last ? { tool_choice: { type: "none" } } : {}) }),
+        signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
+      });
+      status = response.status;
+      const text = await response.text();
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null;
+      }
+    } catch {
+      return { error: "unreachable" };
+    }
+    if (status !== 200) {
+      return { status, body };
+    }
+
+    const content = /** @type {{ stop_reason?: unknown; content?: unknown }} */ (body ?? {}).content;
+    if (body?.stop_reason !== "tool_use") {
+      return { status, body, turns: turn };
+    }
+    if (last || !Array.isArray(content)) {
+      return { error: "turns" };
+    }
+
+    // The model's own turn goes back unchanged (its reasoning included, as the API requires).
+    messages.push({ role: "assistant", content });
+    const calls = content.filter((block) => block?.type === "tool_use");
+    /** @type {unknown[]} */
+    const results = [];
+    for (const [index, call] of calls.entries()) {
+      const answer =
+        index < MAX_CALLS_PER_TURN
+          ? await runTool(root, String(call.name), call.input, budget)
+          : { isError: true, text: `At most ${MAX_CALLS_PER_TURN} tools at once: ask again.` };
+      results.push({ type: "tool_result", tool_use_id: String(call.id), content: answer.text, is_error: answer.isError });
+    }
+    messages.push({ role: "user", content: results });
+  }
+  return { error: "turns" };
+}
+
+/** Run as the sandbox's program: stdin in, one line of JSON out. Never while imported for tests. */
+if (process.env.GREENWRIGHT_AGENT_LOOP === "run") {
+  let text = "";
+  process.stdin.setEncoding("utf8");
+  for await (const chunk of process.stdin) text += chunk;
+  let output;
+  try {
+    output = await agentLoop({
+      input: JSON.parse(text),
+      modelUrl: process.env.GREENWRIGHT_MODEL_URL ?? "",
+      root: process.env.GREENWRIGHT_WORKSPACE ?? "/workspace",
+    });
+  } catch {
+    output = { error: "input" };
+  }
+  process.stdout.write(JSON.stringify(output));
 }
