@@ -594,7 +594,18 @@ agents:
       return { start, requests, grants, revoked, stopped: () => stopped };
     }
 
-         /** A JUnit report with one passing test, and whatever `more` adds. */
+    /** What the spec writer and the planner answer. */
+    const SPEC_ANSWER = {
+      title: "Login works in Firefox",
+      problem: "Clicking Login does nothing in Firefox.",
+      acceptance_criteria: [{ given: "the sign-in page in Firefox", when: "Login is clicked", then: "the user is signed in" }],
+    };
+    const PLAN_ANSWER = {
+      tests: [{ name: "Login signs the user in", criterion: "AC1", failure: "assertion: expected signed in, was signed out" }],
+      estimate: { tokens: 200_000, minutes: 15 },
+    };
+
+    /** A JUnit report with one passing test, and whatever `more` adds. */
     const junit = (more = "") => `<testsuites><testsuite name="s"><testcase classname="cart.test.ts" name="adds an item"/>${more}</testsuite></testsuites>`;
 
     /**
@@ -629,6 +640,11 @@ agents:
           await writeFile(join(hostPathFrom(outputs, process.platform), "junit.xml"), tests.report);
           return reply(tests.exitCode);
         }
+        // The spec writer and the planner answer through the agent loop, which also says how many turns it took.
+        const answer = (value: object) => ({ type: "message", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(value) }] });
+        if (name.startsWith("greenwright-spec-writer-")) return reply(0, JSON.stringify({ status: 200, turns: 3, body: answer(SPEC_ANSWER) }));
+        if (name.startsWith("greenwright-planner-")) return reply(0, JSON.stringify({ status: 200, turns: 5, body: answer(PLAN_ANSWER) }));
+
         if (args[0] === "run") inputs.push(options.input ?? "");
         const message = { type: "message", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(decision) }] };
         return reply(0, stdout ?? JSON.stringify({ status: 200, body: message }));
@@ -753,6 +769,25 @@ agents:
       });
     });
     
+    describe("with the real spec agent (Sections 5.2 and 5.3)", () => {
+      it("writes the spec and plan from the code, posts them in the spec comment, and asks for approval of exactly that spec", async () => {
+        const proxies = fakeProxies();
+        const sandbox = intakeSandbox();
+        const { world } = await watchWithProxies(proxies, { sandbox });
+
+        expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
+        expect(world.printed).toEqual(expect.arrayContaining(["    #7 spec: writing the spec (claude-haiku-5-5)", "    #7 spec: 1 test(s) planned, in 5 turns"]));
+
+        const specComment = world.writes.find((write) => write.body.startsWith("### Greenwright: spec and plan")) ?? { body: "" };
+        expect(specComment.body).toContain("# Login works in Firefox");
+        expect(specComment.body).toContain("1. **Login signs the user in** (AC1)");
+        expect(specComment.body).toMatch(/<!-- greenwright:v1 run=[a-z0-9]+ issue=7 step=spec -->$/);
+        const shown = /Spec `([0-9a-f]{12})`/.exec(specComment.body)?.[1] ?? "none";
+        expect(world.writes.at(-1)?.body).toContain(`\`/wright approve ${shown}\``);
+        expect(world.printed).toContain("    #7 spec: a maintainer must approve this spec: the issue's author cannot write to the repository");
+      });
+    });
+
     describe("with the real intake agent (Section 5.1)", () => {
       it("reads the issue, asks from the intake sandbox with the run's token, and remembers the questions for its author", async () => {
         const proxies = fakeProxies();
