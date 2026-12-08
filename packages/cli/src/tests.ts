@@ -58,6 +58,8 @@ export type TestOutcome = { readonly ok: true; readonly value: TestResults } | {
 export interface SuiteRun {
   readonly results: TestResults;
   readonly report: readonly JUnitTest[] | undefined;
+  /** The end of what the tests printed, as plain text: for the builder, when a commit is refused. */
+  readonly output: string;
 }
 
 /** A suite's run, or why it gave no result. */
@@ -172,7 +174,7 @@ export async function runSuite(
   }
   const exitCode = outcome.value.exitCode;
   if (plan.report === "exit-code") {
-    return { ok: true, value: { results: { passed: exitCode === 0, exitCode }, report: undefined } };
+    return { ok: true, value: { results: { passed: exitCode === 0, exitCode }, report: undefined, output: "" } };
   }
 
   const text = await readReport(join(folders.outputs, REPORT_FILE), exitCode);
@@ -194,7 +196,7 @@ export async function runSuite(
       failing: failing.slice(0, MAX_NAMED).map((test) => oneLine(test.name).slice(0, MAX_NAME_LENGTH)),
     },
   };
-  return { ok: true, value: { results, report: report.value.tests } };
+  return { ok: true, value: { results, report: report.value.tests, output: "" } };
 }
 
 /**
