@@ -163,6 +163,18 @@ describe("the build agent", () => {
     expect(await runFolders()).toEqual([]);
   });
 
+  it("needs no green commit for a cycle whose new test passes already, and tells the reviewers", async () => {
+    const world = fakeWorld({ builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE])], reports: [junit(), junit("passes")] });
+    await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+    expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red"]);
+    expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red"]);
+    expect(world.printed).toContain("    #7 build: cycle 1 needs no green commit: its test passes already");
+    expect(world.pulls[0]?.body).toContain("### Notes for reviewers");
+    // As plain text: plainMarkdown escapes the parentheses.
+    expect(world.pulls[0]?.body).toContain("- Cycle 1 \\(red\\): the new test src/discount.test.js › SAVE10 passes without a change to production code");
+  });
+
   it("tries a refused commit again with the verifier's reasons", async () => {
     const world = fakeWorld({
       builder: [
