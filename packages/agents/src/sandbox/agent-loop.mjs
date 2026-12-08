@@ -665,10 +665,40 @@ const MAX_CALLS_PER_TURN = 10;
 /** How long one answer from the model may take. */
 const ANSWER_TIMEOUT_MS = 240_000;
 
+/** What the model is told when its final answer holds more than the JSON object: fixed text. */
+const ANSWER_AGAIN = "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object.";
+
+/** The blocks in which a model shows its reasoning: not part of its answer. */
+const REASONING = new Set(["thinking", "redacted_thinking"]);
+
+/**
+ * Whether a finished answer is what every agent here is asked for: one JSON
+ * object, alone or in a single json block, as the host's readJsonAnswer
+ * takes it. Only the form is checked; what the object says is the host's.
+ *
+ * @param {unknown} content
+ */
+function isJsonAnswer(content) {
+  if (!Array.isArray(content)) return false;
+  const blocks = content.filter((block) => !REASONING.has(block?.type));
+  if (blocks.length === 0 || blocks.some((block) => block?.type !== "text" || typeof block.text !== "string")) return false;
+  const text = blocks.map((block) => block.text).join("").trim();
+  const json = (/^```(?:json)?\n([\s\S]*)\n```$/.exec(text)?.[1] ?? text).trim();
+  try {
+    const value = JSON.parse(json);
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The loop: asks the model, runs the tools it asks for, and asks again, until
  * it answers or the turns run out. On the last turn the tools are taken away
- * (tool_choice none), so the model must answer. Returns what the program
+ * (tool_choice none), so the model must answer. A finished answer that holds
+ * more than the JSON object (models like to explain what they did) gets one
+ * more turn, without tools, to answer with the object alone, even after the
+ * last turn. Returns what the program
  * prints: the final message with the number of turns, what the proxy said
  * when it refused, or an error word. A builder's run (`tools: "build"` in
  * the input) also has the writing tools, and its final message comes with
@@ -686,8 +716,9 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
   /** @type {unknown[]} */
   const messages = [...(/** @type {unknown[]} */ (request.messages))];
 
-  for (let turn = 1; turn <= maxTurns; turn += 1) {
-    const last = turn === maxTurns;
+  let askedAgain = false;
+  for (let turn = 1; turn <= maxTurns || askedAgain; turn += 1) {
+    const last = turn >= maxTurns || askedAgain;
     let status;
     let body;
     try {
@@ -712,6 +743,11 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
     }
 
     const content = /** @type {{ stop_reason?: unknown; content?: unknown }} */ (body ?? {}).content;
+    if (body?.stop_reason === "end_turn" && !askedAgain && !isJsonAnswer(content)) {
+      askedAgain = true;
+      messages.push({ role: "assistant", content }, { role: "user", content: ANSWER_AGAIN });
+      continue;
+    }
     if (body?.stop_reason !== "tool_use") {
       return changes === undefined ? { status, body, turns: turn } : { status, body, turns: turn, changes: await listChanges(root, changes) };
     }
