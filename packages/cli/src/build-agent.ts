@@ -176,10 +176,11 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
       const cycle = index + 1;
       let cycleTests: readonly string[] = [];
       let covered = false;
+      let unchanged = false;
       for (const phase of PHASES) {
         // The red commit's test passed with no production change: the behaviour is already there.
         if (phase === "green" && covered) {
-          say(`cycle ${cycle} needs no green commit: its test passes already`);
+          if (!unchanged) say(`cycle ${cycle} needs no green commit: its test passes already`);
           continue;
         }
         say(`cycle ${cycle} of ${tests.length}, ${phase}: ${printable(test.name)}`);
@@ -194,6 +195,13 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             continue;
           }
           if (built.value.manifest === undefined) {
+            // Only a red phase gets here (green must change something; refactor is not run):
+            // the builder found the cycle's test already in the repository. Nothing to verify
+            // or push; the cycle needs no green commit, and the reviewers are told.
+            say(`cycle ${cycle} needs no commit: the builder found its test already there`);
+            notes.push(`Cycle ${cycle}: the builder changed nothing, finding the test already in the repository`);
+            covered = true;
+            unchanged = true;
             accepted = true;
             continue;
           }
@@ -222,6 +230,10 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
       }
     }
 
+    // A pull request with nothing in it would only waste the reviewers' time.
+    if (parent === base) {
+      throw new Error("the builder made no commit for any test of the plan, so there is nothing to review");
+    }
     return valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
   }
 }
