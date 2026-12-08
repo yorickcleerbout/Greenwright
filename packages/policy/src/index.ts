@@ -9,3 +9,4 @@ export type { FileMode, Manifest, ManifestFile } from "./manifest.js";
 export { matchesGlob } from "./glob.js";
 export { DEFAULT_PROTECTED_PATHS, checkManifest } from "./diff-policy.js";
 export type { DiffPolicy } from "./diff-policy.js";
+export { findSecrets } from "./secrets.js";
