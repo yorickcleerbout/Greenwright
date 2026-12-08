@@ -114,6 +114,8 @@ export interface PhaseRunContext {
   readonly expectedFailure?: string;
   /** Green: the tests the cycle's red commit made fail, which must now pass. */
   readonly cycleTests?: readonly string[];
+  /** Red: whether the commit changes only tests (tdd.test_paths), and no production code. */
+  readonly testOnly?: boolean;
 }
 
 /** Problems refuse the commit; notes go to the builder and the reviewers. For red, `failing` names the cycle's new failing tests. */
@@ -121,6 +123,8 @@ export interface PhaseVerdict {
   readonly problems: readonly string[];
   readonly notes: readonly string[];
   readonly failing: readonly string[];
+  /** Red: new tests that pass without a change to production code; the cycle then needs no green commit. Only when there are some. */
+  readonly covered?: readonly string[];
 }
 
 /**
