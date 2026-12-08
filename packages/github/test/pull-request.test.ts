@@ -47,6 +47,23 @@ describe("openPullRequest", () => {
     expect(github.requests.at(-1)).toEqual({ call: `PATCH ${API}/pulls/31`, body: { title: "Discount codes", body: BODY } });
   });
 
+  it("says what GitHub found wrong when it refuses, in GitHub's own words, cleaned and cut", async () => {
+    const github = fakeGitHub({
+      [OPEN]: { status: 200, body: [] },
+      [`POST ${API}/pulls`]: {
+        status: 422,
+        body: {
+          message: "Validation Failed",
+          errors: [{ resource: "PullRequest", code: "custom", message: "No commits between main and greenwright/issue-12\n\u001B[31m" }, { resource: "PullRequest", field: "base", code: "invalid" }],
+        },
+      },
+    });
+    expect(await openPullRequest("token", SHOP, TEXT, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "GitHub refused to open the pull request (HTTP 422: Validation Failed: No commits between main and greenwright/issue-12; base is invalid)",
+    });
+  });
+
   it("refuses a body with HTML comments, which could fake or hide the marker", async () => {
     const github = fakeGitHub({});
     expect(await openPullRequest("token", SHOP, { ...TEXT, body: "x <!-- y -->" }, github.fetchImpl)).toEqual({
