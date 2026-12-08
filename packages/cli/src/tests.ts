@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { oneLine } from "@greenwright/agents";
+import { cleanText, oneLine } from "@greenwright/agents";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { MAX_JUNIT_LENGTH, parseJUnit, type JUnitTest } from "./junit.js";
 import type { NodeProject } from "./node-project.js";
@@ -173,8 +173,9 @@ export async function runSuite(
     return { ok: false, error: `the tests took longer than ${TEST_TIMEOUT_MINUTES} minutes` };
   }
   const exitCode = outcome.value.exitCode;
+  const output = printedEnd(outcome.value.stdout, outcome.value.stderr);
   if (plan.report === "exit-code") {
-    return { ok: true, value: { results: { passed: exitCode === 0, exitCode }, report: undefined, output: "" } };
+    return { ok: true, value: { results: { passed: exitCode === 0, exitCode }, report: undefined, output } };
   }
 
   const text = await readReport(join(folders.outputs, REPORT_FILE), exitCode);
@@ -196,7 +197,25 @@ export async function runSuite(
       failing: failing.slice(0, MAX_NAMED).map((test) => oneLine(test.name).slice(0, MAX_NAME_LENGTH)),
     },
   };
-  return { ok: true, value: { results, report: report.value.tests, output: "" } };
+  return { ok: true, value: { results, report: report.value.tests, output } };
+}
+
+/** How much of what the tests printed is kept: the end, where test runners put the failures and errors. */
+const MAX_OUTPUT_LENGTH = 4000;
+
+/** Colour and cursor codes, as test runners print them for a terminal. */
+const TERMINAL_CODES = /\u001B\[[0-9;?]*[ -/]*[@-~]/g;
+
+/**
+ * The end of what the tests printed (standard output, then standard error)
+ * as plain text: terminal codes and other control characters out, line
+ * breaks as "\n". It comes from the repository's code and the builder's, so
+ * it is data for the builder's next attempt, never shown on GitHub.
+ */
+function printedEnd(stdout: string, stderr: string): string {
+  const parts = [stdout, stderr].map((part) => cleanText(part.replace(TERMINAL_CODES, "")).trim()).filter((part) => part !== "");
+  const text = parts.join("\n");
+  return text.slice(-MAX_OUTPUT_LENGTH);
 }
 
 /**
