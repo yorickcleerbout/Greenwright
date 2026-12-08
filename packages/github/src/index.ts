@@ -41,3 +41,7 @@ export type { Reaction } from "./reactions.js";
 export { getDefaultBranch, readRepoFile } from "./repo-files.js";
 export { proposeFile } from "./proposal.js";
 export type { FileProposal, ProposedPull } from "./proposal.js";
+export { findRunTrailer, renderRunTrailer, withRunTrailer } from "./commit-trailer.js";
+export type { RunTrailer } from "./commit-trailer.js";
+export { DEFAULT_LINE_LIMITS, PUSH_PERMISSIONS, branchFor, pushCommit } from "./push.js";
+export type { CommitPush, LineLimits, PushFile, PushedCommit } from "./push.js";
