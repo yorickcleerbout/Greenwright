@@ -670,14 +670,17 @@ const ANSWER_TIMEOUT_MS = 240_000;
  * it answers or the turns run out. On the last turn the tools are taken away
  * (tool_choice none), so the model must answer. Returns what the program
  * prints: the final message with the number of turns, what the proxy said
- * when it refused, or an error word. Never throws.
+ * when it refused, or an error word. A builder's run (`tools: "build"` in
+ * the input) also has the writing tools, and its final message comes with
+ * the files it changed. Never throws.
  *
  * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch }} options
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
-  const { token, request, limits } = /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number } }} */ (input);
-
+  const { token, request, limits, tools } = /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number }; tools?: unknown }} */ (input);
+  const changes = tools === "build" ? createChanges() : undefined;
+  const offered = changes === undefined ? TOOLS : [...TOOLS, ...BUILD_TOOLS];
   const maxTurns = Math.min(Math.max(1, Math.floor(limits?.maxTurns ?? DEFAULT_TURNS)), MAX_TURNS);
   const budget = { readLeft: Math.min(Math.max(0, limits?.readBudget ?? DEFAULT_READ_BUDGET), MAX_READ_BUDGET) };
   /** @type {unknown[]} */
@@ -691,7 +694,7 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
       const response = await fetchImpl(`${modelUrl}/v1/messages`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": token, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ ...request, messages, tools: TOOLS, ...(last ? { tool_choice: { type: "none" } } : {}) }),
+        body: JSON.stringify({ ...request, messages, tools: offered, ...(last ? { tool_choice: { type: "none" } } : {}) }),
         signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
       });
       status = response.status;
@@ -710,7 +713,7 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
 
     const content = /** @type {{ stop_reason?: unknown; content?: unknown }} */ (body ?? {}).content;
     if (body?.stop_reason !== "tool_use") {
-      return { status, body, turns: turn };
+      return changes === undefined ? { status, body, turns: turn } : { status, body, turns: turn, changes: await listChanges(root, changes) };
     }
     if (last || !Array.isArray(content)) {
       return { error: "turns" };
@@ -724,7 +727,7 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
     for (const [index, call] of calls.entries()) {
       const answer =
         index < MAX_CALLS_PER_TURN
-          ? await runTool(root, String(call.name), call.input, budget)
+          ? await runTool(root, String(call.name), call.input, budget, changes)
           : { isError: true, text: `At most ${MAX_CALLS_PER_TURN} tools at once: ask again.` };
       results.push({ type: "tool_result", tool_use_id: String(call.id), content: answer.text, is_error: answer.isError });
     }
