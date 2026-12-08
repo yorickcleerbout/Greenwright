@@ -171,4 +171,41 @@ describe("pushCommit", () => {
     }
     expect(github.requests).toEqual([]);
   });
+
+  it("leaves the branch alone when the commit changes more lines than one commit may", async () => {
+    const github = fakeGitHub({ ...FIRST, [`GET ${API}/compare/${BASE}...${NEW_COMMIT}`]: compare(300, 101) });
+
+    expect(await pushCommit(PUSH, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "the commit changes 401 lines, more than the 400 one commit may change",
+    });
+    expect(github.requests.some((r) => r.call.includes("/git/refs"))).toBe(false);
+  });
+
+  it("leaves the branch alone when the run as a whole would change more lines than one run may", async () => {
+    const PARENT = "1".repeat(40);
+    const github = fakeGitHub({
+      ...FIRST,
+      [`GET ${API}/git/ref/heads/greenwright/issue-12`]: { status: 200, body: { object: { sha: PARENT } } },
+      [`GET ${API}/git/commits/${PARENT}`]: { status: 200, body: { sha: PARENT, message: "x", tree: { sha: BASE_TREE } } },
+      [`GET ${API}/compare/${PARENT}...${NEW_COMMIT}`]: compare(20),
+      [`GET ${API}/compare/${BASE}...${NEW_COMMIT}`]: compare(40, 30),
+    });
+
+    expect(await pushCommit({ ...PUSH, parent: PARENT, limits: { perCommit: 50, perRun: 60 } }, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "the run would change 70 lines, more than the 60 one run may change",
+    });
+    expect(github.requests.some((r) => r.call.includes("/git/refs"))).toBe(false);
+  });
+
+  it("does not count on a comparison GitHub cut short", async () => {
+    const github = fakeGitHub({
+      ...FIRST,
+      [`GET ${API}/compare/${BASE}...${NEW_COMMIT}`]: compare(...Array.from({ length: 300 }, () => 0)),
+    });
+
+    expect(await pushCommit(PUSH, github.fetchImpl)).toMatchObject({ ok: false, error: expect.stringContaining("cannot count the lines") });
+    expect(github.requests.some((r) => r.call.includes("/git/refs"))).toBe(false);
+  });
 });
