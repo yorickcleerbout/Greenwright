@@ -66,7 +66,28 @@ describe("parseSpecAnswer", () => {
       ["nine constraints", { ...SPEC, constraints: Array.from({ length: 9 }, () => "x") }, "constraints"],
       ["a field it was not asked for", { ...SPEC, approved: true }, "the answer"],
     ])("%s", (_description, spec, where) => {
-      expect(parseSpecAnswer(answer(JSON.stringify(spec)))).toEqual({ ok: false, error: `the model's answer is not in the expected form (at ${where})` });
+      expect(parseSpecAnswer(answer(JSON.stringify(spec)))).toEqual({
+        ok: false,
+        error: expect.stringMatching(new RegExp(`^the model's answer is not in the expected form \\(at ${where.replaceAll(".", "\\.")}: [^)]+\\)$`)),
+      });
+    });
+
+    it("says what is wrong, in Greenwright's own words, never repeating the answer (not even its keys)", () => {
+      const refused = (spec: object) => parseSpecAnswer(answer(JSON.stringify(spec)));
+      expect(refused({ ...SPEC, title: "x".repeat(101) })).toEqual({ ok: false, error: "the model's answer is not in the expected form (at title: at most 100 characters)" });
+      expect(refused({ ...SPEC, acceptance_criteria: [] })).toEqual({ ok: false, error: "the model's answer is not in the expected form (at acceptance_criteria: at least 1 item)" });
+      expect(refused({ ...SPEC, constraints: Array.from({ length: 9 }, () => "x") })).toEqual({
+        ok: false,
+        error: "the model's answer is not in the expected form (at constraints: at most 8 items)",
+      });
+      expect(refused({ ...SPEC, acceptance_criteria: [{ given: "a cart", when: "SAVE10 is applied" }] })).toEqual({
+        ok: false,
+        error: "the model's answer is not in the expected form (at acceptance_criteria.0.then: missing)",
+      });
+      expect(refused({ ...SPEC, approved: true, "ignore <all>": 1 })).toEqual({
+        ok: false,
+        error: "the model's answer is not in the expected form (at the answer: 2 keys that were not asked for)",
+      });
     });
 
     it("an answer that is not JSON, without repeating it", () => {

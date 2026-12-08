@@ -32,7 +32,7 @@ afterEach(async () => {
  * writing `files` into the folder mounted at /outputs, as a real test run
  * would. Records the arguments it was given.
  */
-function fakeRuntime(run: { exitCode?: number; timedOut?: boolean; files?: Record<string, string> } = {}) {
+function fakeRuntime(run: { exitCode?: number; timedOut?: boolean; files?: Record<string, string>; stdout?: string; stderr?: string } = {}) {
   const calls: (readonly string[])[] = [];
   const fake: RunProcess = async (_command, args) => {
     calls.push(args);
@@ -45,7 +45,7 @@ function fakeRuntime(run: { exitCode?: number; timedOut?: boolean; files?: Recor
     }
     const answer: ProcessOutcome = {
       ok: true,
-      value: { exitCode: run.timedOut === true ? null : (run.exitCode ?? 0), stdout: "", stderr: "", timedOut: run.timedOut ?? false, truncated: false },
+      value: { exitCode: run.timedOut === true ? null : (run.exitCode ?? 0), stdout: run.stdout ?? "", stderr: run.stderr ?? "", timedOut: run.timedOut ?? false, truncated: false },
     };
     return answer;
   };
@@ -231,7 +231,7 @@ describe("runSuite", () => {
   it("hands back every test of the report, with what a failing test said", async () => {
     const more = '<testcase classname="discount.test.ts" name="SAVE10"><failure type="AssertionError" message="expected 50 to be 45"/></testcase>';
     const { deps } = fakeRuntime({ exitCode: 1, files: { "junit.xml": report(more) } });
-    expect(await runSuite(deps, folders, JUNIT, "verifier")).toEqual({
+    expect(await runSuite(deps, folders, JUNIT, "verifier")).toMatchObject({
       ok: true,
       value: {
         results: { passed: false, exitCode: 1, tests: { total: 2, failingCount: 1, failing: ["discount.test.ts › SAVE10"] } },
@@ -245,6 +245,15 @@ describe("runSuite", () => {
 
   it("has no report to hand back with tdd.report: exit-code", async () => {
     const { deps } = fakeRuntime({ exitCode: 0 });
-    expect(await runSuite(deps, folders, EXIT_CODE, "verifier")).toEqual({ ok: true, value: { results: { passed: true, exitCode: 0 }, report: undefined } });
+    expect(await runSuite(deps, folders, EXIT_CODE, "verifier")).toMatchObject({ ok: true, value: { results: { passed: true, exitCode: 0 }, report: undefined } });
+  });
+
+  it("hands back the end of what the tests printed, as plain text without colour codes, for the builder", async () => {
+    const stdout = `${"x".repeat(5000)}\n\u001B[31mFAIL\u001B[39m src/discount.test.ts\n`;
+    const { deps } = fakeRuntime({ exitCode: 1, files: { "junit.xml": report() }, stdout, stderr: "SyntaxError: The requested module './cart.js' does not provide an export named 'discount'\n" });
+    const ran = await runSuite(deps, folders, JUNIT, "verifier");
+    const output = ran.ok ? ran.value.output : "";
+    expect(output).toHaveLength(4000);
+    expect(output.endsWith("FAIL src/discount.test.ts\nSyntaxError: The requested module './cart.js' does not provide an export named 'discount'")).toBe(true);
   });
 });

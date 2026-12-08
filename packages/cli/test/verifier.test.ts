@@ -41,14 +41,14 @@ afterEach(async () => {
 });
 
 /** A fake runtime whose test run ends with `exitCode` after writing `junit` (if given) to /outputs. */
-function fakeRuntime(exitCode: number, junit?: string) {
+function fakeRuntime(exitCode: number, junit?: string, stdout = "") {
   const calls: (readonly string[])[] = [];
   const run: RunProcess = async (_command, args) => {
     calls.push(args);
     const outputs = args.find((arg) => arg.endsWith(",target=/outputs"));
     const source = outputs === undefined ? undefined : /source=([^,]+)/.exec(outputs)?.[1];
     if (source !== undefined && junit !== undefined) await writeFile(join(hostPathFrom(source, process.platform), "junit.xml"), junit);
-    const answer: ProcessOutcome = { ok: true, value: { exitCode, stdout: "", stderr: "", timedOut: false, truncated: false } };
+    const answer: ProcessOutcome = { ok: true, value: { exitCode, stdout, stderr: "", timedOut: false, truncated: false } };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000004" }, calls };
@@ -125,5 +125,22 @@ describe("verifyPhase", () => {
       problems: ["src/elsewhere is a link in the workspace: Greenwright writes nothing through a link"],
     });
     expect(calls).toEqual([]);
+  });
+
+  it("gives the builder the end of the test output with a refused run, so it can see why", async () => {
+    const printed = " FAIL  src/discount.test.js\nSyntaxError: The requested module './cart.js' does not provide an export named 'discount'\n";
+    const { deps } = fakeRuntime(1, report(), printed);
+    const verdict = await verifyPhase(deps, request("red", RED, { before: BEFORE }));
+
+    expect(verdict.accepted).toBe(false);
+    expect(verdict.feedback).toBe(
+      [
+        "The verifier refused the red commit:",
+        "- no new test ran: the test runner did not find the cycle's test, or could not load its file (is it where this repository's test runner looks for tests?); the test output says more",
+        "",
+        "The end of the test output:",
+        "FAIL  src/discount.test.js\nSyntaxError: The requested module './cart.js' does not provide an export named 'discount'",
+      ].join("\n"),
+    );
   });
 });

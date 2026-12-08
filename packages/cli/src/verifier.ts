@@ -41,13 +41,13 @@ export interface Verdict {
  * from the repository's tests, cleaned to one line each).
  */
 export async function verifyPhase(deps: TestRunDeps, request: VerifyRequest): Promise<Verdict> {
-  const refuse = (problems: readonly string[], notes: readonly string[] = [], tests?: readonly TddTest[]): Verdict => ({
+  const refuse = (problems: readonly string[], notes: readonly string[] = [], tests?: readonly TddTest[], output = ""): Verdict => ({
     accepted: false,
     problems,
     notes,
     failing: [],
     tests,
-    feedback: feedbackFor(request.phase, problems, notes),
+    feedback: feedbackFor(request.phase, problems, notes, output),
   });
 
   // 1. Onto the workspace: through no link, onto nothing but plain files.
@@ -73,12 +73,18 @@ export async function verifyPhase(deps: TestRunDeps, request: VerifyRequest): Pr
   const verdict = checkPhaseRun(request.phase, { passed: ran.value.results.passed, ...(tests === undefined ? {} : { tests }) }, request.context);
   if (verdict.problems.length > 0) {
     await applied.value.undo();
-    return refuse(verdict.problems, verdict.notes, tests);
+    return refuse(verdict.problems, verdict.notes, tests, ran.value.output);
   }
   return { accepted: true, problems: [], notes: verdict.notes, failing: verdict.failing, tests, feedback: "" };
 }
 
-/** The feedback for the builder's next attempt: why the commit was refused, and what was noted. */
-function feedbackFor(phase: TddPhase, problems: readonly string[], notes: readonly string[]): string {
-  return [`The verifier refused the ${phase} commit:`, ...problems.map((problem) => `- ${problem}`), ...notes.map((note) => `- Note: ${note}`)].join("\n");
+/**
+ * The feedback for the builder's next attempt: why the commit was refused,
+ * what was noted, and, after a test run, the end of what the tests printed
+ * (the verifier's real output, Section 6.1), which names the error a report
+ * may not: a file that did not load, a module that is not there.
+ */
+function feedbackFor(phase: TddPhase, problems: readonly string[], notes: readonly string[], output: string): string {
+  const reasons = [`The verifier refused the ${phase} commit:`, ...problems.map((problem) => `- ${problem}`), ...notes.map((note) => `- Note: ${note}`)];
+  return output === "" ? reasons.join("\n") : [...reasons, "", "The end of the test output:", output].join("\n");
 }

@@ -43,7 +43,7 @@ describe("parseBuildAnswer", () => {
   it("refuses any other answer, saying where without repeating it", () => {
     expect(parseBuildAnswer(json({ message: "test(red): x", push: "main" }), "red")).toEqual({
       ok: false,
-      error: "the model's answer is not in the expected form (at the answer)",
+      error: "the model's answer is not in the expected form (at the answer: 1 key that was not asked for)",
     });
     expect(parseBuildAnswer(json({ message: "" }), "red")).toMatchObject({ ok: false, error: expect.stringContaining("at message") });
     expect(parseBuildAnswer(answer("Done!"), "red")).toEqual({ ok: false, error: "the model's answer is not one JSON object" });
