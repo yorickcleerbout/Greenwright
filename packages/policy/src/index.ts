@@ -6,3 +6,4 @@ export { tightenAllowlist, tightenGate, tightenLevel, tightenMaximum, tightenPro
 export type { Tightened } from "./types.js";
 export { MAX_FILES_PER_MANIFEST, MAX_FILE_LENGTH, parseManifest } from "./manifest.js";
 export type { FileMode, Manifest, ManifestFile } from "./manifest.js";
+export { matchesGlob } from "./glob.js";
