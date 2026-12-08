@@ -11,6 +11,14 @@ import { branchFor } from "./push.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
+/**
+ * The permissions opening the pull request needs: writing pull requests, and
+ * reading the contents, without which GitHub cannot read the issue's branch
+ * and refuses with "not all refs are readable". Nothing more: the token
+ * cannot push.
+ */
+export const PULL_REQUEST_PERMISSIONS = { pull_requests: "write", contents: "read" } as const;
+
 /** What the pull request says, and who wrote it. */
 export interface PullRequestText {
   readonly issue: number;
