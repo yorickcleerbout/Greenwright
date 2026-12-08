@@ -32,6 +32,8 @@ export interface WorkspaceRequest {
   readonly number: number;
   /** An installation token with contents: read. */
   readonly token: string;
+  /** A commit to check out instead of the default branch's latest: the base frozen with an approved spec. */
+  readonly commit?: string;
 }
 
 /** A prepared workspace. */

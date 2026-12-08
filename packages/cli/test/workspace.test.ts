@@ -91,6 +91,12 @@ describe("prepareWorkspace", () => {
     expect(existsSync(join(home, ".greenwright", "runs", "acme-shop-7-00000001"))).toBe(false);
   });
 
+  it("refuses a commit that is not a full commit id, before running git", async () => {
+    const git = fakeGit();
+    expect(await prepareWorkspace({ run: git.run, home }, { ...REQUEST, commit: "main" })).toEqual({ ok: false, error: '"main" is not a full commit id' });
+    expect(git.calls).toEqual([]);
+  });
+
   describe("with real git, from a local repository", () => {
     /** A repository with one commit, as a bare remote; returns its file:// address and the commit. */
     async function remoteRepository(): Promise<{ url: string; commit: string }> {
@@ -119,6 +125,22 @@ describe("prepareWorkspace", () => {
 
       await prepared.value.remove();
       expect(existsSync(prepared.value.dir)).toBe(false);
+    });
+
+    it("checks out exactly the commit it is given, when one is, even after the branch has moved on", async () => {
+      const remote = await remoteRepository();
+      const source = join(home, "source");
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: source, env: { ...process.env, GIT_CONFIG_GLOBAL: "", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+      await writeFile(join(source, "package.json"), '{ "name": "shop", "version": "2.0.0" }\n');
+      git("commit", "--quiet", "-am", "second");
+      git("push", "--quiet", join(home, "remote.git"), "HEAD");
+
+      const prepared = await prepareWorkspace({ run: runProcess, home, remoteUrl: () => remote.url, protocols: ["file"] }, { ...REQUEST, commit: remote.commit });
+      expect(prepared.ok ? "" : prepared.error).toBe("");
+      expect(prepared).toMatchObject({ ok: true, value: { commit: remote.commit } });
+      if (!prepared.ok) return;
+      expect(await readFile(join(prepared.value.workspace, "package.json"), "utf8")).toBe('{ "name": "shop" }\n');
+      await prepared.value.remove();
     });
 
     it("refuses a protocol it was not given", async () => {
