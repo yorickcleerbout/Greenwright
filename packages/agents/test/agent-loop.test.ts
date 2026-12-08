@@ -113,6 +113,38 @@ describe("agentLoop", () => {
   });
 });
 
+describe("agentLoop when the model answers with more than the JSON object", () => {
+  const PROSE = message("end_turn", [{ type: "text", text: 'I wrote the test. Here is my answer: {"title":"Discount codes"}' }]);
+  const FENCED = message("end_turn", [{ type: "text", text: '```json\n{"title":"Discount codes"}\n```' }]);
+
+  it("asks once more, without tools, for the JSON object alone, and answers with that; one alone or in a json block is taken as it is", async () => {
+    const fenced = fakeFetch([{ status: 200, body: FENCED }]);
+    expect(await run(fenced.fetchImpl)).toEqual({ status: 200, body: FENCED, turns: 1 });
+
+    const proxy = fakeFetch([
+      { status: 200, body: PROSE },
+      { status: 200, body: FINAL },
+    ]);
+    expect(await run(proxy.fetchImpl)).toEqual({ status: 200, body: FINAL, turns: 2 });
+
+    const second = proxy.requests[1]?.body;
+    expect(second?.tool_choice).toEqual({ type: "none" });
+    expect((second?.messages as unknown[]).slice(-2)).toEqual([
+      { role: "assistant", content: PROSE.content },
+      { role: "user", content: "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object." },
+    ]);
+  });
+
+  it("asks only once, also on the last turn, and then passes on whatever the model answered", async () => {
+    const proxy = fakeFetch([
+      { status: 200, body: PROSE },
+      { status: 200, body: PROSE },
+    ]);
+    expect(await run(proxy.fetchImpl, { maxTurns: 1 })).toEqual({ status: 200, body: PROSE, turns: 2 });
+    expect(proxy.requests).toHaveLength(2);
+  });
+});
+
 describe("agentLoop for the builder", () => {
   const WRITES = message("tool_use", [
     { type: "tool_use", id: "toolu_1", name: "write_file", input: { path: "src/discount.js", content: "export const SAVE10 = 0.1;\n" } },
