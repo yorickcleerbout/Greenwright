@@ -47,6 +47,7 @@ import {
   listLabelledIssues,
   listNewComments,
   openPullRequest,
+  PULL_REQUEST_PERMISSIONS,
   pushCommit,
   reactToComment,
   readRepoFile,
@@ -312,7 +313,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         // The builder reads the approved spec back from the spec comment. Each
         // GitHub write gets a token for just that: contents: write to delete
         // the issue's old branch and push commits to it, pull_requests: write
-        // for the pull request. The builder's sandbox never sees a token.
+        // and contents: read for the pull request. The builder's sandbox never sees a token.
         const build = createBuildAgent({
           run,
           runtime: proxies.runtime,
@@ -332,7 +333,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
             return token.ok ? await pushCommit({ token: token.value.token, repo, ...commit }, deps.fetch) : token;
           },
           openPull: async (pull) => {
-            const token = await tokens.get(repo, { pull_requests: "write" });
+            const token = await tokens.get(repo, PULL_REQUEST_PERMISSIONS);
             if (!token.ok) return token;
             const branch = await getDefaultBranch(token.value.token, repo, deps.fetch);
             return branch.ok ? await openPullRequest(token.value.token, repo, { ...pull, base: branch.value }, deps.fetch) : branch;
