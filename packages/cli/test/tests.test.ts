@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { CAN_SYMLINK_FILES } from "@greenwright/platform/testing";
 import { hostPathFrom, runtimePath, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runTests, testPlan, type TestPlan } from "../src/tests.js";
+import { runSuite, runTests, testPlan, type TestPlan } from "../src/tests.js";
 
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
 const NPM = { manager: "npm" as const, files: ["package.json", "package-lock.json"], hasTestScript: true };
@@ -210,5 +210,41 @@ describe("runTests", () => {
       expect(await runTests({ ...deps, run: wrapped }, folders, JUNIT)).toEqual({ ok: false, error: "the JUnit report in /outputs is not a regular file" });
       expect(existsSync(secret)).toBe(true);
     });
+  });
+});
+
+describe("runSuite", () => {
+  it("runs the tests in the sandbox it is given, the verifier's like the baseline's: no network, results only through /outputs", async () => {
+    const { deps, calls } = fakeRuntime({ files: { "junit.xml": report() } });
+    expect(await runSuite(deps, folders, JUNIT, "verifier")).toMatchObject({ ok: true, value: { results: { passed: true } } });
+
+    const args = calls[0] ?? [];
+    expect(args.join(" ")).toContain("--name greenwright-verifier-00000001");
+    expect(args.join(" ")).toContain("--network none");
+    expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toEqual([
+      `type=bind,source=${shared(folders.workspace)},target=/workspace,readonly`,
+      `type=bind,source=${shared(join(folders.dependencies, "node_modules"))},target=/workspace/node_modules,readonly`,
+      `type=bind,source=${shared(folders.outputs)},target=/outputs`,
+    ]);
+  });
+
+  it("hands back every test of the report, with what a failing test said", async () => {
+    const more = '<testcase classname="discount.test.ts" name="SAVE10"><failure type="AssertionError" message="expected 50 to be 45"/></testcase>';
+    const { deps } = fakeRuntime({ exitCode: 1, files: { "junit.xml": report(more) } });
+    expect(await runSuite(deps, folders, JUNIT, "verifier")).toEqual({
+      ok: true,
+      value: {
+        results: { passed: false, exitCode: 1, tests: { total: 2, failingCount: 1, failing: ["discount.test.ts › SAVE10"] } },
+        report: [
+          { name: "cart.test.ts › adds an item", outcome: "passed" },
+          { name: "discount.test.ts › SAVE10", outcome: "failed", message: "AssertionError: expected 50 to be 45" },
+        ],
+      },
+    });
+  });
+
+  it("has no report to hand back with tdd.report: exit-code", async () => {
+    const { deps } = fakeRuntime({ exitCode: 0 });
+    expect(await runSuite(deps, folders, EXIT_CODE, "verifier")).toEqual({ ok: true, value: { results: { passed: true, exitCode: 0 }, report: undefined } });
   });
 });

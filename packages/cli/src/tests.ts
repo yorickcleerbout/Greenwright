@@ -10,7 +10,7 @@ import { lstat, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { oneLine } from "@greenwright/agents";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
-import { MAX_JUNIT_LENGTH, parseJUnit } from "./junit.js";
+import { MAX_JUNIT_LENGTH, parseJUnit, type JUnitTest } from "./junit.js";
 import type { NodeProject } from "./node-project.js";
 
 /** What a test run needs: the runtime and the image. */
@@ -53,6 +53,15 @@ export interface TestResults {
 
 /** The test results, or why the tests gave none. */
 export type TestOutcome = { readonly ok: true; readonly value: TestResults } | { readonly ok: false; readonly error: string };
+
+/** The results, and every test of the JUnit report (none with tdd.report: exit-code), for the verifier's checks. */
+export interface SuiteRun {
+  readonly results: TestResults;
+  readonly report: readonly JUnitTest[] | undefined;
+}
+
+/** A suite's run, or why it gave no result. */
+export type SuiteOutcome = { readonly ok: true; readonly value: SuiteRun } | { readonly ok: false; readonly error: string };
 
 /** Where the JUnit report is written, inside the sandbox and in the outputs folder. */
 const REPORT_IN_SANDBOX = "/outputs/junit.xml";
@@ -170,6 +179,15 @@ export async function runTests(
       },
     },
   };
+}
+
+export async function runSuite(
+  deps: TestRunDeps,
+  folders: { readonly workspace: string; readonly dependencies: string; readonly outputs: string },
+  plan: TestPlan,
+  profile: "baseline" | "verifier",
+): Promise<SuiteOutcome> {
+  return { ok: false, error: "not implemented" };
 }
 
 /**
