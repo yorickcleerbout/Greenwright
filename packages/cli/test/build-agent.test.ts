@@ -35,6 +35,28 @@ const COMMENT = (() => {
   return rendered.ok ? rendered.value : "";
 })();
 
+/** A spec comment whose plan has a second test, after SAVE10, and its hash. */
+const TWO_TESTS = (() => {
+  const plan = renderPlan(
+    {
+      tests: [
+        { name: "SAVE10 takes 10% off", criterion: "AC1", failure: "assertion: total equals 45 but was 50" },
+        { name: "the cart's own tests still pass", criterion: "AC1", failure: "assertion: total equals 50" },
+      ],
+      files: [],
+      risks: [],
+      dependencies: [],
+      exempt: [],
+      estimate: { tokens: 1000, minutes: 5 },
+    },
+    BASE,
+  );
+  const files = specText("# Discount codes\n\n## Problem\n\nNo codes.\n", plan);
+  const hash = createHash("sha256").update(files.text).digest("hex");
+  const rendered = renderSpecComment(files.spec, files.plan, hash);
+  return { hash, comment: rendered.ok ? rendered.value : "" };
+})();
+
 /** JUnit reports: the cart's test passes; SAVE10 is missing, fails, or passes. */
 const junit = (save10?: "fails" | "passes") =>
   `<testsuites><testsuite name="s"><testcase classname="src/cart.test.js" name="total"/>${
@@ -173,6 +195,30 @@ describe("the build agent", () => {
     expect(world.pulls[0]?.body).toContain("### Notes for reviewers");
     // As plain text: plainMarkdown escapes the parentheses.
     expect(world.pulls[0]?.body).toContain("- Cycle 1 \\(red\\): the new test src/discount.test.js › SAVE10 passes without a change to production code");
+  });
+
+  it("needs no commit for a cycle whose test the builder finds already there, and tells the reviewers", async () => {
+    const world = fakeWorld({
+      builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]), builderSays("test(red): the cart's tests exist already", [])],
+      reports: [junit(), junit("fails"), junit("passes")],
+      comment: TWO_TESTS.comment,
+    });
+    await expect(world.build(ISSUE, TWO_TESTS.hash)).resolves.toBeUndefined();
+
+    expect(world.builderInputs.map((input) => [dataOf(input).cycle, dataOf(input).phase])).toEqual([
+      [1, "red"],
+      [1, "green"],
+      [2, "red"],
+    ]);
+    expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
+    expect(world.printed).toContain("    #7 build: cycle 2 needs no commit: the builder found its test already there");
+    expect(world.pulls[0]?.body).toContain("- Cycle 2: the builder changed nothing, finding the test already in the repository");
+  });
+
+  it("fails a run in which the builder made no commit at all", async () => {
+    const world = fakeWorld({ builder: [builderSays("test(red): SAVE10 is tested already", [])], reports: [junit()] });
+    await expect(world.build(ISSUE, SPEC_HASH)).rejects.toThrow("the builder made no commit for any test of the plan, so there is nothing to review");
+    expect(world.pulls).toEqual([]);
   });
 
   it("tries a refused commit again with the verifier's reasons", async () => {
