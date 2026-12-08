@@ -118,6 +118,11 @@ export const BUILD_TOOLS = [
   },
 ];
 
+/** The most files one phase may change: what one commit manifest may hold. */
+const MAX_CHANGED_FILES = 100;
+/** The longest content a file may be given, in characters, as for a commit manifest. */
+const MAX_WRITTEN = 1_000_000;
+
 /** @typedef {"100644" | "100755"} FileMode */
 /** @typedef {{ content: string; mode: FileMode }} WrittenFile */
 /**
@@ -153,7 +158,8 @@ class ToolError extends Error {}
  */
 export async function runTool(root, name, input, budget, changes) {
   const writing = changes !== undefined && BUILD_TOOLS.some((tool) => tool.name === name);
-  if (budget.readLeft <= 0) {
+  // Writing hands nothing back to read, so a spent reading budget never keeps a builder from finishing.
+  if (!writing && budget.readLeft <= 0) {
     return { isError: true, text: "The reading limit for this run is reached. Answer with what you know now." };
   }
   try {
@@ -455,18 +461,72 @@ async function search(root, text, path, changes) {
 }
 
 /**
- * The key for a file the model wants to change.
+ * The key for a file the model wants to change, refused when it is not a
+ * plain path inside the repository: relative, with "/" between plain names,
+ * never git's own files. The host checks the manifest again, more strictly
+ * (parseManifest); this only keeps the model from building on a path that
+ * cannot be committed.
  *
  * @param {string} root
  * @param {string} path
  * @param {Changes} changes
  */
 async function changePath(root, path, changes) {
+  const segments = path.split("/");
+  if (
+    path === "" ||
+    isAbsolute(path) ||
+    /[\\\u0000-\u001f\u007f]/.test(path) ||
+    segments.some((segment) => segment === "" || segment === "." || segment === "..")
+  ) {
+    throw new ToolError(`${path.slice(0, 200)} is not a path inside the repository: give it from the root, like src/cart.js.`);
+  }
+  if (segments.some((segment) => segment.toLowerCase() === ".git")) {
+    throw new ToolError("git's own files cannot be changed.");
+  }
+  // Every folder on the way must be a folder (on disk or made by the
+  // changes), and the file itself must not be a folder or a link.
+  if ([...changes].some(([key, file]) => file !== null && key.startsWith(`${path}/`))) {
+    throw new ToolError(`${path} is a folder.`);
+  }
+  let onDisk = true;
+  for (let end = 1; end <= segments.length; end += 1) {
+    const key = segments.slice(0, end).join("/");
+    const last = end === segments.length;
+    const changed = changes.get(key);
+    if (changed === null) {
+      // Deleted: nothing is there any more, and nothing below it either.
+      onDisk = false;
+      continue;
+    }
+    if (changed !== undefined) {
+      if (last) break;
+      throw new ToolError(`${key} is a file, so ${path} cannot be inside it.`);
+    }
+    if (!onDisk) continue;
+    let info;
+    try {
+      info = await lstat(join(root, ...segments.slice(0, end)));
+    } catch {
+      // Not on disk: neither is anything below it, but the changes may have made it.
+      onDisk = false;
+      continue;
+    }
+    if (info.isSymbolicLink()) {
+      throw new ToolError(`${key} is a link: links cannot be changed or written through.`);
+    }
+    if (last && info.isDirectory()) {
+      throw new ToolError(`${path} is a folder.`);
+    }
+    if (!last && !info.isDirectory()) {
+      throw new ToolError(`${key} is a file, so ${path} cannot be inside it.`);
+    }
+  }
   return path;
 }
 
 /**
- * The mode a written file keeps.
+ * The mode a written file keeps: an executable file stays executable.
  *
  * @param {string} root
  * @param {string} key
@@ -474,7 +534,14 @@ async function changePath(root, path, changes) {
  * @returns {Promise<FileMode>}
  */
 async function modeOf(root, key, changes) {
-  return changes.get(key)?.mode ?? "100644";
+  const changed = changes.get(key);
+  if (changed) return changed.mode;
+  try {
+    const info = await lstat(join(root, ...key.split("/")));
+    return info.isFile() && (info.mode & 0o111) !== 0 ? "100755" : "100644";
+  } catch {
+    return "100644";
+  }
 }
 
 /**
@@ -486,6 +553,12 @@ async function modeOf(root, key, changes) {
  * @param {Changes} changes
  */
 async function record(root, key, content, changes) {
+  if (content.length > MAX_WRITTEN) {
+    throw new ToolError(`A file may hold at most ${MAX_WRITTEN} characters.`);
+  }
+  if (!changes.has(key) && changes.size >= MAX_CHANGED_FILES) {
+    throw new ToolError(`At most ${MAX_CHANGED_FILES} files may change in one commit.`);
+  }
   changes.set(key, { content, mode: await modeOf(root, key, changes) });
 }
 
@@ -537,6 +610,9 @@ async function deleteFileTool(root, path, changes) {
     onDisk = false;
   }
   if (onDisk && changes.get(key) !== null) {
+    if (!changes.has(key) && changes.size >= MAX_CHANGED_FILES) {
+      throw new ToolError(`At most ${MAX_CHANGED_FILES} files may change in one commit.`);
+    }
     changes.set(key, null);
   } else if (changes.get(key)) {
     // Written by these changes only: forgetting it is deleting it.
