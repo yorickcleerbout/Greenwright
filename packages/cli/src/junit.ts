@@ -22,6 +22,8 @@ export interface JUnitTest {
   /** "classname › name", or the name alone when the report gives no class name. */
   readonly name: string;
   readonly outcome: TestOutcome;
+  /** For a failed or errored test, the message its <failure> or <error> gives, cleaned and on one line. */
+  readonly message?: string;
 }
 
 /** The tests of a report, in the order the report lists them. */
