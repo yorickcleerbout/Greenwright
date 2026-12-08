@@ -175,7 +175,13 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     for (const [index, test] of tests.entries()) {
       const cycle = index + 1;
       let cycleTests: readonly string[] = [];
+      let covered = false;
       for (const phase of PHASES) {
+        // The red commit's test passed with no production change: the behaviour is already there.
+        if (phase === "green" && covered) {
+          say(`cycle ${cycle} needs no green commit: its test passes already`);
+          continue;
+        }
         say(`cycle ${cycle} of ${tests.length}, ${phase}: ${printable(test.name)}`);
         let feedback: string | undefined;
         let accepted = false;
@@ -201,7 +207,10 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           const pushed = valueOf(await deps.push({ issue: issue.number, run, step: `cycle${cycle}.${phase}`, base, parent, manifest: built.value.manifest }));
           parent = pushed.sha;
           before = verdict.tests ?? before;
-          if (phase === "red") cycleTests = verdict.failing;
+          if (phase === "red") {
+            cycleTests = verdict.failing;
+            covered = (verdict.covered?.length ?? 0) > 0;
+          }
           notes.push(...verdict.notes.map((note) => `Cycle ${cycle} (${phase}): ${note}`));
           say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(built.value.manifest.message.split("\n")[0] ?? "")}`);
           accepted = true;
@@ -232,7 +241,7 @@ function pullBody(issue: number, specHash: string, tests: readonly PlannedTest[]
   return [
     `Closes #${issue}.`,
     "",
-    `Built test first by Greenwright from the approved spec \`${specHash.slice(0, 12)}\`, which is in the issue's spec comment. Each test is one red commit and one green commit, each verified before it was pushed.`,
+    `Built test first by Greenwright from the approved spec \`${specHash.slice(0, 12)}\`, which is in the issue's spec comment. Each test is one red commit and one green commit (none when its test passed already), each verified before it was pushed.`,
     "",
     "### Tests",
     "",
