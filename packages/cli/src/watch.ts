@@ -38,6 +38,7 @@ import {
   createAppJwt,
   createAppMinter,
   createTokenStore,
+  deleteIssueBranch,
   findMarkedComment,
   getApp,
   getDefaultBranch,
@@ -45,6 +46,8 @@ import {
   getRepoAccess,
   listLabelledIssues,
   listNewComments,
+  openPullRequest,
+  pushCommit,
   reactToComment,
   readRepoFile,
   upsertMarkedComment,
@@ -59,6 +62,7 @@ import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandb
 import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
 import { createBaselineAgent } from "./baseline-agent.js";
+import { createBuildAgent } from "./build-agent.js";
 import { createIntakeAgent } from "./intake-agent.js";
 import { createSpecAgent } from "./spec-agent.js";
 import type { CheckDeps } from "./check.js";
@@ -242,8 +246,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       });
 
       
-            // The real intake, baseline and spec agents replace their stand-ins;
-      // the builder and the reviewers stay stand-ins until their own steps.
+      // The real intake, baseline, spec and build agents replace their
+      // stand-ins; the reviewers stay stand-ins until their own step.
       // Tests that give their own agents keep them.
       const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
       const specWriterModel = modelOf(hostConfig, "spec_writer", limits.allowedProviders);
@@ -258,6 +262,11 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       if (!plannerModel.ok) {
         print(`✗ Planner agent: ${plannerModel.error}`);
+        return "stop";
+      }
+      const builderModel = modelOf(hostConfig, "builder", limits.allowedProviders);
+      if (!builderModel.ok) {
+        print(`✗ Builder agent: ${builderModel.error}`);
         return "stop";
       }
       if (deps.agents === undefined) {
@@ -291,11 +300,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
             const access = token.ok ? await getRepoAccess(token.value.token, repo, login, deps.fetch) : token;
             return access.ok ? { ok: true, value: access.value.canWrite } : access;
           },
-          readSpecComment: async (number) => {
-            const token = await tokens.get(repo, { issues: "read" });
-            const found = token.ok ? await findMarkedComment({ token: token.value.token, repo, issue: number, appSlug }, "spec", deps.fetch) : token;
-            return found.ok ? { ok: true, value: found.value?.body } : found;
-          },
+          readSpecComment,
           writeSpecComment: async (number, text) => {
             const token = await tokens.get(repo, { issues: "write" });
             const run = randomBytes(4).toString("hex");
@@ -304,9 +309,46 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           },
           print,
         });
-        agents = { ...agents, intake, baseline, specAndPlan };
+        // The builder reads the approved spec back from the spec comment. Each
+        // GitHub write gets a token for just that: contents: write to delete
+        // the issue's old branch and push commits to it, pull_requests: write
+        // for the pull request. The builder's sandbox never sees a token.
+        const build = createBuildAgent({
+          run,
+          runtime: proxies.runtime,
+          home: deps.home,
+          image,
+          egressEnv: proxies.egressEnv,
+          model: builderModel.value,
+          protectedPaths: limits.protectedPaths,
+          readToken: readContents,
+          readSpecComment,
+          deleteBranch: async (number) => {
+            const token = await tokens.get(repo, { contents: "write" });
+            return token.ok ? await deleteIssueBranch(token.value.token, repo, number, deps.fetch) : token;
+          },
+          push: async (commit) => {
+            const token = await tokens.get(repo, { contents: "write" });
+            return token.ok ? await pushCommit({ token: token.value.token, repo, ...commit }, deps.fetch) : token;
+          },
+          openPull: async (pull) => {
+            const token = await tokens.get(repo, { pull_requests: "write" });
+            if (!token.ok) return token;
+            const branch = await getDefaultBranch(token.value.token, repo, deps.fetch);
+            return branch.ok ? await openPullRequest(token.value.token, repo, { ...pull, base: branch.value }, deps.fetch) : branch;
+          },
+          print,
+        });
+        agents = { ...agents, intake, baseline, specAndPlan, build };
       }
       return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
+    }
+
+    /** The text of the issue's spec comment (the App's own), if there is one: for revisions and for the builder. */
+    async function readSpecComment(number: number): Promise<{ ok: true; value: string | undefined } | { ok: false; error: string }> {
+      const token = await tokens.get(repo, { issues: "read" });
+      const found = token.ok ? await findMarkedComment({ token: token.value.token, repo, issue: number, appSlug }, "spec", deps.fetch) : token;
+      return found.ok ? { ok: true, value: found.value?.body } : found;
     }
 
     /** A token that can only read the repository's contents: for clones. */
