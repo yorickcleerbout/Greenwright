@@ -122,4 +122,53 @@ describe("pushCommit", () => {
     });
     expect(github.requests.find((r) => r.call === `POST ${API}/git/commits`)?.body).toMatchObject({ parents: [PARENT] });
   });
+
+  it("returns the commit an earlier attempt pushed for this step, and writes nothing", async () => {
+    const github = fakeGitHub({
+      [`GET ${API}/git/ref/heads/greenwright/issue-12`]: { status: 200, body: { object: { sha: NEW_COMMIT } } },
+      [`GET ${API}/git/commits/${NEW_COMMIT}`]: {
+        status: 200,
+        body: { sha: NEW_COMMIT, message: "test(red): x\n\nGreenwright-Run: 7f3a2c step=cycle1.red\n", tree: { sha: NEW_TREE } },
+      },
+    });
+
+    expect(await pushCommit(PUSH, github.fetchImpl)).toEqual({
+      ok: true,
+      value: { sha: NEW_COMMIT, branch: "greenwright/issue-12", created: false },
+    });
+    expect(github.requests.every((r) => r.call.startsWith("GET "))).toBe(true);
+  });
+
+  it("refuses to push on a branch that someone else moved", async () => {
+    const OTHER = "9".repeat(40);
+    const github = fakeGitHub({
+      [`GET ${API}/git/ref/heads/greenwright/issue-12`]: { status: 200, body: { object: { sha: OTHER } } },
+      [`GET ${API}/git/commits/${OTHER}`]: { status: 200, body: { sha: OTHER, message: "wip", tree: { sha: NEW_TREE } } },
+    });
+
+    expect(await pushCommit(PUSH, github.fetchImpl)).toEqual({
+      ok: false,
+      error: `the branch greenwright/issue-12 has moved: it is at ${OTHER}, not at ${BASE}`,
+    });
+    expect(github.requests.every((r) => r.call.startsWith("GET "))).toBe(true);
+  });
+
+  it("does not start the branch again when it was deleted halfway through a run", async () => {
+    const github = fakeGitHub(FIRST);
+
+    expect(await pushCommit({ ...PUSH, parent: "1".repeat(40) }, github.fetchImpl)).toEqual({
+      ok: false,
+      error: `the branch greenwright/issue-12 is gone: it should be at ${"1".repeat(40)}`,
+    });
+    expect(github.requests).toHaveLength(1);
+  });
+
+  it("refuses a push without an issue number or full commit ids, before calling GitHub", async () => {
+    const github = fakeGitHub(FIRST);
+
+    for (const bad of [{ issue: 0 }, { base: "main" }, { parent: "b".repeat(39) }]) {
+      expect(await pushCommit({ ...PUSH, ...bad }, github.fetchImpl)).toMatchObject({ ok: false });
+    }
+    expect(github.requests).toEqual([]);
+  });
 });
