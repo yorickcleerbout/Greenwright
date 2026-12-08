@@ -22,15 +22,17 @@ export interface AgentRunDeps {
 /** Which sandbox the loop runs in, the code it reads, and how far it may go. */
 export interface AgentSandbox {
   /** The profiles of the agents that read the code and ask a model (Section 8.3). */
-  readonly profile: "spec-writer" | "planner";
+  readonly profile: "spec-writer" | "planner" | "builder";
   /** Absolute host path of the checkout, mounted read-only at /workspace. */
   readonly workspace: string;
   /** How often the model may be asked, and how many characters the tools may hand back. */
   readonly limits: { readonly maxTurns: number; readonly readBudget: number };
 }
 
-/** The model's final message, and how many turns it took. */
-export type AgentOutcome = { readonly ok: true; readonly value: { readonly body: unknown; readonly turns: number } } | { readonly ok: false; readonly error: string };
+/** The model's final message, how many turns it took, and for the builder the files it changed (unchecked). */
+export type AgentOutcome =
+  | { readonly ok: true; readonly value: { readonly body: unknown; readonly turns: number; readonly changes?: unknown } }
+  | { readonly ok: false; readonly error: string };
 
 /** A run of up to 50 turns of a few minutes each: the sandbox gets 30 minutes before it is stopped. */
 const AGENT_TIMEOUT_MS = 30 * 60_000;
