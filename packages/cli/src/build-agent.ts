@@ -83,6 +83,160 @@ export interface BuildAgentDeps {
   readonly workspace?: Pick<WorkspaceDeps, "remoteUrl" | "protocols" | "randomId">;
 }
 
+/** How many times a phase is tried, unless deps say otherwise: the first attempt and two with the verifier's reasons. */
+const DEFAULT_ATTEMPTS = 3;
+
+/** The phases of a cycle the build makes, in order. A refactor phase is left out for now: it is optional (Section 6.1). */
+const PHASES: readonly BuildPhase[] = ["red", "green"];
+
+/** The value of `result`, or a thrown error with its reason: the run fails, and can be retried. */
+function valueOf<T>(result: Result<T>): T {
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.value;
+}
+
+/** The SHA-256 of `text`, in hexadecimal: the spec hash (ADR-0005). */
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/** The build agent. */
 export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
-  return async () => {};
+  const maxAttempts = deps.maxAttempts ?? DEFAULT_ATTEMPTS;
+  return async (issue: AgentIssue, specHash: string): Promise<void> => {
+    const say = (line: string) => deps.print?.(`    #${issue.number} build: ${line}`);
+    const access = issue.run;
+    if (access === undefined) {
+      throw new Error("the build agent needs a model run, and none was opened");
+    }
+
+    // 1. The frozen inputs: the approved SPEC.md and PLAN.md, and the base commit PLAN.md names.
+    const body = valueOf(await deps.readSpecComment(issue.number));
+    const files = body === undefined ? undefined : readSpecComment(body);
+    if (files === undefined || sha256(files.spec + files.plan) !== specHash) {
+      throw new Error(`the approved spec ${specHash.slice(0, 12)} is not in the spec comment any more; ask for a new one with /wright retry`);
+    }
+    const plan = readPlan(files.plan);
+    if (plan === undefined || plan.base === undefined) {
+      throw new Error("the approved PLAN.md names no base commit; ask for a new spec with /wright retry");
+    }
+    const base = plan.base;
+
+    // 2. A fresh start: no branch from an earlier build, and a clone of exactly the base commit.
+    valueOf(await deps.deleteBranch(issue.number));
+    const token = valueOf(await deps.readToken());
+    const workspace = valueOf(await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }));
+    try {
+      say(`cloned ${issue.repo} at ${base.slice(0, 7)}, the base of spec ${specHash.slice(0, 12)}`);
+      const pull = await build(issue, access, specHash, files, plan.tests, base, workspace, say);
+      say(`pull request #${pull.number} opened: ${pull.url}`);
+    } finally {
+      await workspace.remove();
+    }
+  };
+
+  async function build(
+    issue: AgentIssue,
+    access: NonNullable<AgentIssue["run"]>,
+    specHash: string,
+    files: { readonly spec: string; readonly plan: string },
+    tests: readonly PlannedTest[],
+    base: string,
+    workspace: { readonly workspace: string; readonly dependencies: string; readonly dir: string },
+    say: (line: string) => void,
+  ): Promise<{ readonly number: number; readonly url: string }> {
+    // The repository's settings at the base commit: how to run its tests, and which files are tests.
+    const project = valueOf(await detectNodeProject(workspace.workspace));
+    const config = valueOf(await readConfig(workspace.workspace));
+    const suite = valueOf(testPlan(project, config));
+    const rules = { testPaths: config?.tdd?.test_paths ?? DEFAULT_TEST_PATHS, maxStubLines: config?.tdd?.max_stub_lines ?? DEFAULT_MAX_STUB_LINES };
+    const policy = { issue: issue.number, protectedPaths: deps.protectedPaths };
+    const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image };
+
+    say("installing the dependencies");
+    const installed = await installDependencies({ ...sandbox, egressEnv: deps.egressEnv }, workspace, project);
+    if (!installed.ok) {
+      throw new Error(installed.error);
+    }
+    const folders = (name: string) => ({ workspace: workspace.workspace, dependencies: workspace.dependencies, outputs: join(workspace.dir, name) });
+
+    // The tests at the base: what "every test that passed before" means for the first red commit.
+    const start = valueOf(await runSuite(sandbox, folders("outputs-base"), suite, "verifier"));
+    if (!start.results.passed) {
+      throw new Error(`the tests do not pass on the base commit ${base.slice(0, 7)}`);
+    }
+    let before: readonly TddTest[] | undefined = start.report;
+
+    const run = (deps.randomId ?? (() => randomBytes(4).toString("hex")))();
+    let parent = base;
+    const notes: string[] = [];
+    for (const [index, test] of tests.entries()) {
+      const cycle = index + 1;
+      let cycleTests: readonly string[] = [];
+      for (const phase of PHASES) {
+        say(`cycle ${cycle} of ${tests.length}, ${phase}: ${printable(test.name)}`);
+        let feedback: string | undefined;
+        let accepted = false;
+        for (let attempt = 1; attempt <= maxAttempts && !accepted; attempt += 1) {
+          const step = { spec: files.spec, plan: files.plan, cycle, test, phase, ...(feedback === undefined ? {} : { feedback }) };
+          const built = await buildPhase(sandbox, workspace.workspace, access, step, deps.model, policy);
+          if (!built.ok) {
+            feedback = [`The builder's ${phase} commit cannot be used:`, `- ${built.error}`, ...(built.problems ?? []).map((problem) => `- ${problem}`)].join("\n");
+            say(`attempt ${attempt} refused: ${printable(built.error)}`);
+            continue;
+          }
+          if (built.value.manifest === undefined) {
+            accepted = true;
+            continue;
+          }
+          const context = phase === "red" ? { ...(before === undefined ? {} : { before }), expectedFailure: test.failure } : { ...(before === undefined ? {} : { before }), cycleTests };
+          const verdict = await verifyPhase(sandbox, { phase, manifest: built.value.manifest, folders: folders(`outputs-${cycle}-${phase}-${attempt}`), plan: suite, rules, context });
+          if (!verdict.accepted) {
+            feedback = verdict.feedback;
+            say(`attempt ${attempt} refused by the verifier: ${printable(verdict.problems[0] ?? "")}`);
+            continue;
+          }
+          const pushed = valueOf(await deps.push({ issue: issue.number, run, step: `cycle${cycle}.${phase}`, base, parent, manifest: built.value.manifest }));
+          parent = pushed.sha;
+          before = verdict.tests ?? before;
+          if (phase === "red") cycleTests = verdict.failing;
+          notes.push(...verdict.notes.map((note) => `Cycle ${cycle} (${phase}): ${note}`));
+          say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(built.value.manifest.message.split("\n")[0] ?? "")}`);
+          accepted = true;
+        }
+        if (!accepted) {
+          const reason = (feedback ?? "").split("\n")[1]?.replace(/^- /, "") ?? "";
+          throw new Error(`cycle ${cycle} (${phase}) was refused ${maxAttempts} times: ${reason}`);
+        }
+      }
+    }
+
+    return valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
+  }
+}
+
+/** The pull request's title: SPEC.md's title, on one line. */
+function titleOf(spec: string): string {
+  const title = /^# (.+)$/m.exec(spec)?.[1] ?? "";
+  return oneLine(title).slice(0, 100) || "Greenwright build";
+}
+
+/**
+ * The pull request's body, in Greenwright's own words. The test names and
+ * notes come from models and the repository's tests, so they are plain text
+ * (plainMarkdown): no mentions, references or links.
+ */
+function pullBody(issue: number, specHash: string, tests: readonly PlannedTest[], notes: readonly string[]): string {
+  return [
+    `Closes #${issue}.`,
+    "",
+    `Built test first by Greenwright from the approved spec \`${specHash.slice(0, 12)}\`, which is in the issue's spec comment. Each test is one red commit and one green commit, each verified before it was pushed.`,
+    "",
+    "### Tests",
+    "",
+    ...tests.map((test, index) => `${index + 1}. ${plainMarkdown(test.name)} (${test.criterion})`),
+    ...(notes.length === 0 ? [] : ["", "### Notes for reviewers", "", ...notes.map((note) => `- ${plainMarkdown(note)}`)]),
+  ].join("\n");
 }
