@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { checkPhaseRun, type TddTest } from "../src/index.js";
+
+const BEFORE: TddTest[] = [
+  { name: "cart › adds an item", outcome: "passed" },
+  { name: "cart › totals the prices", outcome: "passed" },
+];
+const NEW_FAILING: TddTest = { name: "discount › SAVE10 takes 10% off", outcome: "failed", message: "AssertionError: expected 50 to be 45" };
+const EXPECTED = "assertion: total equals 45 but was 50";
+
+describe("checkPhaseRun: red", () => {
+  it("accepts a run where only the new test fails, on an assertion that looks like the expected failure", () => {
+    expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, NEW_FAILING] }, { before: BEFORE, expectedFailure: EXPECTED })).toEqual({
+      problems: [],
+      notes: [],
+      failing: ["discount › SAVE10 takes 10% off"],
+    });
+  });
+
+  it("refuses a run where nothing fails", () => {
+    expect(checkPhaseRun("red", { passed: true, tests: [...BEFORE, { ...NEW_FAILING, outcome: "passed" }] }, { before: BEFORE }).problems).toEqual([
+      "no test fails: the cycle's test must fail on an assertion before the change is made",
+    ]);
+  });
+
+  it("refuses a test that ends in an error, such as a missing function, instead of an assertion failure", () => {
+    const errored: TddTest = { name: "discount › SAVE10 takes 10% off", outcome: "errored", message: "TypeError: discount is not a function" };
+    expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, errored] }, { before: BEFORE }).problems).toEqual([
+      'discount › SAVE10 takes 10% off ends in an error, not an assertion failure ("TypeError: discount is not a function"): add a declaration-only stub so it fails on its assertion',
+      "no test fails: the cycle's test must fail on an assertion before the change is made",
+    ]);
+  });
+
+  it("refuses a red commit that breaks a test that passed before", () => {
+    const broken: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 49" };
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, broken, NEW_FAILING] }, { before: BEFORE }).problems).toEqual([
+      "cart › totals the prices passed before this commit and fails now: a red commit may not break existing tests",
+    ]);
+  });
+
+  it("notes a failure that does not look like the expected one, without refusing it", () => {
+    const other = { ...NEW_FAILING, message: "AssertionError: expected 50 to be 40" };
+    expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, other] }, { before: BEFORE, expectedFailure: EXPECTED })).toEqual({
+      problems: [],
+      notes: ['the new test fails with "AssertionError: expected 50 to be 40", which does not look like the expected failure "assertion: total equals 45 but was 50"'],
+      failing: ["discount › SAVE10 takes 10% off"],
+    });
+  });
+
+  it("can only check that something fails when the repository reads results from the exit code", () => {
+    expect(checkPhaseRun("red", { passed: false }, {})).toEqual({
+      problems: [],
+      notes: ["with tdd.report: exit-code, the verifier cannot tell which test failed, or an assertion failure from an error"],
+      failing: [],
+    });
+    expect(checkPhaseRun("red", { passed: true }, {}).problems).toEqual(["the tests pass: the cycle's test must fail before the change is made"]);
+  });
+});
+
+describe("checkPhaseRun: green and refactor", () => {
+  it("accepts a passing run in which the cycle's test passes", () => {
+    const green = [...BEFORE, { ...NEW_FAILING, outcome: "passed" as const }];
+    const verdict = checkPhaseRun("green", { passed: true, tests: green }, { before: BEFORE, cycleTests: [NEW_FAILING.name] });
+    expect(verdict).toEqual({ problems: [], notes: [], failing: [] });
+    expect(checkPhaseRun("refactor", { passed: false, tests: green }, { before: green }).problems).toEqual(["the tests do not pass"]);
+  });
+
+  it("refuses a run with failing tests, naming them", () => {
+    const tests = [{ ...BEFORE[0], outcome: "errored" as const, message: "boom" } as TddTest, NEW_FAILING];
+    expect(checkPhaseRun("green", { passed: false, tests }, { cycleTests: [NEW_FAILING.name] }).problems).toEqual([
+      'cart › adds an item fails: "boom"',
+      'discount › SAVE10 takes 10% off fails: "AssertionError: expected 50 to be 45"',
+    ]);
+  });
+
+  it("refuses a green run in which the cycle's test is gone", () => {
+    expect(checkPhaseRun("green", { passed: true, tests: BEFORE }, { cycleTests: [NEW_FAILING.name] }).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off is not in the run any more",
+    ]);
+  });
+});

@@ -91,3 +91,38 @@ function keepsInOrder(old: readonly string[], now: readonly string[]): boolean {
   }
   return next === old.length;
 }
+
+/** A test of a run, as the verifier read it from the JUnit report. */
+export interface TddTest {
+  readonly name: string;
+  readonly outcome: "passed" | "failed" | "errored" | "skipped";
+  /** What a failed or errored test said. */
+  readonly message?: string;
+}
+
+/** What a phase's test run showed: whether it passed, and its tests when there is a report (not with tdd.report: exit-code). */
+export interface PhaseRun {
+  readonly passed: boolean;
+  readonly tests?: readonly TddTest[];
+}
+
+/** What the run is judged against. */
+export interface PhaseRunContext {
+  /** The tests of the last accepted run (the baseline, or the cycle before). */
+  readonly before?: readonly TddTest[];
+  /** Red: the plan's expected failure for the cycle's test. */
+  readonly expectedFailure?: string;
+  /** Green: the tests the cycle's red commit made fail, which must now pass. */
+  readonly cycleTests?: readonly string[];
+}
+
+/** Problems refuse the commit; notes go to the builder and the reviewers. For red, `failing` names the cycle's new failing tests. */
+export interface PhaseVerdict {
+  readonly problems: readonly string[];
+  readonly notes: readonly string[];
+  readonly failing: readonly string[];
+}
+
+export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunContext): PhaseVerdict {
+  return { problems: [], notes: [], failing: [] };
+}
