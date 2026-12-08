@@ -5,6 +5,9 @@ const NAMES = Object.keys(PROFILES) as ProfileName[];
 
 /** A profile's outputs folder, typed as any profile's could be. */
 const outputsOf = (name: ProfileName): MountAccess => PROFILES[name].outputs;
+/** A profile's workspace and dependencies, typed in the same way. */
+const workspaceOf = (name: ProfileName): MountAccess => PROFILES[name].workspace;
+const dependenciesOf = (name: ProfileName): MountAccess => PROFILES[name].dependencies;
 
 describe("PROFILES", () => {
   it("follows the table in ADR-0003: model access for agents, egress only for installing", () => {
@@ -20,9 +23,16 @@ describe("PROFILES", () => {
     });
   });
 
-  it("lets only the builder change the code, and only the install sandbox change the dependencies", () => {
-    expect(NAMES.filter((name) => PROFILES[name].workspace === "read-write")).toEqual(["builder"]);
-    expect(NAMES.filter((name) => PROFILES[name].dependencies === "read-write")).toEqual(["install"]);
+  it("lets no sandbox change the code, the builder included (its changes leave as a manifest, ADR-0018), and only the install change the dependencies", () => {
+    expect(NAMES.filter((name) => workspaceOf(name) === "read-write")).toEqual([]);
+    expect(workspaceOf("builder")).toBe("read-only");
+    expect(NAMES.filter((name) => dependenciesOf(name) === "read-write")).toEqual(["install"]);
+  });
+
+  it("gives no sandbox that reaches a model the installed dependencies: no agent runs code", () => {
+    for (const name of NAMES.filter((candidate) => PROFILES[candidate].network === "model-proxy")) {
+      expect(dependenciesOf(name)).toBe("none");
+    }
   });
 
   it("gives a folder for results only to the sandboxes that run tests, which reach no network at all", () => {
