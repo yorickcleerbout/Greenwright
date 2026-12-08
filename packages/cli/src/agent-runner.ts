@@ -1,7 +1,9 @@
 // An agent's run (Section 5): the agent loop runs inside the agent's sandbox,
 // which can reach the model proxy and nothing else, and sees the code
-// read-only at /workspace. The loop asks the model, runs the read-only tools
-// it asks for, and asks again until it answers. The run token, the request
+// read-only at /workspace. The loop asks the model, runs the tools it asks
+// for, and asks again until it answers. The builder also gets the writing
+// tools, whose changes stay in the loop's memory and come back with the
+// final message (ADR-0018). The run token, the request
 // and the limits reach the sandbox on stdin only, never as arguments or
 // environment, which `podman inspect` would show. The host reads the final
 // message back; what it must say is checked by the agent that asked.
@@ -53,7 +55,8 @@ export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: 
       command: ["node", "--input-type=module", "-e", AGENT_LOOP],
       env: { GREENWRIGHT_MODEL_URL: access.modelUrl, GREENWRIGHT_AGENT_LOOP: "run" },
       workspace: agent.workspace,
-      input: JSON.stringify({ token: access.token, request, limits: agent.limits }),
+      // The writing tools follow from the profile, never from anything the model says.
+      input: JSON.stringify({ token: access.token, request, limits: agent.limits, ...(agent.profile === "builder" ? { tools: "build" } : {}) }),
     },
     deps.run,
     { timeoutMs: AGENT_TIMEOUT_MS },
@@ -99,6 +102,13 @@ export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: 
   }
   if (typeof printed.turns !== "number" || !("body" in printed)) {
     return { ok: false, error: `${sandbox} printed something unexpected` };
+  }
+  if (agent.profile === "builder") {
+    // Checked by the builder's caller, strictly, as a commit manifest.
+    if (!Array.isArray(printed.changes)) {
+      return { ok: false, error: `${sandbox} printed something unexpected` };
+    }
+    return { ok: true, value: { body: printed.body, turns: printed.turns, changes: printed.changes } };
   }
   return { ok: true, value: { body: printed.body, turns: printed.turns } };
 }
