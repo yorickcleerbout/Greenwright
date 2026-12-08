@@ -23,6 +23,8 @@ export const PLAN_SYSTEM = [
   "  as numbered in the spec) and its expected failure: how it fails before the change is made, for example",
   '  "assertion: total equals 45.00 but was 50.00". It must fail on an assertion, not on a missing file or',
   "  a typing error. Every acceptance criterion needs at least one test.",
+  "  Every test is a new automated test that fails before the change; never list \"the existing tests still pass\"",
+  "  or running the suite as a test: the verifier checks that on every commit.",
   "- files: the files likely to change or to be added, as paths from the repository's root.",
   "- risks: what could go wrong or be hard.",
   "- dependencies: new packages the change needs, with why; prefer none.",

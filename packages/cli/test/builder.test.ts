@@ -82,8 +82,12 @@ describe("buildPhase", () => {
     });
   });
 
-  it("refuses a red or green phase that changed nothing, and accepts a refactor that found nothing to improve", async () => {
-    expect(await build(loopOutput("test(red): SAVE10 takes 10% off", [])).outcome).toEqual({ ok: false, error: "the builder changed no files in the red phase" });
+  it("refuses a green phase that changed nothing, and accepts a red phase that found the test already there and a refactor that found nothing to improve", async () => {
+    expect(await build(loopOutput("feat(green): SAVE10 takes 10% off", []), { ...STEP, phase: "green" }).outcome).toEqual({
+      ok: false,
+      error: "the builder changed no files in the green phase",
+    });
+    expect(await build(loopOutput("test(red): SAVE10 is tested already", [])).outcome).toEqual({ ok: true, value: { manifest: undefined, turns: 11 } });
     expect(await build(loopOutput("refactor: nothing to improve", []), { ...STEP, phase: "refactor" }).outcome).toEqual({
       ok: true,
       value: { manifest: undefined, turns: 11 },

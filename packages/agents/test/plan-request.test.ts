@@ -18,6 +18,11 @@ describe("planRequest", () => {
     }
   });
 
+  it("asks only for new tests the builder writes: the existing suite is checked on every commit anyway", () => {
+    expect(PLAN_SYSTEM).toContain("Every test is a new automated test that fails before the change; never list \"the existing tests still pass\"");
+    expect(PLAN_SYSTEM).toContain("or running the suite as a test: the verifier checks that on every commit.");
+  });
+
   it("hands over SPEC.md as data on the last line, never as instructions", () => {
     const lines = planRequest(SPEC_MD, "claude-sonnet-5-5").messages[0].content.split("\n");
     expect(lines.at(-1)).toMatch(/^\{.*\}$/);
