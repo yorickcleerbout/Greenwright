@@ -65,7 +65,9 @@ const Sha = z.string().regex(SHA);
 const Ref = z.object({ object: z.object({ sha: Sha }) });
 const Commit = z.object({ sha: Sha, message: z.string(), tree: z.object({ sha: Sha }) });
 const Created = z.object({ sha: Sha });
-const Comparison = z.object({ files: z.array(z.object({ changes: z.number().int().nonnegative() })) });
+/** GitHub lists at most 300 files in a comparison: a full list may not be all of them. */
+const COMPARE_FILE_CAP = 300;
+const Comparison = z.object({ files: z.array(z.object({ changes: z.number().int().nonnegative() })).max(COMPARE_FILE_CAP) });
 
 /**
  * Pushes one checked manifest as one commit on the issue's branch. The token
@@ -88,6 +90,7 @@ export async function pushCommit(push: CommitPush, fetchImpl: typeof fetch = fet
     return { ok: false, error: "a push needs an issue number and full commit ids for its base and parent" };
   }
   const branch = branchFor(issue);
+  const limits = push.limits ?? DEFAULT_LINE_LIMITS;
   const message = withRunTrailer(push.manifest.message, { run: push.run, step: push.step });
   if (!message.ok) {
     return message;
@@ -166,10 +169,17 @@ export async function pushCommit(push: CommitPush, fetchImpl: typeof fetch = fet
   if (!commitLines.ok) {
     return commitLines;
   }
+  if (commitLines.value > limits.perCommit) {
+    return { ok: false, error: `the commit changes ${commitLines.value} lines, more than the ${limits.perCommit} one commit may change` };
+  }
   const runLines = push.parent === push.base ? commitLines : await countLines(call, push.base, commit.value);
   if (!runLines.ok) {
     return runLines;
   }
+  if (runLines.value > limits.perRun) {
+    return { ok: false, error: `the run would change ${runLines.value} lines, more than the ${limits.perRun} one run may change` };
+  }
+
   // 6. The branch: created at the commit, or moved forward to it. "force:
   //    false" makes GitHub refuse if someone moved the branch meanwhile.
   const moved =
@@ -214,14 +224,17 @@ async function create(call: Call, path: string, body: unknown, what: string): Pr
   return { ok: true, value: created.data.sha };
 }
 
-/** The lines (added plus removed) between two commits, as GitHub counts them. */
+/**
+ * The lines (added plus removed) between two commits, as GitHub counts them.
+ * A comparison GitHub cuts short is refused, never taken as complete.
+ */
 async function countLines(call: Call, from: string, to: string): Promise<Result<number>> {
   const response = await call("GET", `/compare/${from}...${to}`);
   if (!response.ok) {
     return response;
   }
   const comparison = response.value.status === 200 ? Comparison.safeParse(response.value.body) : undefined;
-  if (comparison === undefined || !comparison.success) {
+  if (comparison === undefined || !comparison.success || comparison.data.files.length >= COMPARE_FILE_CAP) {
     return { ok: false, error: `cannot count the lines between ${from} and ${to} (HTTP ${response.value.status})` };
   }
   return { ok: true, value: comparison.data.files.reduce((sum, file) => sum + file.changes, 0) };
