@@ -55,7 +55,7 @@ Greenwright runs **fully locally** as a single Node.js process on the user's mac
 | Repo onboarding | `repo add` + onboarding PR; versioned config schema with pinned `extends` presets | [0006](docs/adr/0006-onboarding-and-config-versioning.md) |
 | State | GitHub as source of truth; idempotency markers on every write; built-in `node:sqlite` as rebuildable cache | [0007](docs/adr/0007-idempotent-github-writes.md), [0012](docs/adr/0012-built-in-sqlite-store.md) |
 | Development method | Red-green-refactor, enforced by a verifier that reads JUnit XML reports; baseline check first; red commits may add declaration stubs | [0008](docs/adr/0008-tdd-verification-with-junit-reports.md), [0011](docs/adr/0011-red-commits-may-add-declaration-stubs.md) |
-| Builder | Native agent loop by default; Claude Code, Codex CLI and Gemini CLI as optional engines after v1 | — |
+| Builder | Native agent loop by default, its changes kept in memory and handed back as one manifest per phase; Claude Code, Codex CLI and Gemini CLI as optional engines after v1 | [0018](docs/adr/0018-builder-changes-stay-in-the-loop.md) |
 | Skills | Provider-neutral Markdown skills, overridable per repo; `AGENTS.md` read as repo context | — |
 | License and contributions | Apache-2.0 with DCO sign-off | [0009](docs/adr/0009-license-apache-2-and-dco.md) |
 | Naming | Project, CLI and npm package `greenwright`; slash command `/wright`; labels `wright` and `wright:<state>` | [0010](docs/adr/0010-project-name-greenwright.md) |
@@ -276,6 +276,8 @@ Builder engines implement a common `Builder` interface:
 
 All engines run in the builder sandbox, talk to models only through the model proxy, emit commit manifests, and are subject to the same verification and diff policy.
 
+As built (Step 23, [ADR-0018](docs/adr/0018-builder-changes-stay-in-the-loop.md)): the native builder is the agent loop with three more tools, `write_file`, `edit_file` (one piece of text that appears exactly once) and `delete_file`, which the host turns on for the builder's profile only. Changes never touch the disk: the loop keeps them in memory, its reading tools show the repository as the changes left it, and it refuses paths that are not plain relative paths, git's own files, folders, files inside files and links, and more than 100 files or 1,000,000 characters per file. Its sandbox therefore gets the code read-only, no dependencies and the model proxy only; it runs nothing. Each request is one phase of one cycle: the approved `SPEC.md` and `PLAN.md`, the cycle's test, the phase, and, after a refused attempt, the end of the verifier's report (8,000 characters), all as data. The model answers with the commit message alone, which must start with the phase's prefix (`test(red): `, `feat(green): ` or `fix(green): `, `refactor: `) and keep its first line within 72 characters. The loop hands back the changed files with the answer, and the host makes them one manifest with that message, through `parseManifest` and `checkManifest`; every diff-policy problem is listed, for the next attempt. A red or green phase that changed nothing fails; a refactor may change nothing. The builder gets 40 turns and 500,000 characters of reading.
+
 ### 5.5 Reviewers
 
 Two reviewers, each with its own model, focus areas and skill profile (for example correctness + security, and maintainability + tests). Using different providers reduces correlated blind spots. Each reviewer gets a read-only checkout of the PR head, the diff, the approved spec and plan, and the verifier's cycle report. It never sees the builder's reasoning transcript. It returns a structured review: verdict (`pass` or `changes-requested`), inline findings with severity (`blocking` or `nit`), and a summary. Publication is described in Section 7.
@@ -385,7 +387,7 @@ Prompt injection through issues, comments, repo files, dependency content and te
 | Spec writer | Read-only checkout | Model proxy | `SPEC.md` |
 | Planner | Read-only checkout | Model proxy | `PLAN.md` |
 | Dependency install | Dependency directory only | Egress proxy → allowlisted registries; **no model proxy** | Installed deps, lockfile changes |
-| Builder | Read/write checkout + installed deps | Model proxy **only** | Commit manifests, dependency requests |
+| Builder | Read-only checkout; its changes stay in the agent loop's memory ([ADR-0018](docs/adr/0018-builder-changes-stay-in-the-loop.md)) | Model proxy **only** | Commit manifests, dependency requests |
 | Reviewers | Read-only checkout of PR head | Model proxy | Structured review |
 
 Common hardening for all containers: rootless runtime, non-root user, all capabilities dropped, `no-new-privileges`, read-only root filesystem with a writable workspace and tmpfs, CPU / memory / PID / wall-clock limits, no host environment variables, no host mounts beyond the profile, images referenced by digest. gVisor (`runsc`) is an optional isolation layer on Linux; Docker Desktop and Podman on macOS already run containers in a VM.
