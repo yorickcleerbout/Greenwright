@@ -57,7 +57,10 @@ describe("parsePlanAnswer", () => {
       ["an estimate beyond any budget", { estimate: { tokens: 400_000, minutes: 10_000 } }, "at estimate.minutes"],
       ["a field it was not asked for", { approved: true }, "at the answer"],
     ])("%s", (_description, changes, where) => {
-      expect(parsePlanAnswer(with_(changes), 2)).toEqual({ ok: false, error: `the model's answer is not in the expected form (${where})` });
+      expect(parsePlanAnswer(with_(changes), 2)).toEqual({
+        ok: false,
+        error: expect.stringMatching(new RegExp(`^the model's answer is not in the expected form \\(${where.replaceAll(".", "\\.")}: [^)]+\\)$`)),
+      });
     });
 
     it("a test for a criterion the spec does not have", () => {
