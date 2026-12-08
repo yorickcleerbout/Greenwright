@@ -9,4 +9,5 @@ export type { FileMode, Manifest, ManifestFile } from "./manifest.js";
 export { matchesGlob } from "./glob.js";
 export { DEFAULT_PROTECTED_PATHS, checkManifest } from "./diff-policy.js";
 export type { DiffPolicy } from "./diff-policy.js";
-export { findSecrets } from "./secrets.js";
+export { findSecrets } from "./secrets.js";export { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, checkPhaseChanges, isTestPath } from "./tdd-gate.js";
+export type { TddPhase, TddRules } from "./tdd-gate.js";
