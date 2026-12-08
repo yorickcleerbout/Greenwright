@@ -33,11 +33,15 @@ describe("parseBuildAnswer", () => {
     });
   });
 
-  it("refuses a first line longer than 72 characters", () => {
-    expect(parseBuildAnswer(json({ message: `test(red): ${"x".repeat(62)}` }), "red")).toEqual({
-      ok: false,
-      error: "the commit message's first line is longer than 72 characters",
+  it("shortens a first line longer than 72 characters at a word, keeping the whole line as the body's first paragraph", () => {
+    const long = "feat(green): discount(total, code) takes 10% off with SAVE10 and rounds half-up to cents";
+    expect(parseBuildAnswer(json({ message: `${long}\n\nWhy it matters.` }), "green")).toEqual({
+      ok: true,
+      value: { message: `feat(green): discount(total, code) takes 10% off with SAVE10 and rounds…\n\n${long}\n\nWhy it matters.` },
     });
+    // Without a space to cut at, the line is cut at 71 characters.
+    const unbroken = `test(red): ${"x".repeat(80)}`;
+    expect(parseBuildAnswer(json({ message: unbroken }), "red")).toEqual({ ok: true, value: { message: `${unbroken.slice(0, 71)}…\n\n${unbroken}` } });
   });
 
   it("refuses any other answer, saying where without repeating it", () => {
