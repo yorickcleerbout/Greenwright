@@ -72,6 +72,34 @@ export const TOOLS = [
   },
 ];
 
+/** The tools that change files, for the builder only. */
+export const BUILD_TOOLS = /** @type {typeof TOOLS} */ ([]);
+
+/** @typedef {"100644" | "100755"} FileMode */
+/** @typedef {{ content: string; mode: FileMode }} WrittenFile */
+/**
+ * The files changed so far, by path from the repository's root: written
+ * (with content and mode), or deleted (null).
+ * @typedef {Map<string, WrittenFile | null>} Changes
+ */
+/** @typedef {{ path: string; mode: FileMode; content: string } | { path: string; deleted: true }} ChangedFile */
+
+/** No changes yet. @returns {Changes} */
+export function createChanges() {
+  return new Map();
+}
+
+/**
+ * The changes as a commit manifest's files.
+ *
+ * @param {string} root
+ * @param {Changes} changes
+ * @returns {Promise<ChangedFile[]>}
+ */
+export async function listChanges(root, changes) {
+  return [];
+}
+
 /** @typedef {{ isError: boolean; text: string }} ToolAnswer */
 /** @typedef {{ readLeft: number }} ReadBudget */
 
@@ -87,9 +115,10 @@ class ToolError extends Error {}
  * @param {string} name
  * @param {unknown} input
  * @param {ReadBudget} budget
+ * @param {Changes} [changes]
  * @returns {Promise<ToolAnswer>}
  */
-export async function runTool(root, name, input, budget) {
+export async function runTool(root, name, input, budget, changes) {
   if (budget.readLeft <= 0) {
     return { isError: true, text: "The reading limit for this run is reached. Answer with what you know now." };
   }
