@@ -69,7 +69,11 @@ export async function openPullRequest(token: string, repo: RepoRef, text: PullRe
   const expected = existing === undefined ? 201 : 200;
   const pull = written.value.status === expected ? Pull.safeParse(written.value.body) : undefined;
   if (pull === undefined || !pull.success) {
-    return { ok: false, error: `GitHub refused to ${existing === undefined ? "open" : "update"} the pull request (HTTP ${written.value.status})` };
+    const said = githubSays(written.value.body);
+    return {
+      ok: false,
+      error: `GitHub refused to ${existing === undefined ? "open" : "update"} the pull request (HTTP ${written.value.status}${said === undefined ? "" : `: ${said}`})`,
+    };
   }
   return { ok: true, value: { number: pull.data.number, url: pull.data.html_url, created: existing === undefined } };
 }
@@ -94,4 +98,34 @@ export async function deleteIssueBranch(token: string, repo: RepoRef, issue: num
     return { ok: true, value: { deleted: false } };
   }
   return { ok: false, error: `GitHub refused to delete the branch ${branch} (HTTP ${response.value.status})` };
+}
+
+const GitHubError = z.object({
+  message: z.string().optional(),
+  errors: z.array(z.object({ message: z.string().optional(), field: z.string().optional(), code: z.string().optional() })).optional(),
+});
+
+/**
+ * What GitHub says is wrong with a refused request ("Validation Failed: No
+ * commits between main and greenwright/issue-12"), on one line, without
+ * control characters, cut to 300 characters: it goes to the terminal and the
+ * status comment, where it tells a maintainer what to fix.
+ */
+function githubSays(body: unknown): string | undefined {
+  const parsed = GitHubError.safeParse(body);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const plain = (text: string) =>
+    text
+      .replace(/\u001B\[[0-9;?]*[ -/]*[@-~]/g, "")
+      .replace(/[\u0000-\u001F\u007F]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const details = (parsed.data.errors ?? [])
+    .map((error) => (error.message !== undefined ? plain(error.message) : error.field !== undefined && error.code !== undefined ? `${plain(error.field)} is ${plain(error.code)}` : ""))
+    .filter((detail) => detail !== "");
+  const message = plain(parsed.data.message ?? "");
+  const text = [message, details.join("; ")].filter((part) => part !== "").join(": ");
+  return text === "" ? undefined : text.slice(0, 300);
 }
