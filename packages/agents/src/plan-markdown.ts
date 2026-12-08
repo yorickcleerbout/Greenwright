@@ -3,7 +3,7 @@
 // plan always gives the same text, so the spec hash (ADR-0005), taken over
 // SPEC.md and PLAN.md together, changes only when they do. Every section is
 // always there, with "None." when it is empty.
-import type { Plan } from "./plan-answer.js";
+import type { Plan, PlannedTest } from "./plan-answer.js";
 
 /** A list's items as Markdown bullets, or "None." for an empty list. */
 function bullets(items: readonly string[]): string[] {
@@ -16,7 +16,7 @@ function grouped(value: number): string {
 }
 
 /** PLAN.md for `plan`: LF line breaks, ending in one. */
-export function renderPlan(plan: Plan): string {
+export function renderPlan(plan: Plan, base?: string): string {
   const tests = plan.tests.flatMap((test, index) => [`${index + 1}. **${test.name}** (${test.criterion})`, `   Fails first with: ${test.failure}`]);
   return [
     "# Plan",
@@ -53,4 +53,14 @@ export function renderPlan(plan: Plan): string {
     `- Runtime: ${plan.estimate.minutes} ${plan.estimate.minutes === 1 ? "minute" : "minutes"}`,
     "",
   ].join("\n");
+}
+
+/** What the builder reads back from an approved PLAN.md. */
+export interface PlanForBuild {
+  readonly tests: readonly PlannedTest[];
+  readonly base: string | undefined;
+}
+
+export function readPlan(markdown: string): PlanForBuild | undefined {
+  return undefined;
 }
