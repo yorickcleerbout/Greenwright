@@ -4,6 +4,10 @@
 // than a second one opened. Before a build starts over, the branch an
 // earlier build left is deleted: only that branch, which Greenwright alone
 // writes.
+import { z } from "zod";
+import { callGitHub } from "./api.js";
+import { renderMarker } from "./marker.js";
+import { branchFor } from "./push.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -26,10 +30,68 @@ export interface IssuePull {
   readonly created: boolean;
 }
 
+const Pull = z.object({ number: z.number().int().positive(), html_url: z.url() });
+
+/**
+ * Opens the pull request from the issue's branch to `text.base`, or updates
+ * the title and body of the one already open from it. The token needs
+ * pull_requests: write. Never throws.
+ */
 export async function openPullRequest(token: string, repo: RepoRef, text: PullRequestText, fetchImpl: typeof fetch = fetch): Promise<Result<IssuePull>> {
-  return { ok: false, error: "not implemented" };
+  if (/<!--|-->/.test(text.body)) {
+    return { ok: false, error: "a pull request Greenwright writes may not contain HTML comments" };
+  }
+  const marker = renderMarker({ run: text.run, issue: text.issue, step: "pr" });
+  if (!marker.ok) {
+    return marker;
+  }
+  const head = branchFor(text.issue);
+  const body = `${text.body}\n\n${marker.value}`;
+  const root = `/repos/${repo.owner}/${repo.name}`;
+
+  const open = await callGitHub(fetchImpl, { method: "GET", path: `${root}/pulls`, token, query: { head: `${repo.owner}:${head}`, state: "open" } });
+  if (!open.ok) {
+    return open;
+  }
+  const found = open.value.status === 200 ? z.array(Pull).safeParse(open.value.body) : undefined;
+  if (found === undefined || !found.success) {
+    return { ok: false, error: `GitHub answered the pull request lookup with HTTP ${open.value.status}` };
+  }
+  const [existing] = found.data;
+
+  const written =
+    existing === undefined
+      ? await callGitHub(fetchImpl, { method: "POST", path: `${root}/pulls`, token, body: { title: text.title, head, base: text.base, body } })
+      : await callGitHub(fetchImpl, { method: "PATCH", path: `${root}/pulls/${existing.number}`, token, body: { title: text.title, body } });
+  if (!written.ok) {
+    return written;
+  }
+  const expected = existing === undefined ? 201 : 200;
+  const pull = written.value.status === expected ? Pull.safeParse(written.value.body) : undefined;
+  if (pull === undefined || !pull.success) {
+    return { ok: false, error: `GitHub refused to ${existing === undefined ? "open" : "update"} the pull request (HTTP ${written.value.status})` };
+  }
+  return { ok: true, value: { number: pull.data.number, url: pull.data.html_url, created: existing === undefined } };
 }
 
+/**
+ * Deletes the issue's branch, greenwright/issue-<n>, which an earlier build
+ * may have left; the name is built here, so no other branch can be named. A
+ * branch that is not there is fine. The token needs contents: write. GitHub
+ * closes a pull request whose branch is deleted. Never throws.
+ */
 export async function deleteIssueBranch(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly deleted: boolean }>> {
-  return { ok: false, error: "not implemented" };
+  const branch = branchFor(issue);
+  const response = await callGitHub(fetchImpl, { method: "DELETE", path: `/repos/${repo.owner}/${repo.name}/git/refs/heads/${branch}`, token });
+  if (!response.ok) {
+    return response;
+  }
+  if (response.value.status === 204) {
+    return { ok: true, value: { deleted: true } };
+  }
+  // GitHub answers 422 ("Reference does not exist") for a branch that is not there.
+  if (response.value.status === 422 || response.value.status === 404) {
+    return { ok: true, value: { deleted: false } };
+  }
+  return { ok: false, error: `GitHub refused to delete the branch ${branch} (HTTP ${response.value.status})` };
 }
