@@ -5,7 +5,7 @@
 // which starts at the base commit frozen when the spec was approved.
 import { z } from "zod";
 import { callGitHub } from "./api.js";
-import { withRunTrailer } from "./commit-trailer.js";
+import { findRunTrailer, withRunTrailer } from "./commit-trailer.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -84,6 +84,9 @@ const Comparison = z.object({ files: z.array(z.object({ changes: z.number().int(
  */
 export async function pushCommit(push: CommitPush, fetchImpl: typeof fetch = fetch): Promise<Result<PushedCommit>> {
   const { repo, token, issue } = push;
+  if (!Number.isSafeInteger(issue) || issue <= 0 || !SHA.test(push.base) || !SHA.test(push.parent)) {
+    return { ok: false, error: "a push needs an issue number and full commit ids for its base and parent" };
+  }
   const branch = branchFor(issue);
   const message = withRunTrailer(push.manifest.message, { run: push.run, step: push.step });
   if (!message.ok) {
@@ -93,7 +96,8 @@ export async function pushCommit(push: CommitPush, fetchImpl: typeof fetch = fet
   const call = (method: "GET" | "POST" | "PATCH", path: string, body?: unknown) =>
     callGitHub(fetchImpl, { method, path: `${root}${path}`, token, ...(body === undefined ? {} : { body }) });
 
-  // 1. Where the branch is: missing (the first commit), or at the parent.
+  // 1. Where the branch is: missing (the first commit), at the parent, or
+  //    already at this very step's commit from an earlier attempt.
   const ref = await call("GET", `/git/ref/heads/${branch}`);
   if (!ref.ok) {
     return ref;
@@ -108,7 +112,23 @@ export async function pushCommit(push: CommitPush, fetchImpl: typeof fetch = fet
   } else if (ref.value.status !== 404) {
     return { ok: false, error: `GitHub answered the lookup of ${branch} with HTTP ${ref.value.status}` };
   }
-  // 2. The parent commit: its tree is what this commit's tree builds on.
+  if (head === undefined && push.parent !== push.base) {
+    return { ok: false, error: `the branch ${branch} is gone: it should be at ${push.parent}` };
+  }
+
+  // 2. The parent commit: its tree is what this commit's tree builds on. When
+  //    the branch is ahead of it, the head is read too, for its trailer.
+  if (head !== undefined && head !== push.parent) {
+    const current = await readCommit(call, head);
+    if (!current.ok) {
+      return current;
+    }
+    const trailer = findRunTrailer(current.value.message);
+    if (trailer?.run === push.run && trailer.step === push.step) {
+      return { ok: true, value: { sha: head, branch, created: false } };
+    }
+    return { ok: false, error: `the branch ${branch} has moved: it is at ${head}, not at ${push.parent}` };
+  }
   const parent = await readCommit(call, push.parent);
   if (!parent.ok) {
     return parent;
