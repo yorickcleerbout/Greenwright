@@ -19,8 +19,9 @@ const PLAN_LIMITS = { maxTurns: 25, readBudget: 400_000 };
 
 /**
  * Asks `model` to plan the spec (SPEC.md's text, and how many acceptance
- * criteria it has), reading the checkout in `workspace`. Errors are
- * Greenwright's own words. Never throws.
+ * criteria it has), reading the checkout in `workspace`, which is the commit
+ * `base`: PLAN.md ends with it, so approving the spec freezes it (ADR-0005).
+ * Errors are Greenwright's own words. Never throws.
  */
 export async function writePlan(
   deps: AgentRunDeps,
@@ -28,6 +29,7 @@ export async function writePlan(
   access: RunAccess,
   spec: { readonly markdown: string; readonly criteria: number },
   model: string,
+  base?: string,
 ): Promise<{ readonly ok: true; readonly value: WrittenPlan } | { readonly ok: false; readonly error: string }> {
   const ran = await runAgent(deps, { profile: "planner", workspace, limits: PLAN_LIMITS }, access, planRequest(spec.markdown, model));
   if (!ran.ok) {
@@ -37,5 +39,5 @@ export async function writePlan(
   if (!plan.ok) {
     return { ok: false, error: `the planner's answer cannot be used: ${plan.error}` };
   }
-  return { ok: true, value: { plan: plan.value, markdown: renderPlan(plan.value), turns: ran.value.turns } };
+  return { ok: true, value: { plan: plan.value, markdown: renderPlan(plan.value, base), turns: ran.value.turns } };
 }

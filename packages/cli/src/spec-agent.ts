@@ -89,7 +89,7 @@ export function createSpecAgent(deps: SpecAgentDeps): Agents["specAndPlan"] {
       say(`${spec.spec.acceptanceCriteria.length} acceptance criteria, in ${spec.turns} turns`);
 
       say(`planning (${printable(deps.models.planner)})`);
-      plan = valueOf(await writePlan(sandbox, workspace.workspace, access, { markdown: spec.markdown, criteria: spec.spec.acceptanceCriteria.length }, deps.models.planner));
+      plan = valueOf(await writePlan(sandbox, workspace.workspace, access, { markdown: spec.markdown, criteria: spec.spec.acceptanceCriteria.length }, deps.models.planner, workspace.commit));
       say(`${plan.plan.tests.length} test(s) planned, in ${plan.turns} turns`);
     } finally {
       await workspace.remove();

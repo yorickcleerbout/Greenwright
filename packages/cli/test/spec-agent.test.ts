@@ -110,6 +110,8 @@ describe("the spec agent", () => {
     expect(typeof result === "object" && result.forceApproval).toBe(false);
     const text = typeof result === "object" ? result.text : "";
     expect(text).toMatch(/^# Discount codes\n[\s\S]*\n# Plan\n/);
+    // The plan ends with the commit it was written against: the hash, and so the approval, covers it.
+    expect(text.endsWith(`\n## Base commit\n\n- ${COMMIT}\n`)).toBe(true);
     const hash = createHash("sha256").update(text).digest("hex");
     expect(world.written).toEqual([expect.stringContaining(`Spec \`${hash.slice(0, 12)}\``)]);
     expect(world.printed).toEqual([

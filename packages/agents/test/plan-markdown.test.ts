@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderPlan, type Plan } from "../src/index.js";
+import { readPlan, renderPlan, type Plan } from "../src/index.js";
 
 const PLAN: Plan = {
   tests: [
@@ -62,5 +62,29 @@ describe("renderPlan", () => {
     const text = renderPlan({ ...PLAN, files: [], risks: [], dependencies: [], exempt: [], bootstrap: { framework: "node:test", reason: "No tests yet." } });
     expect(text).toContain("## Test framework bootstrap\n\n- node:test: No tests yet.\n");
     expect(text).toContain("## Files likely to change\n\n- None.\n\n## Risks\n\n- None.\n\n## New dependencies\n\n- None.\n\n## Exempt tasks\n\n- None.\n");
+  });
+});
+
+describe("renderPlan with the base commit", () => {
+  it("ends PLAN.md with the commit the plan was written against, so approving the spec approves the base too", () => {
+    const base = "a".repeat(40);
+    expect(renderPlan(PLAN, base)).toBe(`${renderPlan(PLAN)}\n## Base commit\n\n- ${base}\n`);
+  });
+});
+
+describe("readPlan", () => {
+  it("reads back the test list and the base commit from PLAN.md as renderPlan writes it, and nothing else", () => {
+    const base = "b".repeat(40);
+    expect(readPlan(renderPlan(PLAN, base))).toEqual({ tests: PLAN.tests, base });
+    expect(readPlan(renderPlan({ ...PLAN, tests: [{ name: "a **bold** name (AC9) here", criterion: "AC1", failure: "x" }] }))).toEqual({
+      tests: [{ name: "a **bold** name (AC9) here", criterion: "AC1", failure: "x" }],
+      base: undefined,
+    });
+
+    // Nothing from text renderPlan could not have written.
+    expect(readPlan("# Plan\n\nJust build it.\n")).toBeUndefined();
+    const plan = renderPlan(PLAN, "c".repeat(40));
+    expect(readPlan(plan.replace("1. **", "3. **"))).toBeUndefined();
+    expect(readPlan(plan.replace("- cccc", "- main cccc"))).toBeUndefined();
   });
 });

@@ -150,7 +150,7 @@ function describeRed(results: TestResults): string {
  * The repository's config in the clone, or undefined when it has none. Read
  * like every file of the clone: without following a link, and bounded.
  */
-async function readConfig(workspace: string): Promise<{ readonly ok: true; readonly value: RepoConfig | undefined } | { readonly ok: false; readonly error: string }> {
+export async function readConfig(workspace: string): Promise<{ readonly ok: true; readonly value: RepoConfig | undefined } | { readonly ok: false; readonly error: string }> {
   const path = join(workspace, CONFIG_FILE);
   try {
     const stats = await lstat(path);
