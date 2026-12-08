@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deleteIssueBranch, openPullRequest } from "../src/index.js";
+import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, openPullRequest } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const API = "https://api.github.com/repos/acme/shop";
@@ -20,6 +20,10 @@ function fakeGitHub(routes: Record<string, { status: number; body?: unknown }>) 
 }
 
 describe("openPullRequest", () => {
+  it("asks for pull_requests: write and contents: read, without which GitHub cannot read the branch (\"not all refs are readable\")", () => {
+    expect(PULL_REQUEST_PERMISSIONS).toEqual({ pull_requests: "write", contents: "read" });
+  });
+
   it("opens the pull request from the issue's branch, with the marker after its body", async () => {
     const github = fakeGitHub({
       [OPEN]: { status: 200, body: [] },

@@ -11,6 +11,9 @@ import { branchFor } from "./push.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
+/** The permissions opening the pull request needs. */
+export const PULL_REQUEST_PERMISSIONS = { pull_requests: "write" } as const;
+
 /** What the pull request says, and who wrote it. */
 export interface PullRequestText {
   readonly issue: number;
