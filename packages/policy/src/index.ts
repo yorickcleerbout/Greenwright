@@ -4,3 +4,5 @@ export type { IgnoredRequest, Layer, Limits, MergeResult, TddEnforcement } from 
 export { mergeLimits } from "./merge-limits.js";
 export { tightenAllowlist, tightenGate, tightenLevel, tightenMaximum, tightenProtectedList } from "./tighten.js";
 export type { Tightened } from "./types.js";
+export { MAX_FILES_PER_MANIFEST, MAX_FILE_LENGTH, parseManifest } from "./manifest.js";
+export type { FileMode, Manifest, ManifestFile } from "./manifest.js";
