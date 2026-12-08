@@ -28,6 +28,11 @@ describe("buildRequest", () => {
     }
   });
 
+  it("says what to do when a red test passes before any change: keep it, and never change production code to make it fail", () => {
+    expect(BUILD_SYSTEM).toContain("If the test passes before any change, the behaviour is already there: keep the test and change no production code;");
+    expect(BUILD_SYSTEM).toContain("Never change production code to make a red test fail.");
+  });
+
   it("says which phase to do in its own fixed words, so each phase gets its own rules", () => {
     expect(partsOf(STEP).instructions).toContain("Do the red phase of cycle 1");
     expect(partsOf({ ...STEP, phase: "green" }).instructions).toContain("Do the green phase of cycle 1");

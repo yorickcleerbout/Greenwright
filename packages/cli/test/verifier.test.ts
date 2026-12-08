@@ -80,6 +80,15 @@ describe("verifyPhase", () => {
     expect(await readFile(join(folders.workspace, "src", "discount.test.js"), "utf8")).toBe(RED.files[0] && "content" in RED.files[0] ? RED.files[0].content : "");
   });
 
+  it("accepts a red commit that changes only tests and whose new test passes already, saying the cycle needs no green commit", async () => {
+    const { deps } = fakeRuntime(0, report(SAVE10_PASSES));
+    const verdict = await verifyPhase(deps, request("red", RED, { before: BEFORE }));
+    expect(verdict).toMatchObject({ accepted: true, problems: [], failing: [], covered: ["discount.test.js › SAVE10"] });
+    expect(verdict.notes).toEqual([
+      "the new test discount.test.js › SAVE10 passes without a change to production code: the behaviour is already there, so this cycle needs no green commit",
+    ]);
+  });
+
   it("refuses a commit that breaks its phase's rules before running anything, and undoes it", async () => {
     const { deps, calls } = fakeRuntime(0, report());
     const verdict = await verifyPhase(deps, request("red", GREEN));

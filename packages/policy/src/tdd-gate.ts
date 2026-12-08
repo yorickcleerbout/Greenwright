@@ -114,6 +114,8 @@ export interface PhaseRunContext {
   readonly expectedFailure?: string;
   /** Green: the tests the cycle's red commit made fail, which must now pass. */
   readonly cycleTests?: readonly string[];
+  /** Red: whether the commit changes only tests (tdd.test_paths), and no production code. */
+  readonly testOnly?: boolean;
 }
 
 /** Problems refuse the commit; notes go to the builder and the reviewers. For red, `failing` names the cycle's new failing tests. */
@@ -121,6 +123,8 @@ export interface PhaseVerdict {
   readonly problems: readonly string[];
   readonly notes: readonly string[];
   readonly failing: readonly string[];
+  /** Red: new tests that pass without a change to production code; the cycle then needs no green commit. Only when there are some. */
+  readonly covered?: readonly string[];
 }
 
 /**
@@ -128,7 +132,8 @@ export interface PhaseVerdict {
  *
  * - red: the cycle's test fails, on an assertion (a JUnit <failure>), not on
  *   an error such as a missing function; and every test that passed before
- *   still passes. Whether the failure looks like the plan's expected failure
+ *   still passes. A commit that changes only tests, whose new test passes,
+ *   is accepted as `covered`: the behaviour is already there. Whether the failure looks like the plan's expected failure
  *   is a note for the builder and the reviewers, not a refusal: the plan's
  *   words are a model's description, not a pattern.
  * - green and refactor: every test passes, and for green, the tests the red
@@ -185,6 +190,19 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       }
     }
   }
+  // A new test that passes in a run that passes, in a commit that changes
+  // only tests: the behaviour is already there (an earlier cycle's green
+  // commit often does more than its own test asks). The test stays, as
+  // proof; the cycle needs no green commit; the reviewers are told.
+  const known = new Set((context.before ?? []).map((test) => test.name));
+  const covered = context.before === undefined ? [] : tests.filter((test) => test.outcome === "passed" && !known.has(test.name)).map((test) => test.name);
+  if (failing.length === 0 && problems.length === 0 && run.passed && context.testOnly === true && covered.length > 0) {
+    const named = covered.join(", ");
+    notes.push(
+      `the new test${covered.length === 1 ? "" : "s"} ${named} pass${covered.length === 1 ? "es" : ""} without a change to production code: the behaviour is already there, so this cycle needs no green commit`,
+    );
+    return { problems, notes, failing: [], covered };
+  }
   // Nothing failed on an assertion, and nothing above says why: tell the
   // builder what the run shows, so its next attempt can do something about it.
   if (failing.length === 0 && problems.length === 0) {
@@ -239,5 +257,5 @@ function whyNothingFails(passed: boolean, tests: readonly TddTest[], before: rea
   if (!passed) {
     return "no test fails on an assertion, but the run failed: a test file probably did not load (an import, syntax or type error); the test output says why";
   }
-  return "no test fails: the new test passes already, so it does not show that the change is needed; it must fail on an assertion before the change is made";
+  return "no test fails: the new test passes already, and this commit changes production code too; a red commit's stubs may not make its test pass (when the behaviour is already there, change only tests)";
 }

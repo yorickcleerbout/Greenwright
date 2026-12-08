@@ -19,7 +19,7 @@ describe("checkPhaseRun: red", () => {
 
   it("refuses a run where nothing fails, and says why it might be: the new test passes, it did not run, or a test file did not load", () => {
     expect(checkPhaseRun("red", { passed: true, tests: [...BEFORE, { ...NEW_FAILING, outcome: "passed" }] }, { before: BEFORE }).problems).toEqual([
-      "no test fails: the new test passes already, so it does not show that the change is needed; it must fail on an assertion before the change is made",
+      "no test fails: the new test passes already, and this commit changes production code too; a red commit's stubs may not make its test pass (when the behaviour is already there, change only tests)",
     ]);
     expect(checkPhaseRun("red", { passed: true, tests: BEFORE }, { before: BEFORE }).problems).toEqual([
       "no new test ran: the test runner did not find the cycle's test, or could not load its file (is it where this repository's test runner looks for tests?); the test output says more",
@@ -27,6 +27,16 @@ describe("checkPhaseRun: red", () => {
     expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, { ...NEW_FAILING, outcome: "passed" }] }, { before: BEFORE }).problems).toEqual([
       "no test fails on an assertion, but the run failed: a test file probably did not load (an import, syntax or type error); the test output says why",
     ]);
+  });
+
+  it("accepts a commit that changes only tests, whose new test passes already: the behaviour is there, and the cycle needs no green commit", () => {
+    const covered: TddTest = { name: NEW_FAILING.name, outcome: "passed" };
+    expect(checkPhaseRun("red", { passed: true, tests: [...BEFORE, covered] }, { before: BEFORE, testOnly: true, expectedFailure: EXPECTED })).toEqual({
+      problems: [],
+      notes: ["the new test discount › SAVE10 takes 10% off passes without a change to production code: the behaviour is already there, so this cycle needs no green commit"],
+      failing: [],
+      covered: ["discount › SAVE10 takes 10% off"],
+    });
   });
 
   it("refuses a test that ends in an error, such as a missing function, instead of an assertion failure", () => {

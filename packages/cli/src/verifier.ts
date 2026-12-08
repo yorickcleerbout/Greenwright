@@ -4,7 +4,7 @@
 // the whole suite in a fresh verifier sandbox (no network, the code
 // read-only, results only through /outputs), then what the run shows. A
 // refused commit is undone, and the builder gets the reasons as feedback.
-import { checkPhaseChanges, checkPhaseRun, type Manifest, type PhaseRunContext, type TddPhase, type TddRules, type TddTest } from "@greenwright/policy";
+import { checkPhaseChanges, checkPhaseRun, isTestPath, type Manifest, type PhaseRunContext, type TddPhase, type TddRules, type TddTest } from "@greenwright/policy";
 import { applyManifest } from "./apply-manifest.js";
 import { runSuite, type TestPlan, type TestRunDeps } from "./tests.js";
 
@@ -28,6 +28,8 @@ export interface Verdict {
   readonly notes: readonly string[];
   /** Red: the cycle's new failing tests, which green must make pass. */
   readonly failing: readonly string[];
+  /** Red: new tests that already pass, in a commit that changes only tests; the cycle needs no green commit. Only when there are some. */
+  readonly covered?: readonly string[];
   /** The tests of the run, when there was one with a report: the next phase's "before". */
   readonly tests: readonly TddTest[] | undefined;
   /** For the builder's next attempt: the problems and notes as plain text; empty when there is nothing to say. */
@@ -70,12 +72,14 @@ export async function verifyPhase(deps: TestRunDeps, request: VerifyRequest): Pr
     return refuse([`the tests gave no result: ${ran.error}`]);
   }
   const tests = ran.value.report;
-  const verdict = checkPhaseRun(request.phase, { passed: ran.value.results.passed, ...(tests === undefined ? {} : { tests }) }, request.context);
+  // Whether the commit changes only tests: then a new test that passes means the behaviour is already there.
+  const testOnly = request.manifest.files.every((file) => isTestPath(file.path, request.rules.testPaths));
+  const verdict = checkPhaseRun(request.phase, { passed: ran.value.results.passed, ...(tests === undefined ? {} : { tests }) }, { ...request.context, testOnly });
   if (verdict.problems.length > 0) {
     await applied.value.undo();
     return refuse(verdict.problems, verdict.notes, tests, ran.value.output);
   }
-  return { accepted: true, problems: [], notes: verdict.notes, failing: verdict.failing, tests, feedback: "" };
+  return { accepted: true, problems: [], notes: verdict.notes, failing: verdict.failing, ...(verdict.covered === undefined ? {} : { covered: verdict.covered }), tests, feedback: "" };
 }
 
 /**
