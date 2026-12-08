@@ -11,9 +11,12 @@
 // - Lockfiles change only through a dependency install (Section 8.7), never
 //   from the builder directly.
 // - Only text: binary content, or text that is not valid Unicode, is refused.
+// - No secrets: any line that looks like a credential refuses the commit
+//   (secrets.ts).
 // Pure: no I/O, never throws.
 import { matchesGlob } from "./glob.js";
 import type { Manifest } from "./manifest.js";
+import { findSecrets } from "./secrets.js";
 
 /** What is always protected; a repository's policy.protected_paths come on top. */
 export const DEFAULT_PROTECTED_PATHS: readonly string[] = [".github/workflows/**", ".github/actions/**", ".greenwright/**", "CODEOWNERS", ".gitmodules", ".gitattributes"];
@@ -56,5 +59,5 @@ export function checkManifest(manifest: Manifest, policy: DiffPolicy): readonly 
       }
     }
   }
-  return problems;
+  return [...problems, ...findSecrets(manifest)];
 }
