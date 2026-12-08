@@ -57,6 +57,13 @@ describe("parseRepoConfig", () => {
     expect(parseRepoConfig("version: 1\ntdd:\n  report: exit-code")).toEqual({ ok: true, value: { version: 1, tdd: { report: "exit-code" } } });
   });
 
+  it("accepts which files are tests, and how many production lines a red commit may add as stubs", () => {
+    expect(parseRepoConfig('version: 1\ntdd:\n  test_paths: ["**/*.test.ts", "tests/**"]\n  max_stub_lines: 10')).toEqual({
+      ok: true,
+      value: { version: 1, tdd: { test_paths: ["**/*.test.ts", "tests/**"], max_stub_lines: 10 } },
+    });
+  });
+
   describe("reports each problem with the path of the offending key", () => {
     it.each([
       ["a budget that is not a number", "budgets:\n  max_cost_usd_per_issue: forty", "budgets.max_cost_usd_per_issue"],
@@ -73,6 +80,10 @@ describe("parseRepoConfig", () => {
       ["an empty argument", 'commands:\n  test: [npm, ""]', "commands.test.1"],
       ["an argument with a line break", 'commands:\n  test: [npm, "a\\nb"]', "commands.test.1"],
       ["an argument with a NUL character", 'commands:\n  test: [npm, "a\\0b"]', "commands.test.1"],
+      ["no test paths at all", "tdd:\n  test_paths: []", "tdd.test_paths"],
+      ["an empty test path", 'tdd:\n  test_paths: [""]', "tdd.test_paths.0"],
+      ["a negative number of stub lines", "tdd:\n  max_stub_lines: -1", "tdd.max_stub_lines"],
+      ["a fractional number of stub lines", "tdd:\n  max_stub_lines: 2.5", "tdd.max_stub_lines"],
     ])("%s", (_description, settings, path) => {
       expect(parseRepoConfig(`version: 1\n${settings}`)).toMatchObject({ ok: false, errors: [{ path }] });
     });
