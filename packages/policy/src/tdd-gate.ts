@@ -123,6 +123,101 @@ export interface PhaseVerdict {
   readonly failing: readonly string[];
 }
 
+/**
+ * Whether a phase's test run shows what the phase must show (Section 6.1).
+ *
+ * - red: the cycle's test fails, on an assertion (a JUnit <failure>), not on
+ *   an error such as a missing function; and every test that passed before
+ *   still passes. Whether the failure looks like the plan's expected failure
+ *   is a note for the builder and the reviewers, not a refusal: the plan's
+ *   words are a model's description, not a pattern.
+ * - green and refactor: every test passes, and for green, the tests the red
+ *   commit made fail are still there and pass.
+ *
+ * Without a report (tdd.report: exit-code), only "fails" or "passes" can be
+ * checked, and the note says so.
+ */
 export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunContext): PhaseVerdict {
-  return { problems: [], notes: [], failing: [] };
+  const problems: string[] = [];
+  const notes: string[] = [];
+  const tests = run.tests;
+
+  if (tests === undefined) {
+    if (phase === "red") {
+      if (run.passed) problems.push("the tests pass: the cycle's test must fail before the change is made");
+      notes.push("with tdd.report: exit-code, the verifier cannot tell which test failed, or an assertion failure from an error");
+    } else if (!run.passed) {
+      problems.push("the tests do not pass");
+    }
+    return { problems, notes, failing: [] };
+  }
+
+  if (phase !== "red") {
+    for (const test of tests) {
+      if (test.outcome === "failed" || test.outcome === "errored") {
+        problems.push(test.message === undefined ? `${test.name} fails` : `${test.name} fails: "${test.message}"`);
+      }
+    }
+    if (phase === "green") {
+      for (const name of context.cycleTests ?? []) {
+        const found = tests.find((test) => test.name === name);
+        if (found === undefined) problems.push(`the cycle's test ${name} is not in the run any more`);
+        // A failing one is named above already; a skipped one proves nothing.
+        else if (found.outcome === "skipped") problems.push(`the cycle's test ${name} is skipped`);
+      }
+    }
+    // An exit code that says "failed" with a report that names no failure is still a failure.
+    if (problems.length === 0 && !run.passed) problems.push("the tests do not pass");
+    return { problems, notes, failing: [] };
+  }
+
+  const passedBefore = new Set((context.before ?? []).filter((test) => test.outcome === "passed").map((test) => test.name));
+  const failing: TddTest[] = [];
+  for (const test of tests) {
+    if (test.outcome === "errored") {
+      const said = test.message === undefined ? "" : ` ("${test.message}")`;
+      problems.push(`${test.name} ends in an error, not an assertion failure${said}: add a declaration-only stub so it fails on its assertion`);
+    } else if (test.outcome === "failed") {
+      if (passedBefore.has(test.name)) {
+        problems.push(`${test.name} passed before this commit and fails now: a red commit may not break existing tests`);
+      } else {
+        failing.push(test);
+      }
+    }
+  }
+  if (failing.length === 0 && !problems.some((problem) => problem.includes("passed before"))) {
+    problems.push("no test fails: the cycle's test must fail on an assertion before the change is made");
+  }
+  if (problems.length === 0 && context.expectedFailure !== undefined) {
+    const note = compareFailure(failing, context.expectedFailure);
+    if (note !== undefined) notes.push(note);
+  }
+  return { problems, notes, failing: failing.map((test) => test.name) };
+}
+
+/**
+ * A note when no new failure looks like `expected`: when one says every
+ * number and quoted text the expected failure names ("45" and "50" in "total
+ * equals 45.00 but was 50.00"). An expected failure that names none cannot be
+ * compared, and gets no note.
+ */
+function compareFailure(failing: readonly TddTest[], expected: string): string | undefined {
+  const salient = [...expected.matchAll(/"([^"]+)"|'([^']+)'|(\d+(?:\.\d+)?)/g)].map((match) => match[1] ?? match[2] ?? normalNumber(match[3] ?? ""));
+  if (salient.length === 0) {
+    return undefined;
+  }
+  const said = failing.map((test) => test.message).filter((message): message is string => message !== undefined);
+  if (said.length === 0) {
+    return "the failure's message is not in the report, so it was not compared with the expected failure";
+  }
+  const agrees = said.some((message) => {
+    const numbers = new Set([...message.matchAll(/\d+(?:\.\d+)?/g)].map((match) => normalNumber(match[0])));
+    return salient.every((token) => numbers.has(token) || message.includes(token));
+  });
+  return agrees ? undefined : `the new test fails with "${said[0] ?? ""}", which does not look like the expected failure "${expected}"`;
+}
+
+/** A number as text without meaningless zeros, so "45.00" and "45" are the same. */
+function normalNumber(text: string): string {
+  return text === "" ? "" : String(Number(text));
 }
