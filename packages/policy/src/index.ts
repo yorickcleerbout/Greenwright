@@ -7,3 +7,5 @@ export type { Tightened } from "./types.js";
 export { MAX_FILES_PER_MANIFEST, MAX_FILE_LENGTH, parseManifest } from "./manifest.js";
 export type { FileMode, Manifest, ManifestFile } from "./manifest.js";
 export { matchesGlob } from "./glob.js";
+export { DEFAULT_PROTECTED_PATHS, checkManifest } from "./diff-policy.js";
+export type { DiffPolicy } from "./diff-policy.js";
