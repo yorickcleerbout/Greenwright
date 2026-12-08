@@ -113,6 +113,41 @@ describe("agentLoop", () => {
   });
 });
 
+describe("agentLoop for the builder", () => {
+  const WRITES = message("tool_use", [
+    { type: "tool_use", id: "toolu_1", name: "write_file", input: { path: "src/discount.js", content: "export const SAVE10 = 0.1;\n" } },
+    { type: "tool_use", id: "toolu_2", name: "read_file", input: { path: "src/discount.js" } },
+  ]);
+
+  it("offers the writing tools too, and answers with the files the builder changed, leaving the disk alone", async () => {
+    const proxy = fakeFetch([
+      { status: 200, body: WRITES },
+      { status: 200, body: FINAL },
+    ]);
+    const output = await agentLoop({ input: { token: TOKEN, request: REQUEST, tools: "build" }, modelUrl: MODEL_URL, root, fetchImpl: proxy.fetchImpl });
+
+    expect(output).toEqual({
+      status: 200,
+      body: FINAL,
+      turns: 2,
+      changes: [{ path: "src/discount.js", mode: "100644", content: "export const SAVE10 = 0.1;\n" }],
+    });
+    expect((proxy.requests[0]?.body.tools as { name: string }[]).map((tool) => tool.name)).toEqual([
+      "list_files",
+      "read_file",
+      "search",
+      "write_file",
+      "edit_file",
+      "delete_file",
+    ]);
+    expect((proxy.requests[1]?.body.messages as { content: unknown }[]).at(-1)?.content).toEqual([
+      { type: "tool_result", tool_use_id: "toolu_1", content: "Wrote src/discount.js.", is_error: false },
+      { type: "tool_result", tool_use_id: "toolu_2", content: "1\texport const SAVE10 = 0.1;", is_error: false },
+    ]);
+    await expect(readFile(join(root, "src", "discount.js"), "utf8")).rejects.toThrow();
+  });
+});
+
 describe("the agent loop as a program in the sandbox", () => {
   let server: Server | undefined;
   afterEach(() => {

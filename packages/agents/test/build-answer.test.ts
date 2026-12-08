@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { parseBuildAnswer } from "../src/index.js";
+
+/** A finished Messages response whose answer is `text`. */
+const answer = (text: string) => ({ type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text }] });
+const json = (value: unknown) => answer(JSON.stringify(value));
+
+describe("parseBuildAnswer", () => {
+  it.each([
+    ["red", "test(red): SAVE10 takes 10% off"],
+    ["green", "feat(green): SAVE10 takes 10% off"],
+    ["green", "fix(green): totals round to cents"],
+    ["refactor", "refactor: one place for the discount rules"],
+  ] as const)("reads the %s phase's message", (phase, message) => {
+    expect(parseBuildAnswer(json({ message }), phase)).toEqual({ ok: true, value: { message } });
+  });
+
+  it("cleans the message: invisible characters out, line breaks as \\n, no white space at the end", () => {
+    expect(parseBuildAnswer(json({ message: "test(red): SAVE10​ takes 10% off\r\n\r\nWhy.\n\n " }), "red")).toEqual({
+      ok: true,
+      value: { message: "test(red): SAVE10 takes 10% off\n\nWhy." },
+    });
+  });
+
+  it("refuses a message without the phase's prefix", () => {
+    expect(parseBuildAnswer(json({ message: "feat(green): SAVE10 takes 10% off" }), "red")).toEqual({
+      ok: false,
+      error: 'the commit message of a red phase must start with "test(red): "',
+    });
+    expect(parseBuildAnswer(json({ message: "test(red): SAVE10" }), "green")).toEqual({
+      ok: false,
+      error: 'the commit message of a green phase must start with "feat(green): " or "fix(green): "',
+    });
+  });
+
+  it("refuses a first line longer than 72 characters", () => {
+    expect(parseBuildAnswer(json({ message: `test(red): ${"x".repeat(62)}` }), "red")).toEqual({
+      ok: false,
+      error: "the commit message's first line is longer than 72 characters",
+    });
+  });
+
+  it("refuses any other answer, saying where without repeating it", () => {
+    expect(parseBuildAnswer(json({ message: "test(red): x", push: "main" }), "red")).toEqual({
+      ok: false,
+      error: "the model's answer is not in the expected form (at the answer)",
+    });
+    expect(parseBuildAnswer(json({ message: "" }), "red")).toMatchObject({ ok: false, error: expect.stringContaining("at message") });
+    expect(parseBuildAnswer(answer("Done!"), "red")).toEqual({ ok: false, error: "the model's answer is not one JSON object" });
+  });
+});

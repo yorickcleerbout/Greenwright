@@ -12,4 +12,7 @@ export type { Plan, PlanAnswer, PlannedTest } from "./plan-answer.js";
 export type { AcceptanceCriterion, Spec, SpecAnswer } from "./spec-answer.js";
 export { cleanText, oneLine, plainMarkdown } from "./text.js";
 export { parseIntakeAnswer } from "./intake-answer.js";
-export type { IntakeAnswer, IntakeDecision } from "./intake-answer.js";
+export type { IntakeAnswer, IntakeDecision } from "./intake-answer.js";export { BUILD_MAX_FEEDBACK, BUILD_MAX_TOKENS, BUILD_SYSTEM, buildRequest } from "./build-request.js";
+export type { BuildPhase, BuildStep } from "./build-request.js";
+export { parseBuildAnswer } from "./build-answer.js";
+export type { BuildAnswer } from "./build-answer.js";

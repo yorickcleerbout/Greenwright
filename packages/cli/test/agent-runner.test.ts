@@ -57,4 +57,23 @@ describe("runAgent", () => {
     const { deps } = fakeRuntime(stdout, outcome);
     expect(await runAgent(deps, agent, ACCESS, REQUEST)).toEqual({ ok: false, error });
   });
+
+  it("runs the builder's loop with the writing tools, the code still read-only, and hands back the files it changed", async () => {
+    const changes = [{ path: "src/discount.js", mode: "100644", content: "export const SAVE10 = 0.1;\n" }];
+    const { deps, calls } = fakeRuntime(JSON.stringify({ status: 200, body: FINAL, turns: 7, changes }));
+    const builder = { profile: "builder" as const, workspace: WORKSPACE, limits: { maxTurns: 40, readBudget: 500_000 } };
+
+    expect(await runAgent(deps, builder, ACCESS, REQUEST)).toEqual({ ok: true, value: { body: FINAL, turns: 7, changes } });
+    const args = calls[0]?.args ?? [];
+    expect(args.join(" ")).toContain("--name greenwright-builder-00000001");
+    expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toHaveLength(1);
+    expect(args.filter((_arg, index) => args[index - 1] === "--mount")[0]).toMatch(/,target=\/workspace,readonly$/);
+    expect(JSON.parse(calls[0]?.input ?? "{}")).toEqual({ token: ACCESS.token, request: REQUEST, limits: builder.limits, tools: "build" });
+  });
+
+  it("reports a builder's run that came back without its changes", async () => {
+    const { deps } = fakeRuntime(JSON.stringify({ status: 200, body: FINAL, turns: 7 }));
+    const builder = { profile: "builder" as const, workspace: WORKSPACE, limits: { maxTurns: 40, readBudget: 500_000 } };
+    expect(await runAgent(deps, builder, ACCESS, REQUEST)).toEqual({ ok: false, error: "the builder sandbox printed something unexpected" });
+  });
 });
