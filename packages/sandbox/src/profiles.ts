@@ -51,7 +51,10 @@ export const PROFILES = {
   planner: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
   // No agent runs here, and no model can be reached: only the registries.
   install: { network: "egress-proxy", workspace: "none", dependencies: "read-write", outputs: "none" },
-  // The only profile that may change the code.
-  builder: { network: "model-proxy", workspace: "read-write", dependencies: "read-only", outputs: "none" },
+  // Reads the code like the planner. Its changes stay in the agent loop's
+  // memory and leave as a commit manifest (ADR-0018): it writes nothing to
+  // the host, and runs nothing, so it needs no dependencies. The verifier
+  // runs the tests on what it wrote.
+  builder: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
   reviewer: { network: "model-proxy", workspace: "read-only", dependencies: "none", outputs: "none" },
 } as const satisfies Record<ProfileName, Profile>;
