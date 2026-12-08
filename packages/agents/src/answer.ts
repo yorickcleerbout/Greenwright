@@ -51,8 +51,39 @@ export function readJsonAnswer(response: unknown): JsonAnswer {
   }
 }
 
-/** Where a schema refused the answer: a path, never what the answer says. */
+/**
+ * Where a schema refused the answer, and what was wrong there, in
+ * Greenwright's own words: a limit, a missing field, keys that were not asked
+ * for. Never what the answer says, not even the names of its keys.
+ * The words go to the status comment, and to the model when it tries again.
+ */
 export function formError(error: z.ZodError): string {
-  const where = error.issues[0]?.path.join(".") || "the answer";
-  return `the model's answer is not in the expected form (at ${where})`;
+  const issue = error.issues[0];
+  const where = issue?.path.map(String).join(".") || "the answer";
+  return `the model's answer is not in the expected form (at ${where}: ${issue === undefined ? "not valid" : describe(issue)})`;
+}
+
+/** What `issue` found wrong, without the value it found. */
+function describe(issue: z.core.$ZodIssue): string {
+  switch (issue.code) {
+    case "too_big":
+    case "too_small": {
+      const most = issue.code === "too_big";
+      const limit = Number(most ? issue.maximum : issue.minimum);
+      const unit = issue.origin === "string" ? "character" : issue.origin === "array" ? "item" : "";
+      return `${most ? "at most" : "at least"} ${limit}${unit === "" ? "" : ` ${unit}${limit === 1 ? "" : "s"}`}`;
+    }
+    case "invalid_type":
+      // A missing field reads as undefined; anything else is the wrong kind of value.
+      return issue.input === undefined ? "missing" : `not ${issue.expected === "int" ? "a whole number" : `a ${issue.expected}`}`;
+    case "unrecognized_keys":
+      // Counted, not named: a key is text the model wrote.
+      return `${issue.keys.length} ${issue.keys.length === 1 ? "key that was" : "keys that were"} not asked for`;
+    case "invalid_format":
+      return "not in the form asked for";
+    case "invalid_value":
+      return "not one of the values asked for";
+    default:
+      return "not valid";
+  }
 }
