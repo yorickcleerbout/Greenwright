@@ -17,9 +17,15 @@ describe("checkPhaseRun: red", () => {
     });
   });
 
-  it("refuses a run where nothing fails", () => {
+  it("refuses a run where nothing fails, and says why it might be: the new test passes, it did not run, or a test file did not load", () => {
     expect(checkPhaseRun("red", { passed: true, tests: [...BEFORE, { ...NEW_FAILING, outcome: "passed" }] }, { before: BEFORE }).problems).toEqual([
-      "no test fails: the cycle's test must fail on an assertion before the change is made",
+      "no test fails: the new test passes already, so it does not show that the change is needed; it must fail on an assertion before the change is made",
+    ]);
+    expect(checkPhaseRun("red", { passed: true, tests: BEFORE }, { before: BEFORE }).problems).toEqual([
+      "no new test ran: the test runner did not find the cycle's test, or could not load its file (is it where this repository's test runner looks for tests?); the test output says more",
+    ]);
+    expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, { ...NEW_FAILING, outcome: "passed" }] }, { before: BEFORE }).problems).toEqual([
+      "no test fails on an assertion, but the run failed: a test file probably did not load (an import, syntax or type error); the test output says why",
     ]);
   });
 
@@ -27,7 +33,6 @@ describe("checkPhaseRun: red", () => {
     const errored: TddTest = { name: "discount › SAVE10 takes 10% off", outcome: "errored", message: "TypeError: discount is not a function" };
     expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, errored] }, { before: BEFORE }).problems).toEqual([
       'discount › SAVE10 takes 10% off ends in an error, not an assertion failure ("TypeError: discount is not a function"): add a declaration-only stub so it fails on its assertion',
-      "no test fails: the cycle's test must fail on an assertion before the change is made",
     ]);
   });
 
