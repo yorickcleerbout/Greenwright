@@ -82,6 +82,8 @@ type FakeComment = { id: number; body: string; user: { login: string }; created_
 
 /** What the fake repository holds besides the issue list. */
 interface World {
+  /** Who wrote each issue, as reading the issue says; dana unless set. */
+  authors?: Record<number, string>;
   /** Who added the label to each issue; tara (triage) unless set. */
   labelledBy?: Record<number, string>;
   /** Comments already on each issue. */
@@ -178,7 +180,11 @@ function fakeWorld(script: Answer[], world: World = {}) {
       const single = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)$/.exec(url);
       if (single !== null && method === "GET") {
         return bearer === READ_TOKEN
-          ? reply(200, { ...issue(Number(single[1])), body: world.bodies?.[Number(single[1])] ?? "Clicking Login does nothing." })
+          ? reply(200, {
+              ...issue(Number(single[1])),
+              user: { login: world.authors?.[Number(single[1])] ?? "dana" },
+              body: world.bodies?.[Number(single[1])] ?? "Clicking Login does nothing.",
+            })
           : reply(401, { message: "Bad credentials" });
       }
 
@@ -785,6 +791,22 @@ agents:
         const shown = /Spec `([0-9a-f]{12})`/.exec(specComment.body)?.[1] ?? "none";
         expect(world.writes.at(-1)?.body).toContain(`\`/wright approve ${shown}\``);
         expect(world.printed).toContain("    #7 spec: a maintainer must approve this spec: the issue's author cannot write to the repository");
+      });
+    });
+
+    describe("with the real build agent (Section 5.4)", () => {
+      it("builds a spec that needs no approval on its own run, from the base commit the plan names", async () => {
+        const proxies = fakeProxies();
+        await writeHostConfig({ specApproval: false, extra: MODELS + PROXIES });
+        // A maintainer's own issue, in a repository that does not ask for the gate: the spec goes straight to build.
+        const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { repoConfig: "version: 1\n", authors: { 7: "wanda" } });
+        await runWatch({ ...world.deps, env: { ANTHROPIC_API_KEY: API_KEY }, startProxies: proxies.start, run: intakeSandbox().run }, OPTIONS);
+
+        expect(proxies.grants.map((grant) => grant.agent)).toEqual(["intake", "spec-writer-planner", "builder"]);
+        expect(world.printed).toEqual(expect.arrayContaining([expect.stringMatching(/^ {4}#7 build: cloned acme\/shop at 0a1b2c3, the base of spec [0-9a-f]{12}$/)]));
+        // The fake clone holds no project, so the build stops there, with the build agent's own reason.
+        expect(world.writes.at(-1)?.body).toContain("the build agent failed: ");
+        expect(proxies.revoked).toHaveLength(3);
       });
     });
 
