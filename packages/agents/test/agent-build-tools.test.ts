@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -97,5 +97,66 @@ describe("the builder's tools", () => {
     await tool("edit_file", { path: "src/cart.js", old_text: "sum", new_text: "total" });
     expect((await tool("edit_file", { path: "src/cart.js", old_text: "cart.total", new_text: "cart.sum" })).isError).toBe(false);
     expect(await listChanges(root, changes)).toEqual([]);
+  });
+});
+
+describe("the builder's tools refuse, with an error the model can read", () => {
+  it.each([
+    ["a path that climbs out", "../outside.js", "not a path inside the repository"],
+    ["an absolute path", "/etc/profile", "not a path inside the repository"],
+    ["a path with ./", "./src/x.js", "not a path inside the repository"],
+    ["a path with an empty segment", "src//x.js", "not a path inside the repository"],
+    ["a backslash", "src\\x.js", "not a path inside the repository"],
+    ["git's own files", ".git/hooks/pre-commit", "git's own files cannot be changed"],
+    ["git's own files in another case", "lib/.GIT/config", "git's own files cannot be changed"],
+    ["a folder", "src", "src is a folder"],
+    ["a file inside a file", "package.json/x.js", "package.json is a file"],
+  ])("%s", async (_description, path, error) => {
+    const result = await tool("write_file", { path, content: "x\n" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(error);
+    expect(changes.size).toBe(0);
+  });
+
+  it("a file inside a file it wrote, and a file where it made a folder", async () => {
+    await tool("write_file", { path: "lib/money.js", content: "x\n" });
+    expect((await tool("write_file", { path: "lib/money.js/x.js", content: "x\n" })).text).toContain("lib/money.js is a file");
+    expect((await tool("write_file", { path: "lib", content: "x\n" })).text).toContain("lib is a folder");
+  });
+
+  it("a link, or a path through one", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "greenwright-outside-"));
+    try {
+      // A junction on Windows, which needs no special rights; a symbolic link elsewhere.
+      await symlink(outside, join(root, "src", "elsewhere"), "junction");
+      expect((await tool("write_file", { path: "src/elsewhere/x.js", content: "x\n" })).text).toContain("src/elsewhere is a link");
+      expect((await tool("delete_file", { path: "src/elsewhere" })).text).toContain("src/elsewhere is a link");
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("more files than one commit may hold, and more content than one file may", async () => {
+    for (let index = 0; index < 100; index += 1) {
+      expect((await tool("write_file", { path: `gen/f${index}.js`, content: "x\n" })).isError).toBe(false);
+    }
+    expect(await tool("write_file", { path: "gen/f100.js", content: "x\n" })).toEqual({ isError: true, text: "At most 100 files may change in one commit." });
+    expect((await tool("delete_file", { path: "package.json" })).text).toBe("At most 100 files may change in one commit.");
+    expect((await tool("write_file", { path: "gen/f0.js", content: "y\n" })).isError).toBe(false);
+    expect((await tool("write_file", { path: "gen/f1.js", content: "x".repeat(1_000_001) })).text).toBe("A file may hold at most 1000000 characters.");
+  });
+});
+
+describe("the builder's tools also", () => {
+  it.skipIf(process.platform === "win32")("keep an executable file executable", async () => {
+    await writeFile(join(root, "build.sh"), "#!/bin/sh\n", { mode: 0o755 });
+    await tool("edit_file", { path: "build.sh", old_text: "#!/bin/sh", new_text: "#!/bin/sh\nset -e" });
+    expect(await listChanges(root, changes)).toEqual([{ path: "build.sh", mode: "100755", content: "#!/bin/sh\nset -e\n" }]);
+  });
+
+  it("still write when the run's reading budget is spent, so the builder can finish", async () => {
+    const budget = { readLeft: 0 };
+    expect(await runTool(root, "write_file", { path: "src/x.js", content: "x\n" }, budget, changes)).toEqual({ isError: false, text: "Wrote src/x.js." });
+    expect((await runTool(root, "read_file", { path: "src/x.js" }, budget, changes)).isError).toBe(true);
   });
 });
