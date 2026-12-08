@@ -50,6 +50,9 @@ export interface Workspace {
   remove(): Promise<void>;
 }
 
+/** A full commit id: SHA-1, or SHA-256. */
+const COMMIT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+
 /** A clone of even a large repository's latest commit takes seconds; five minutes is plenty. */
 const CLONE_TIMEOUT_MS = 300_000;
 
@@ -89,6 +92,9 @@ function withoutToken(text: string, token: string): string {
  * folder is removed again, and the error never contains the token. Never throws.
  */
 export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRequest): Promise<{ readonly ok: true; readonly value: Workspace } | { readonly ok: false; readonly error: string }> {
+  if (request.commit !== undefined && !COMMIT_ID.test(request.commit)) {
+    return { ok: false, error: `"${request.commit.slice(0, 80)}" is not a full commit id` };
+  }
   const randomId = deps.randomId ?? (() => randomBytes(4).toString("hex"));
   const runs = join(deps.home, ".greenwright", "runs");
   const dir = join(runs, `${request.repo.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${request.number}-${randomId()}`);
@@ -115,28 +121,31 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
 
     const protocols = deps.protocols ?? ["https"];
     const url = (deps.remoteUrl ?? ((repo: string) => `https://github.com/${repo}.git`))(request.repo);
-    const clone = await deps.run(
-      "git",
-      [
-        // Only the protocols given; no others, whatever the repository asks.
-        "-c",
-        "protocol.allow=never",
-        ...protocols.flatMap((protocol) => ["-c", `protocol.${protocol}.allow=always`]),
-        "clone",
-        // The latest commit of the default branch, nothing else.
-        "--depth",
-        "1",
-        "--single-branch",
-        "--no-tags",
-        "--no-recurse-submodules",
-        // No hooks from a template directory.
-        "--template=",
-        "--quiet",
-        url,
-        workspace,
-      ],
-       { timeoutMs: CLONE_TIMEOUT_MS, env: gitEnv(emptyConfig, request.token) },
-    );
+    // Only the protocols given; no others, whatever the repository asks.
+    const allowed = ["-c", "protocol.allow=never", ...protocols.flatMap((protocol) => ["-c", `protocol.${protocol}.allow=always`])];
+    const env = gitEnv(emptyConfig, request.token);
+    const clone =
+      request.commit === undefined
+        ? await deps.run(
+            "git",
+            [
+              ...allowed,
+              "clone",
+              // The latest commit of the default branch, nothing else.
+              "--depth",
+              "1",
+              "--single-branch",
+              "--no-tags",
+              "--no-recurse-submodules",
+              // No hooks from a template directory.
+              "--template=",
+              "--quiet",
+              url,
+              workspace,
+            ],
+            { timeoutMs: CLONE_TIMEOUT_MS, env },
+          )
+        : await fetchCommit(deps.run, allowed, env, url, workspace, request.commit);
     if (!clone.ok || clone.value.exitCode !== 0 || clone.value.timedOut) {
       await remove();
       const why = clone.ok ? (clone.value.timedOut ? "it took too long" : clone.value.stderr.trim().split("\n").at(-1) ?? "") : clone.error;
@@ -145,7 +154,7 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
 
      const head = await deps.run("git", ["-C", workspace, "rev-parse", "HEAD"], { timeoutMs: 30_000, env: gitEnv(emptyConfig) });
     const commit = head.ok ? head.value.stdout.trim() : "";
-    if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(commit)) {
+    if (!COMMIT_ID.test(commit) || (request.commit !== undefined && commit !== request.commit)) {
       await remove();
       return { ok: false, error: `could not read which commit of ${request.repo} was cloned` };
     }
@@ -154,4 +163,34 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
     await remove();
     return { ok: false, error: `could not prepare a workspace for ${request.repo}: ${withoutToken(error instanceof Error ? error.message : String(error), request.token)}` };
   }
+}
+
+/**
+ * The commit `commit` alone, checked out in a new repository at `workspace`:
+ * an empty repository (no hooks from a template), one shallow fetch of
+ * exactly that commit, and a checkout of what was fetched. GitHub serves a
+ * commit by its id when it is reachable from a branch. Ends with the last
+ * step's outcome, like the clone.
+ */
+async function fetchCommit(
+  run: RunProcess,
+  allowed: readonly string[],
+  env: Readonly<Record<string, string>>,
+  url: string,
+  workspace: string,
+  commit: string,
+): ReturnType<RunProcess> {
+  const steps: (readonly string[])[] = [
+    ["init", "--quiet", "--template=", workspace],
+    [...allowed, "-C", workspace, "fetch", "--depth", "1", "--no-tags", "--no-recurse-submodules", "--quiet", url, commit],
+    ["-C", workspace, "checkout", "--quiet", "--detach", "FETCH_HEAD"],
+  ];
+  let outcome: Awaited<ReturnType<RunProcess>> = { ok: false, error: "git did not run" };
+  for (const args of steps) {
+    outcome = await run("git", args, { timeoutMs: CLONE_TIMEOUT_MS, env });
+    if (!outcome.ok || outcome.value.exitCode !== 0 || outcome.value.timedOut) {
+      return outcome;
+    }
+  }
+  return outcome;
 }
