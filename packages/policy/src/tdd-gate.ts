@@ -185,8 +185,10 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       }
     }
   }
-  if (failing.length === 0 && !problems.some((problem) => problem.includes("passed before"))) {
-    problems.push("no test fails: the cycle's test must fail on an assertion before the change is made");
+  // Nothing failed on an assertion, and nothing above says why: tell the
+  // builder what the run shows, so its next attempt can do something about it.
+  if (failing.length === 0 && problems.length === 0) {
+    problems.push(whyNothingFails(run.passed, tests, context.before));
   }
   if (problems.length === 0 && context.expectedFailure !== undefined) {
     const note = compareFailure(failing, context.expectedFailure);
@@ -220,4 +222,22 @@ function compareFailure(failing: readonly TddTest[], expected: string): string |
 /** A number as text without meaningless zeros, so "45.00" and "45" are the same. */
 function normalNumber(text: string): string {
   return text === "" ? "" : String(Number(text));
+}
+
+/**
+ * Why a red run shows no failing test: the cycle's test did not run (not
+ * found, or its file did not load), or the run failed without any test
+ * failing (a file that did not load, in a runner that reports it as no test
+ * at all), or the new test simply passes.
+ */
+function whyNothingFails(passed: boolean, tests: readonly TddTest[], before: readonly TddTest[] | undefined): string {
+  const known = new Set((before ?? []).map((test) => test.name));
+  const anyNew = before === undefined || tests.some((test) => !known.has(test.name));
+  if (!anyNew) {
+    return "no new test ran: the test runner did not find the cycle's test, or could not load its file (is it where this repository's test runner looks for tests?); the test output says more";
+  }
+  if (!passed) {
+    return "no test fails on an assertion, but the run failed: a test file probably did not load (an import, syntax or type error); the test output says why";
+  }
+  return "no test fails: the new test passes already, so it does not show that the change is needed; it must fail on an assertion before the change is made";
 }
