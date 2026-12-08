@@ -9,7 +9,7 @@ import type { RunAccess } from "@greenwright/core";
 import { checkManifest, parseManifest, type DiffPolicy, type Manifest } from "@greenwright/policy";
 import { runAgent, type AgentRunDeps } from "./agent-runner.js";
 
-/** The phase's manifest (none when a refactor changed nothing), and how many turns the model took. */
+/** The phase's manifest (none when a red or refactor phase changed nothing), and how many turns the model took. */
 export interface BuiltPhase {
   readonly manifest: Manifest | undefined;
   readonly turns: number;
@@ -50,11 +50,12 @@ export async function buildPhase(
     return { ok: false, error: `the builder's answer cannot be used: ${answer.error}` };
   }
 
-  // A refactor may rightly find nothing to improve; a red or green phase
-  // that changed nothing has not done its work.
+  // A refactor may rightly find nothing to improve, and a red phase may find
+  // the cycle's test already in the repository (the build notes that for the
+  // reviewers); a green phase that changed nothing has not done its work.
   const changes = Array.isArray(ran.value.changes) ? ran.value.changes : [];
   if (changes.length === 0) {
-    return step.phase === "refactor"
+    return step.phase !== "green"
       ? { ok: true, value: { manifest: undefined, turns: ran.value.turns } }
       : { ok: false, error: `the builder changed no files in the ${step.phase} phase` };
   }
