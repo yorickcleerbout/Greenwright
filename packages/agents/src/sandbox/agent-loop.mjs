@@ -3,11 +3,16 @@
 //
 // It asks the model through the model proxy, and while the model asks for one
 // of its tools, runs the tool and asks again, until the model answers. The
-// tools only read: they list, read and search the repository's files at
-// /workspace, a read-only mount. Nothing the model asks for is run as a
-// command, and nothing outside the repository can be read: a path is
-// resolved, links included, and refused if it leaves the repository; git's
-// own files are refused too.
+// reading tools list, read and search the repository's files at /workspace,
+// a read-only mount. Nothing the model asks for is run as a command, and
+// nothing outside the repository can be read: a path is resolved, links
+// included, and refused if it leaves the repository; git's own files are
+// refused too.
+//
+// The builder also gets writing tools (ADR-0018). They never touch the disk:
+// every change is kept in memory, the reading tools see the repository with
+// the changes made, and the changes leave the sandbox with the final answer,
+// to become one commit manifest on the host.
 //
 // Plain JavaScript with Node.js built-ins only, so a stock Node.js image runs
 // it with `node --input-type=module -e`; the types are checked through JSDoc.
@@ -73,7 +78,45 @@ export const TOOLS = [
 ];
 
 /** The tools that change files, for the builder only. */
-export const BUILD_TOOLS = /** @type {typeof TOOLS} */ ([]);
+export const BUILD_TOOLS = [
+  {
+    name: "write_file",
+    description: "Writes a whole text file of the repository: creates it, or replaces all of its content. Use edit_file to change part of a file.",
+    input_schema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The file, relative to the repository's root." },
+        content: { type: "string", description: "The file's complete new content." },
+      },
+      required: ["path", "content"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "edit_file",
+    description: "Replaces one piece of text in a file of the repository. old_text must appear exactly once in the file, as written, whitespace included.",
+    input_schema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "The file, relative to the repository's root." },
+        old_text: { type: "string", description: "The text to replace; it must appear exactly once." },
+        new_text: { type: "string", description: "The text to put in its place." },
+      },
+      required: ["path", "old_text", "new_text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_file",
+    description: "Deletes a file of the repository.",
+    input_schema: {
+      type: "object",
+      properties: { path: { type: "string", description: "The file, relative to the repository's root." } },
+      required: ["path"],
+      additionalProperties: false,
+    },
+  },
+];
 
 /** @typedef {"100644" | "100755"} FileMode */
 /** @typedef {{ content: string; mode: FileMode }} WrittenFile */
@@ -89,17 +132,6 @@ export function createChanges() {
   return new Map();
 }
 
-/**
- * The changes as a commit manifest's files.
- *
- * @param {string} root
- * @param {Changes} changes
- * @returns {Promise<ChangedFile[]>}
- */
-export async function listChanges(root, changes) {
-  return [];
-}
-
 /** @typedef {{ isError: boolean; text: string }} ToolAnswer */
 /** @typedef {{ readLeft: number }} ReadBudget */
 
@@ -108,8 +140,9 @@ class ToolError extends Error {}
 
 /**
  * Runs the tool `name` with the model's `input` against the repository at
- * `root`, spending from `budget` what it hands back. Never throws: every
- * problem becomes an error answer the model can read.
+ * `root`, spending from `budget` what a reading tool hands back. The writing
+ * tools exist only when `changes` is given, and change only it. Never
+ * throws: every problem becomes an error answer the model can read.
  *
  * @param {string} root
  * @param {string} name
@@ -119,19 +152,30 @@ class ToolError extends Error {}
  * @returns {Promise<ToolAnswer>}
  */
 export async function runTool(root, name, input, budget, changes) {
+  const writing = changes !== undefined && BUILD_TOOLS.some((tool) => tool.name === name);
   if (budget.readLeft <= 0) {
     return { isError: true, text: "The reading limit for this run is reached. Answer with what you know now." };
   }
   try {
     const args = /** @type {Record<string, unknown>} */ (typeof input === "object" && input !== null ? input : {});
     const realRoot = await realpath(root);
+    const seen = changes ?? createChanges();
     let text;
     if (name === "list_files") {
-      text = await listFiles(realRoot, optionalString(args, "path"));
+      text = await listFiles(realRoot, optionalString(args, "path"), seen);
     } else if (name === "read_file") {
-      text = await readFileTool(realRoot, requiredString(args, "path"), optionalLine(args, "start_line"), optionalLine(args, "end_line"));
+      text = await readFileTool(realRoot, requiredString(args, "path"), optionalLine(args, "start_line"), optionalLine(args, "end_line"), seen);
     } else if (name === "search") {
-      text = await search(realRoot, requiredString(args, "text"), optionalString(args, "path"));
+      text = await search(realRoot, requiredString(args, "text"), optionalString(args, "path"), seen);
+    } else if (writing && name === "write_file") {
+      return { isError: false, text: await writeFileTool(realRoot, requiredString(args, "path"), requiredString(args, "content"), seen) };
+    } else if (writing && name === "edit_file") {
+      return {
+        isError: false,
+        text: await editFileTool(realRoot, requiredString(args, "path"), requiredString(args, "old_text"), requiredString(args, "new_text"), seen),
+      };
+    } else if (writing && name === "delete_file") {
+      return { isError: false, text: await deleteFileTool(realRoot, requiredString(args, "path"), seen) };
     } else {
       throw new ToolError(`There is no tool named ${String(name).slice(0, 50)}.`);
     }
@@ -212,18 +256,57 @@ function escapes(root, path) {
 }
 
 /**
+ * The key a path has among the changes: relative to the repository's root,
+ * with "/", worked out from the text alone (no links followed).
+ *
  * @param {string} root
  * @param {string} path
  */
-async function listFiles(root, path) {
-  const { real, shown } = await inside(root, path);
-  if (!(await stat(real)).isDirectory()) {
-    throw new ToolError(`${shown} is not a folder.`);
+function keyOf(root, path) {
+  return relative(root, resolve(root, path)).split(sep).join("/");
+}
+
+/**
+ * Whether `key` lies inside the folder `folder` ("" for the root).
+ *
+ * @param {string} key
+ * @param {string} folder
+ */
+function under(key, folder) {
+  return folder === "" || key.startsWith(`${folder}/`);
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {Changes} changes
+ */
+async function listFiles(root, path, changes) {
+  const folder = keyOf(root, path);
+  const written = [...changes].filter(([key, file]) => file !== null && under(key, folder) && key !== folder);
+  /** @type {Set<string>} */
+  const names = new Set();
+  try {
+    const { real, shown } = await inside(root, path);
+    if (!(await stat(real)).isDirectory()) {
+      throw new ToolError(`${shown} is not a folder.`);
+    }
+    for (const entry of await readdir(real, { withFileTypes: true })) {
+      if (shown === "" && entry.name === ".git") continue;
+      const key = shown === "" ? entry.name : `${shown}/${entry.name}`;
+      if (changes.get(key) === null) continue;
+      names.add(entry.isDirectory() ? `${entry.name}/` : entry.name);
+    }
+  } catch (error) {
+    // A folder only the changes made: list what was written in it.
+    if (written.length === 0) throw error;
   }
-  const entries = (await readdir(real, { withFileTypes: true }))
-    .filter((entry) => !(shown === "" && entry.name === ".git"))
-    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-    .sort();
+  for (const [key] of written) {
+    const rest = folder === "" ? key : key.slice(folder.length + 1);
+    const slash = rest.indexOf("/");
+    names.add(slash === -1 ? rest : `${rest.slice(0, slash)}/`);
+  }
+  const entries = [...names].sort();
   const listed = entries.slice(0, MAX_ENTRIES);
   if (entries.length > MAX_ENTRIES) listed.push(`(and ${entries.length - MAX_ENTRIES} more)`);
   return listed.length === 0 ? "(empty)" : listed.join("\n");
@@ -255,14 +338,35 @@ async function readText(real, shown) {
 }
 
 /**
+ * The text of the file `path`, as the changes left it.
+ *
+ * @param {string} root
+ * @param {string} path
+ * @param {Changes} changes
+ */
+async function currentText(root, path, changes) {
+  const key = keyOf(root, path);
+  const changed = changes.get(key);
+  if (changed === null) {
+    throw new ToolError(`There is no such file or folder: ${path}.`);
+  }
+  if (changed !== undefined) {
+    return changed.content;
+  }
+  const { real, shown } = await inside(root, path);
+  return readText(real, shown);
+}
+
+/**
  * @param {string} root
  * @param {string} path
  * @param {number | undefined} startLine
  * @param {number | undefined} endLine
+ * @param {Changes} changes
  */
-async function readFileTool(root, path, startLine, endLine) {
-  const { real, shown } = await inside(root, path);
-  const lines = (await readText(real, shown)).replace(/\n$/, "").split("\n");
+async function readFileTool(root, path, startLine, endLine, changes) {
+  const shown = keyOf(root, path);
+  const lines = (await currentText(root, path, changes)).replace(/\n$/, "").split("\n");
   const first = startLine ?? 1;
   const last = Math.min(endLine ?? lines.length, lines.length);
   const out = [];
@@ -283,8 +387,9 @@ async function readFileTool(root, path, startLine, endLine) {
  * @param {string} root
  * @param {string} text
  * @param {string} path
+ * @param {Changes} changes
  */
-async function search(root, text, path) {
+async function search(root, text, path, changes) {
   if (text.trim() === "") {
     throw new ToolError("The input needs the text to search for.");
   }
@@ -293,6 +398,20 @@ async function search(root, text, path) {
   /** @type {string[]} */
   const matches = [];
   let searched = 0;
+
+  /**
+   * @param {string} shown
+   * @param {string} content
+   */
+  function look(shown, content) {
+    const lines = content.split("\n");
+    for (let index = 0; index < lines.length && matches.length < MAX_MATCHES; index += 1) {
+      const line = lines[index] ?? "";
+      if (line.toLowerCase().includes(needle)) {
+        matches.push(`${shown}:${index + 1}: ${line.trim().slice(0, MAX_MATCH_LINE)}`);
+      }
+    }
+  }
 
   /** @param {string} folder */
   async function walk(folder) {
@@ -307,6 +426,9 @@ async function search(root, text, path) {
       if (info.isDirectory()) {
         await walk(full);
       } else if (info.isFile() && info.size <= MAX_FILE_BYTES) {
+        const shown = relative(root, full).split(sep).join("/");
+        // A changed file is searched as the changes left it, below.
+        if (changes.has(shown)) continue;
         searched += 1;
         let content;
         try {
@@ -314,14 +436,7 @@ async function search(root, text, path) {
         } catch {
           continue;
         }
-        const shown = relative(root, full).split(sep).join("/");
-        const lines = content.split("\n");
-        for (let index = 0; index < lines.length && matches.length < MAX_MATCHES; index += 1) {
-          const line = lines[index] ?? "";
-          if (line.toLowerCase().includes(needle)) {
-            matches.push(`${shown}:${index + 1}: ${line.trim().slice(0, MAX_MATCH_LINE)}`);
-          }
-        }
+        look(shown, content);
       }
     }
   }
@@ -330,9 +445,135 @@ async function search(root, text, path) {
     throw new ToolError("Search in a folder, not a file.");
   }
   await walk(real);
+  const folder = relative(root, real).split(sep).join("/");
+  for (const [key, file] of [...changes].sort(([a], [b]) => a.localeCompare(b))) {
+    if (file !== null && under(key, folder) && matches.length < MAX_MATCHES) look(key, file.content);
+  }
   if (matches.length === 0) return "No matches.";
   if (matches.length >= MAX_MATCHES) matches.push(`(Stopped at ${MAX_MATCHES} matches: search for something more specific.)`);
   return matches.join("\n");
+}
+
+/**
+ * The key for a file the model wants to change.
+ *
+ * @param {string} root
+ * @param {string} path
+ * @param {Changes} changes
+ */
+async function changePath(root, path, changes) {
+  return path;
+}
+
+/**
+ * The mode a written file keeps.
+ *
+ * @param {string} root
+ * @param {string} key
+ * @param {Changes} changes
+ * @returns {Promise<FileMode>}
+ */
+async function modeOf(root, key, changes) {
+  return changes.get(key)?.mode ?? "100644";
+}
+
+/**
+ * Records `content` as the file's new content.
+ *
+ * @param {string} root
+ * @param {string} key
+ * @param {string} content
+ * @param {Changes} changes
+ */
+async function record(root, key, content, changes) {
+  changes.set(key, { content, mode: await modeOf(root, key, changes) });
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {string} content
+ * @param {Changes} changes
+ */
+async function writeFileTool(root, path, content, changes) {
+  const key = await changePath(root, path, changes);
+  await record(root, key, content, changes);
+  return `Wrote ${key}.`;
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {string} oldText
+ * @param {string} newText
+ * @param {Changes} changes
+ */
+async function editFileTool(root, path, oldText, newText, changes) {
+  const key = await changePath(root, path, changes);
+  if (oldText === "") {
+    throw new ToolError("old_text is empty: give the text to replace.");
+  }
+  const text = await currentText(root, key, changes);
+  const found = text.split(oldText).length - 1;
+  if (found !== 1) {
+    throw new ToolError(`old_text appears ${found} times in ${key}; it must appear exactly once. Read the file and give more of it.`);
+  }
+  const at = text.indexOf(oldText);
+  await record(root, key, text.slice(0, at) + newText + text.slice(at + oldText.length), changes);
+  return `Edited ${key}.`;
+}
+
+/**
+ * @param {string} root
+ * @param {string} path
+ * @param {Changes} changes
+ */
+async function deleteFileTool(root, path, changes) {
+  const key = await changePath(root, path, changes);
+  let onDisk = false;
+  try {
+    onDisk = (await lstat(join(root, ...key.split("/")))).isFile();
+  } catch {
+    onDisk = false;
+  }
+  if (onDisk && changes.get(key) !== null) {
+    changes.set(key, null);
+  } else if (changes.get(key)) {
+    // Written by these changes only: forgetting it is deleting it.
+    changes.delete(key);
+  } else {
+    throw new ToolError(`There is no such file: ${key}.`);
+  }
+  return `Deleted ${key}.`;
+}
+
+/**
+ * The changes as a commit manifest's files, sorted by path. A file written
+ * back exactly as it is on disk is no change, and is left out.
+ *
+ * @param {string} root
+ * @param {Changes} changes
+ * @returns {Promise<ChangedFile[]>}
+ */
+export async function listChanges(root, changes) {
+  const realRoot = await realpath(root);
+  /** @type {ChangedFile[]} */
+  const files = [];
+  for (const [path, file] of [...changes].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (file === null) {
+      files.push({ path, deleted: true });
+      continue;
+    }
+    let same = false;
+    try {
+      const real = join(realRoot, ...path.split("/"));
+      same = (await readText(real, path)) === file.content && (await modeOf(realRoot, path, createChanges())) === file.mode;
+    } catch {
+      same = false;
+    }
+    if (!same) files.push({ path, mode: file.mode, content: file.content });
+  }
+  return files;
 }
 
 /** How many times the model may be asked in one run, unless the host asks for fewer. */
@@ -360,6 +601,7 @@ const ANSWER_TIMEOUT_MS = 240_000;
  */
 export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
   const { token, request, limits } = /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number } }} */ (input);
+
   const maxTurns = Math.min(Math.max(1, Math.floor(limits?.maxTurns ?? DEFAULT_TURNS)), MAX_TURNS);
   const budget = { readLeft: Math.min(Math.max(0, limits?.readBudget ?? DEFAULT_READ_BUDGET), MAX_READ_BUDGET) };
   /** @type {unknown[]} */
