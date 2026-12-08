@@ -28,6 +28,8 @@ export interface Verdict {
   readonly notes: readonly string[];
   /** Red: the cycle's new failing tests, which green must make pass. */
   readonly failing: readonly string[];
+  /** Red: new tests that already pass, in a commit that changes only tests; the cycle needs no green commit. Only when there are some. */
+  readonly covered?: readonly string[];
   /** The tests of the run, when there was one with a report: the next phase's "before". */
   readonly tests: readonly TddTest[] | undefined;
   /** For the builder's next attempt: the problems and notes as plain text; empty when there is nothing to say. */
