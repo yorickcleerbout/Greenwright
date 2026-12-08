@@ -10,7 +10,7 @@ import { lstat, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { oneLine } from "@greenwright/agents";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
-import { MAX_JUNIT_LENGTH, parseJUnit } from "./junit.js";
+import { MAX_JUNIT_LENGTH, parseJUnit, type JUnitTest } from "./junit.js";
 import type { NodeProject } from "./node-project.js";
 
 /** What a test run needs: the runtime and the image. */
@@ -53,6 +53,15 @@ export interface TestResults {
 
 /** The test results, or why the tests gave none. */
 export type TestOutcome = { readonly ok: true; readonly value: TestResults } | { readonly ok: false; readonly error: string };
+
+/** The results, and every test of the JUnit report (none with tdd.report: exit-code), for the verifier's checks. */
+export interface SuiteRun {
+  readonly results: TestResults;
+  readonly report: readonly JUnitTest[] | undefined;
+}
+
+/** A suite's run, or why it gave no result. */
+export type SuiteOutcome = { readonly ok: true; readonly value: SuiteRun } | { readonly ok: false; readonly error: string };
 
 /** Where the JUnit report is written, inside the sandbox and in the outputs folder. */
 const REPORT_IN_SANDBOX = "/outputs/junit.xml";
@@ -106,15 +115,33 @@ export function testPlan(project: NodeProject, settings: TestSettings | undefine
 
 /**
  * Runs `plan` against the code in `folders.workspace` and the dependencies
- * installed in `folders.dependencies`. `folders.outputs` must not exist yet:
- * it is made here, empty, so nothing in it comes from anywhere but this run.
- * Errors are Greenwright's own words. Never throws.
+ * installed in `folders.dependencies`, in the baseline sandbox.
+ * `folders.outputs` must not exist yet: it is made here, empty, so nothing in
+ * it comes from anywhere but this run. Errors are Greenwright's own words.
+ * Never throws.
  */
 export async function runTests(
   deps: TestRunDeps,
   folders: { readonly workspace: string; readonly dependencies: string; readonly outputs: string },
   plan: TestPlan,
 ): Promise<TestOutcome> {
+  const ran = await runSuite(deps, folders, plan, "baseline");
+  return ran.ok ? { ok: true, value: ran.value.results } : ran;
+}
+
+/**
+ * Runs `plan` as runTests does, in the sandbox of `profile`: the baseline's,
+ * or the verifier's, which is the same (no network, the code and the
+ * dependencies read-only, only /outputs writable) under its own name. Hands
+ * back every test of the report as well, for the verifier's checks.
+ * Never throws.
+ */
+export async function runSuite(
+  deps: TestRunDeps,
+  folders: { readonly workspace: string; readonly dependencies: string; readonly outputs: string },
+  plan: TestPlan,
+  profile: "baseline" | "verifier",
+): Promise<SuiteOutcome> {
   const installed = join(folders.dependencies, "node_modules");
   const prepared = await prepareFolders(folders.workspace, installed, folders.outputs);
   if (prepared !== undefined) {
@@ -125,8 +152,8 @@ export async function runTests(
   const outcome = await runSandbox(
     deps.runtime,
     {
-      profile: "baseline",
-      name: `greenwright-baseline-${randomId()}`,
+      profile,
+      name: `greenwright-${profile}-${randomId()}`,
       image: deps.image,
       command: [...plan.command],
       env: TEST_ENV,
@@ -145,7 +172,7 @@ export async function runTests(
   }
   const exitCode = outcome.value.exitCode;
   if (plan.report === "exit-code") {
-    return { ok: true, value: { passed: exitCode === 0, exitCode } };
+    return { ok: true, value: { results: { passed: exitCode === 0, exitCode }, report: undefined } };
   }
 
   const text = await readReport(join(folders.outputs, REPORT_FILE), exitCode);
@@ -157,19 +184,17 @@ export async function runTests(
     return { ok: false, error: `the JUnit report cannot be read: ${report.error}` };
   }
   const failing = report.value.tests.filter((test) => test.outcome === "failed" || test.outcome === "errored");
-  return {
-    ok: true,
-    value: {
-      passed: exitCode === 0 && failing.length === 0,
-      exitCode,
-      tests: {
-        total: report.value.tests.length,
-        failingCount: failing.length,
-        // Names come from the repository's tests: cleaned to plain text, cut, and only the first few.
-        failing: failing.slice(0, MAX_NAMED).map((test) => oneLine(test.name).slice(0, MAX_NAME_LENGTH)),
-      },
+  const results: TestResults = {
+    passed: exitCode === 0 && failing.length === 0,
+    exitCode,
+    tests: {
+      total: report.value.tests.length,
+      failingCount: failing.length,
+      // Names come from the repository's tests: cleaned to plain text, cut, and only the first few.
+      failing: failing.slice(0, MAX_NAMED).map((test) => oneLine(test.name).slice(0, MAX_NAME_LENGTH)),
     },
   };
+  return { ok: true, value: { results, report: report.value.tests } };
 }
 
 /**

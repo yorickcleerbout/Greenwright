@@ -1,0 +1,223 @@
+// The TDD gate (Section 6.1, ADR-0008, ADR-0011): what each phase of a
+// red-green-refactor cycle may change, and what its test run must show. The
+// verifier applies these to every commit manifest before it is pushed. Pure:
+// no I/O, never throws.
+import { matchesGlob } from "./glob.js";
+import type { Manifest } from "./manifest.js";
+
+/** A phase of a cycle. */
+export type TddPhase = "red" | "green" | "refactor";
+
+/** Which files are tests, and how many production lines a red commit may add as stubs. */
+export interface TddRules {
+  readonly testPaths: readonly string[];
+  readonly maxStubLines: number;
+}
+
+/**
+ * Test files unless the repository says otherwise (tdd.test_paths): the
+ * names test runners look for in most ecosystems, in any folder.
+ */
+export const DEFAULT_TEST_PATHS: readonly string[] = ["*.test.*", "*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
+
+/** How many production lines a red commit may add as stubs, unless tdd.max_stub_lines says otherwise (ADR-0011). */
+export const DEFAULT_MAX_STUB_LINES = 30;
+
+/** Whether `path` is a test file, by the globs in `testPaths`. */
+export function isTestPath(path: string, testPaths: readonly string[]): boolean {
+  return testPaths.some((glob) => matchesGlob(path, glob));
+}
+
+/**
+ * Every reason the files `manifest` changes break the rules of `phase`; none
+ * means they may go on to the test run. `before` gives a file's content
+ * before the commit (undefined for a new file).
+ *
+ * - red: at least one test changes; production code only gains lines (a
+ *   declaration-only stub adds, it never changes what is there), no
+ *   production file is deleted, and all production files together gain at
+ *   most `maxStubLines` lines;
+ * - green and refactor: no test changes, so the cycle's test cannot be made
+ *   to pass by changing it.
+ */
+export function checkPhaseChanges(phase: TddPhase, manifest: Manifest, before: (path: string) => string | undefined, rules: TddRules): readonly string[] {
+  const tests = manifest.files.filter((file) => isTestPath(file.path, rules.testPaths));
+  if (phase !== "red") {
+    return tests.map((file) => `${file.path} is a test file: a ${phase} commit may not change tests`);
+  }
+
+  const problems: string[] = [];
+  if (tests.length === 0) {
+    problems.push("a red commit must change a test file (tdd.test_paths), and this one changes none");
+  }
+  let added = 0;
+  for (const file of manifest.files) {
+    if (isTestPath(file.path, rules.testPaths)) {
+      continue;
+    }
+    if ("deleted" in file) {
+      problems.push(`${file.path}: a red commit may not delete production code`);
+      continue;
+    }
+    const old = linesOf(before(file.path) ?? "");
+    const now = linesOf(file.content);
+    if (!keepsInOrder(old, now)) {
+      problems.push(`${file.path}: a red commit may only add lines to production code, and this one changes or removes some`);
+      continue;
+    }
+    added += now.length - old.length;
+  }
+  if (added > rules.maxStubLines) {
+    problems.push(`the red commit adds ${added} lines of production code, more than the ${rules.maxStubLines} stubs may have (tdd.max_stub_lines)`);
+  }
+  return problems;
+}
+
+/** The lines of a text; a final line break does not start another line. */
+function linesOf(text: string): readonly string[] {
+  if (text === "") {
+    return [];
+  }
+  return text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+}
+
+/** Whether every line of `old` is still in `now`, in the same order: only lines were added. */
+function keepsInOrder(old: readonly string[], now: readonly string[]): boolean {
+  let next = 0;
+  for (const line of now) {
+    if (next < old.length && line === old[next]) {
+      next += 1;
+    }
+  }
+  return next === old.length;
+}
+
+/** A test of a run, as the verifier read it from the JUnit report. */
+export interface TddTest {
+  readonly name: string;
+  readonly outcome: "passed" | "failed" | "errored" | "skipped";
+  /** What a failed or errored test said. */
+  readonly message?: string;
+}
+
+/** What a phase's test run showed: whether it passed, and its tests when there is a report (not with tdd.report: exit-code). */
+export interface PhaseRun {
+  readonly passed: boolean;
+  readonly tests?: readonly TddTest[];
+}
+
+/** What the run is judged against. */
+export interface PhaseRunContext {
+  /** The tests of the last accepted run (the baseline, or the cycle before). */
+  readonly before?: readonly TddTest[];
+  /** Red: the plan's expected failure for the cycle's test. */
+  readonly expectedFailure?: string;
+  /** Green: the tests the cycle's red commit made fail, which must now pass. */
+  readonly cycleTests?: readonly string[];
+}
+
+/** Problems refuse the commit; notes go to the builder and the reviewers. For red, `failing` names the cycle's new failing tests. */
+export interface PhaseVerdict {
+  readonly problems: readonly string[];
+  readonly notes: readonly string[];
+  readonly failing: readonly string[];
+}
+
+/**
+ * Whether a phase's test run shows what the phase must show (Section 6.1).
+ *
+ * - red: the cycle's test fails, on an assertion (a JUnit <failure>), not on
+ *   an error such as a missing function; and every test that passed before
+ *   still passes. Whether the failure looks like the plan's expected failure
+ *   is a note for the builder and the reviewers, not a refusal: the plan's
+ *   words are a model's description, not a pattern.
+ * - green and refactor: every test passes, and for green, the tests the red
+ *   commit made fail are still there and pass.
+ *
+ * Without a report (tdd.report: exit-code), only "fails" or "passes" can be
+ * checked, and the note says so.
+ */
+export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunContext): PhaseVerdict {
+  const problems: string[] = [];
+  const notes: string[] = [];
+  const tests = run.tests;
+
+  if (tests === undefined) {
+    if (phase === "red") {
+      if (run.passed) problems.push("the tests pass: the cycle's test must fail before the change is made");
+      notes.push("with tdd.report: exit-code, the verifier cannot tell which test failed, or an assertion failure from an error");
+    } else if (!run.passed) {
+      problems.push("the tests do not pass");
+    }
+    return { problems, notes, failing: [] };
+  }
+
+  if (phase !== "red") {
+    for (const test of tests) {
+      if (test.outcome === "failed" || test.outcome === "errored") {
+        problems.push(test.message === undefined ? `${test.name} fails` : `${test.name} fails: "${test.message}"`);
+      }
+    }
+    if (phase === "green") {
+      for (const name of context.cycleTests ?? []) {
+        const found = tests.find((test) => test.name === name);
+        if (found === undefined) problems.push(`the cycle's test ${name} is not in the run any more`);
+        // A failing one is named above already; a skipped one proves nothing.
+        else if (found.outcome === "skipped") problems.push(`the cycle's test ${name} is skipped`);
+      }
+    }
+    // An exit code that says "failed" with a report that names no failure is still a failure.
+    if (problems.length === 0 && !run.passed) problems.push("the tests do not pass");
+    return { problems, notes, failing: [] };
+  }
+
+  const passedBefore = new Set((context.before ?? []).filter((test) => test.outcome === "passed").map((test) => test.name));
+  const failing: TddTest[] = [];
+  for (const test of tests) {
+    if (test.outcome === "errored") {
+      const said = test.message === undefined ? "" : ` ("${test.message}")`;
+      problems.push(`${test.name} ends in an error, not an assertion failure${said}: add a declaration-only stub so it fails on its assertion`);
+    } else if (test.outcome === "failed") {
+      if (passedBefore.has(test.name)) {
+        problems.push(`${test.name} passed before this commit and fails now: a red commit may not break existing tests`);
+      } else {
+        failing.push(test);
+      }
+    }
+  }
+  if (failing.length === 0 && !problems.some((problem) => problem.includes("passed before"))) {
+    problems.push("no test fails: the cycle's test must fail on an assertion before the change is made");
+  }
+  if (problems.length === 0 && context.expectedFailure !== undefined) {
+    const note = compareFailure(failing, context.expectedFailure);
+    if (note !== undefined) notes.push(note);
+  }
+  return { problems, notes, failing: failing.map((test) => test.name) };
+}
+
+/**
+ * A note when no new failure looks like `expected`: when one says every
+ * number and quoted text the expected failure names ("45" and "50" in "total
+ * equals 45.00 but was 50.00"). An expected failure that names none cannot be
+ * compared, and gets no note.
+ */
+function compareFailure(failing: readonly TddTest[], expected: string): string | undefined {
+  const salient = [...expected.matchAll(/"([^"]+)"|'([^']+)'|(\d+(?:\.\d+)?)/g)].map((match) => match[1] ?? match[2] ?? normalNumber(match[3] ?? ""));
+  if (salient.length === 0) {
+    return undefined;
+  }
+  const said = failing.map((test) => test.message).filter((message): message is string => message !== undefined);
+  if (said.length === 0) {
+    return "the failure's message is not in the report, so it was not compared with the expected failure";
+  }
+  const agrees = said.some((message) => {
+    const numbers = new Set([...message.matchAll(/\d+(?:\.\d+)?/g)].map((match) => normalNumber(match[0])));
+    return salient.every((token) => numbers.has(token) || message.includes(token));
+  });
+  return agrees ? undefined : `the new test fails with "${said[0] ?? ""}", which does not look like the expected failure "${expected}"`;
+}
+
+/** A number as text without meaningless zeros, so "45.00" and "45" are the same. */
+function normalNumber(text: string): string {
+  return text === "" ? "" : String(Number(text));
+}

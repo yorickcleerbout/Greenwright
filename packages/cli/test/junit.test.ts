@@ -27,14 +27,30 @@ cart: 4 tests
 `;
 
 describe("parseJUnit", () => {
+  it("keeps what a failure says (its type and message, cleaned, on one line, cut), never its stack", () => {
+    const report = [
+      "<testsuite>",
+      `  <testcase name="long"><failure message="expected &#10;45\u200B ${"x".repeat(600)}" type="AssertionError">at stack.js:1</failure></testcase>`,
+      '  <testcase name="no type"><failure message="expected 45"/></testcase>',
+      '  <testcase name="nothing said"><failure>at stack.js:1</failure></testcase>',
+      "</testsuite>",
+    ].join("\n");
+    const parsed = parseJUnit(report);
+    const [long, noType, nothing] = parsed.ok ? parsed.value.tests : [];
+    expect(long?.message?.startsWith("AssertionError: expected 45 xxx")).toBe(true);
+    expect(long?.message).toHaveLength(500);
+    expect(noType).toEqual({ name: "no type", outcome: "failed", message: "expected 45" });
+    expect(nothing).toEqual({ name: "nothing said", outcome: "failed" });
+  });
+
   it("reads each test's name and outcome from a report as Vitest writes it", () => {
     expect(parseJUnit(VITEST)).toEqual({
       ok: true,
       value: {
         tests: [
           { name: "src/cart.test.ts › cart > adds an item", outcome: "passed" },
-          { name: "src/cart.test.ts › cart > totals the prices", outcome: "failed" },
-          { name: "src/cart.test.ts › cart > applies a discount", outcome: "errored" },
+          { name: "src/cart.test.ts › cart > totals the prices", outcome: "failed", message: "AssertionError: expected 3 to be 4 // Object.is equality" },
+          { name: "src/cart.test.ts › cart > applies a discount", outcome: "errored", message: "TypeError: discount is not a function" },
           { name: "src/cart.test.ts › cart > ships abroad", outcome: "skipped" },
         ],
       },

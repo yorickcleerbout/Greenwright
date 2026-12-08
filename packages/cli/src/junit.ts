@@ -8,8 +8,13 @@
 // files. Nothing is ever fetched or expanded beyond XML's five named
 // entities and numeric character references. Never throws.
 
+import { oneLine } from "@greenwright/agents";
+
 /** The largest report read: far beyond a real one (a test is a few hundred bytes), and a bound on memory. */
 export const MAX_JUNIT_LENGTH = 16 * 1024 * 1024;
+
+/** The longest failure message kept, after cleaning: enough for "expected 50.00 to be 45.00", never a stack. */
+const MAX_MESSAGE_LENGTH = 500;
 
 /** The most tests read from one report. */
 const MAX_TESTS = 100_000;
@@ -22,6 +27,8 @@ export interface JUnitTest {
   /** "classname › name", or the name alone when the report gives no class name. */
   readonly name: string;
   readonly outcome: TestOutcome;
+  /** For a failed or errored test, the message its <failure> or <error> gives, cleaned and on one line. */
+  readonly message?: string;
 }
 
 /** The tests of a report, in the order the report lists them. */
@@ -46,6 +53,9 @@ interface OpenTest {
   failed: boolean;
   errored: boolean;
   skipped: boolean;
+  /** What the first <failure> and the first <error> said, if anything. */
+  failure?: string | undefined;
+  error?: string | undefined;
 }
 
 /** Reads `xml` as a JUnit report. */
@@ -143,8 +153,16 @@ function read(xml: string): JUnitTest[] {
         test = { name: className === undefined || className === "" ? testName : `${className} › ${testName}`, failed: false, errored: false, skipped: false };
       } else if (test !== undefined && open.at(-1) === "testcase") {
         // Only the test's own child elements say how it ended; <system-out> and the like say nothing.
-        if (name === "failure") test.failed = true;
-        if (name === "error") test.errored = true;
+        // The type and message attributes say what went wrong; the element's
+        // text is the stack, which says where, and is not kept.
+        if (name === "failure") {
+          test.failure ??= saying(attributes);
+          test.failed = true;
+        }
+        if (name === "error") {
+          test.error ??= saying(attributes);
+          test.errored = true;
+        }
         if (name === "skipped") test.skipped = true;
       }
 
@@ -167,7 +185,21 @@ function read(xml: string): JUnitTest[] {
 /** How a test ended: an error counts before a failure, since a red test must fail on an assertion alone. */
 function finish(test: OpenTest): JUnitTest {
   const outcome: TestOutcome = test.errored ? "errored" : test.failed ? "failed" : test.skipped ? "skipped" : "passed";
-  return { name: test.name, outcome };
+  const message = outcome === "errored" ? test.error : outcome === "failed" ? test.failure : undefined;
+  return message === undefined ? { name: test.name, outcome } : { name: test.name, outcome, message };
+}
+
+/**
+ * What a <failure> or <error> says: "type: message", cleaned to plain text
+ * on one line and cut, or undefined when it says nothing. It comes from the
+ * repository's tests, so it is data for the builder and the reviewers, never
+ * more.
+ */
+function saying(attributes: ReadonlyMap<string, string>): string | undefined {
+  const type = oneLine(attributes.get("type") ?? "");
+  const message = oneLine(attributes.get("message") ?? "");
+  const text = type !== "" && message !== "" ? `${type}: ${message}` : type || message;
+  return text === "" ? undefined : text.slice(0, MAX_MESSAGE_LENGTH);
 }
 
 /** The position just after `terminator`, which must follow `at`. */

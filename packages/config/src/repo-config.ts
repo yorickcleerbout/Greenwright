@@ -39,6 +39,12 @@ export const RepoConfigSchema = z.strictObject({
       // How test results are read (ADR-0008): from a JUnit report, which
       // names each failing test, or from the exit code alone.
       report: z.enum(TDD_REPORTS).optional(),
+      // Which files are tests (globs, as policy.protected_paths): a red
+      // commit must change one, a green or refactor commit none (Section 6.1).
+      test_paths: z.array(z.string().min(1).max(200)).min(1).max(50).optional(),
+      // How many production lines a red commit may add as declaration-only
+      // stubs (ADR-0011); 0 allows none.
+      max_stub_lines: z.number().int().min(0).max(1000).optional(),
     })
     .optional(),
   policy: z
