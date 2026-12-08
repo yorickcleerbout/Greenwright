@@ -4,8 +4,9 @@
 // the whole suite in a fresh verifier sandbox (no network, the code
 // read-only, results only through /outputs), then what the run shows. A
 // refused commit is undone, and the builder gets the reasons as feedback.
-import type { Manifest, PhaseRunContext, TddPhase, TddRules, TddTest } from "@greenwright/policy";
-import type { TestPlan, TestRunDeps } from "./tests.js";
+import { checkPhaseChanges, checkPhaseRun, type Manifest, type PhaseRunContext, type TddPhase, type TddRules, type TddTest } from "@greenwright/policy";
+import { applyManifest } from "./apply-manifest.js";
+import { runSuite, type TestPlan, type TestRunDeps } from "./tests.js";
 
 /** One commit to verify, and what it is judged against. */
 export interface VerifyRequest {
@@ -33,6 +34,51 @@ export interface Verdict {
   readonly feedback: string;
 }
 
+/**
+ * Verifies `request.manifest` for its phase. Never throws: every problem,
+ * including tests that give no result, is a refusal the builder can act on,
+ * with the reasons in Greenwright's own words (test names and messages come
+ * from the repository's tests, cleaned to one line each).
+ */
 export async function verifyPhase(deps: TestRunDeps, request: VerifyRequest): Promise<Verdict> {
-  return { accepted: false, problems: [], notes: [], failing: [], tests: undefined, feedback: "" };
+  const refuse = (problems: readonly string[], notes: readonly string[] = [], tests?: readonly TddTest[]): Verdict => ({
+    accepted: false,
+    problems,
+    notes,
+    failing: [],
+    tests,
+    feedback: feedbackFor(request.phase, problems, notes),
+  });
+
+  // 1. Onto the workspace: through no link, onto nothing but plain files.
+  const applied = await applyManifest(request.folders.workspace, request.manifest);
+  if (!applied.ok) {
+    return refuse([applied.error]);
+  }
+
+  // 2. What the commit changes, by the phase's rules: no test run is needed to refuse these.
+  const changes = checkPhaseChanges(request.phase, request.manifest, (path) => applied.value.before.get(path), request.rules);
+  if (changes.length > 0) {
+    await applied.value.undo();
+    return refuse(changes);
+  }
+
+  // 3. The whole suite, in a fresh verifier sandbox.
+  const ran = await runSuite(deps, request.folders, request.plan, "verifier");
+  if (!ran.ok) {
+    await applied.value.undo();
+    return refuse([`the tests gave no result: ${ran.error}`]);
+  }
+  const tests = ran.value.report;
+  const verdict = checkPhaseRun(request.phase, { passed: ran.value.results.passed, ...(tests === undefined ? {} : { tests }) }, request.context);
+  if (verdict.problems.length > 0) {
+    await applied.value.undo();
+    return refuse(verdict.problems, verdict.notes, tests);
+  }
+  return { accepted: true, problems: [], notes: verdict.notes, failing: verdict.failing, tests, feedback: "" };
+}
+
+/** The feedback for the builder's next attempt: why the commit was refused, and what was noted. */
+function feedbackFor(phase: TddPhase, problems: readonly string[], notes: readonly string[]): string {
+  return [`The verifier refused the ${phase} commit:`, ...problems.map((problem) => `- ${problem}`), ...notes.map((note) => `- Note: ${note}`)].join("\n");
 }
