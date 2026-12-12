@@ -40,6 +40,7 @@ import {
   CHECK_PERMISSIONS,
   createTokenStore,
   deleteIssueBranch,
+  findIssuePull,
   findMarkedComment,
   getApp,
   getDefaultBranch,
@@ -52,6 +53,7 @@ import {
   readIssueBranch,
   readReviewFindings,
   PULL_REQUEST_PERMISSIONS,
+  postPullReview,
   publishCheckRun,
   pushCommit,
   reactToComment,
@@ -69,6 +71,7 @@ import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
 import { createBaselineAgent } from "./baseline-agent.js";
 import { createBuildAgent } from "./build-agent.js";
+import { createReviewAgent } from "./review-agent.js";
 import { createIntakeAgent } from "./intake-agent.js";
 import { createSpecAgent } from "./spec-agent.js";
 import type { CheckDeps } from "./check.js";
@@ -252,8 +255,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       });
 
       
-      // The real intake, baseline, spec and build agents replace their
-      // stand-ins; the reviewers stay stand-ins until their own step.
+      // The real agents replace their stand-ins, the reviewers too.
       // Tests that give their own agents keep them.
       const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
       const specWriterModel = modelOf(hostConfig, "spec_writer", limits.allowedProviders);
@@ -273,6 +275,11 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       const builderModel = modelOf(hostConfig, "builder", limits.allowedProviders);
       if (!builderModel.ok) {
         print(`✗ Builder agent: ${builderModel.error}`);
+        return "stop";
+      }
+      const reviewerModel = modelOf(hostConfig, "reviewer", limits.allowedProviders);
+      if (!reviewerModel.ok) {
+        print(`✗ Reviewer agent: ${reviewerModel.error}`);
         return "stop";
       }
       if (deps.agents === undefined) {
@@ -361,7 +368,40 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           },
           print,
         });
-        agents = { ...agents, intake, baseline, specAndPlan, build };
+        // The reviewers read the build like the builder does, publish their
+        // check runs with checks: write, and post the combined review with
+        // pull_requests: write. Their sandboxes never see a token either.
+        const review = createReviewAgent({
+          run,
+          runtime: proxies.runtime,
+          home: deps.home,
+          image,
+          model: reviewerModel.value,
+          readToken: readContents,
+          readSpecComment,
+          readBranch: async (number, base) => {
+            const token = await readContents();
+            return token.ok ? await readIssueBranch(token.value, repo, number, base, deps.fetch) : token;
+          },
+          readFiles: async (commit, paths) => {
+            const token = await readContents();
+            return token.ok ? await readFilesAt(token.value, repo, commit, paths, deps.fetch) : token;
+          },
+          findPull: async (number) => {
+            const token = await tokens.get(repo, { pull_requests: "read" });
+            return token.ok ? await findIssuePull(token.value.token, repo, number, deps.fetch) : token;
+          },
+          publishCheck: async (check) => {
+            const token = await tokens.get(repo, CHECK_PERMISSIONS);
+            return token.ok ? await publishCheckRun(token.value.token, repo, check, deps.fetch) : token;
+          },
+          postReview: async (posted) => {
+            const token = await tokens.get(repo, { pull_requests: "write" });
+            return token.ok ? await postPullReview(token.value.token, repo, posted, deps.fetch) : token;
+          },
+          print,
+        });
+        agents = { ...agents, intake, baseline, specAndPlan, build, review };
       }
       return { broker, limits: { maxTokens: limits.maxTokensPerIssue, maxCostUsd: limits.maxCostUsdPerIssue } };
     }
