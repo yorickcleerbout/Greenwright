@@ -72,10 +72,66 @@ export function reviewCheckRun(lensReview: LensReview, headSha: string): CheckRu
   };
 }
 
-export function combinedReview(reviews: readonly LensReview[], diff: readonly { readonly path: string; readonly patch?: string }[], pull: number, headSha: string): PullReviewText | undefined {
-  return undefined;
+/** Who found it and how serious it is, as a finding's prefix. */
+function labelOf(lens: ReviewLens, finding: ReviewFinding): string {
+  return `**${plainMarkdown(lens.name)}** · ${finding.severity === "blocking" ? "**blocking**" : "nit"}`;
 }
 
+/**
+ * The one combined review of type "comment": every finding on a line the
+ * diff shows goes inline (GitHub refuses a comment on any other line), every
+ * other finding goes in the body, after each lens's verdict. Nothing to post
+ * (undefined) when no reviewer found anything: the check runs say enough.
+ */
+export function combinedReview(reviews: readonly LensReview[], diff: readonly { readonly path: string; readonly patch?: string }[], pull: number, headSha: string): PullReviewText | undefined {
+  if (reviews.every(({ review }) => review.findings.length === 0)) {
+    return undefined;
+  }
+  const shown = new Map(diff.map((file) => [file.path, linesInPatch(file.patch ?? "")]));
+  const comments: { path: string; line: number; body: string }[] = [];
+  const elsewhere: string[] = [];
+  for (const { lens, review } of reviews) {
+    for (const finding of review.findings) {
+      if (finding.line !== undefined && shown.get(finding.path)?.has(finding.line) === true) {
+        comments.push({ path: finding.path, line: finding.line, body: `${labelOf(lens, finding)}: ${plainMarkdown(finding.title)}\n\n${plainMarkdown(finding.detail)}` });
+      } else {
+        elsewhere.push(`- ${labelOf(lens, finding)} ${codePath(finding.path, finding.line)}: ${plainMarkdown(finding.title)}`);
+      }
+    }
+  }
+  const verdicts = reviews.map(({ lens, review }) => {
+    const blocking = review.findings.filter((finding) => finding.severity === "blocking").length;
+    const said = review.verdict === "pass" ? "passed" : `changes requested (${blocking} blocking ${blocking === 1 ? "finding" : "findings"})`;
+    return `- **${plainMarkdown(lens.name)}**: ${said}`;
+  });
+  const body = [
+    "Greenwright's reviewers looked at this pull request:",
+    "",
+    ...verdicts,
+    ...(elsewhere.length === 0 ? [] : ["", "Findings not on a line of the diff:", "", ...elsewhere]),
+  ].join("\n");
+  return { pull, commitId: headSha, body, comments };
+}
+
+/**
+ * The build's cycle report as the "greenwright / tdd" check run: every test
+ * of the approved plan, and the verifier's notes. It is published only when
+ * the verifier accepted every commit, so its conclusion is success.
+ */
 export function tddCheckRun(headSha: string, tests: readonly PlannedTest[], notes: readonly string[]): CheckRunText {
-  return { name: "", headSha, conclusion: "neutral", title: "", summary: "", annotations: [] };
+  return {
+    name: "greenwright / tdd",
+    headSha,
+    conclusion: "success",
+    title: `${tests.length} ${tests.length === 1 ? "test" : "tests"} built test first`,
+    summary: [
+      "Each test of the approved plan was a red commit (its test failing on an assertion) and a green commit (every test passing), each checked by the verifier before it was pushed.",
+      "",
+      "### Tests",
+      "",
+      ...tests.map((test, index) => `${index + 1}. ${plainMarkdown(`${test.name} (${test.criterion})`)}`),
+      ...(notes.length === 0 ? [] : ["", "### Notes", "", ...notes.map((note) => `- ${plainMarkdown(note)}`)]),
+    ].join("\n"),
+    annotations: [],
+  };
 }
