@@ -46,6 +46,12 @@ describe("runIntake", () => {
 
   it.each([
     ["the model proxy refusing", JSON.stringify({ status: 429, body: { error: "budget spent" } }), {}, "the model proxy answered HTTP 429"],
+    [
+      "a busy provider",
+      JSON.stringify({ status: 529, body: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } }),
+      {},
+      "the model provider answered HTTP 529 (overloaded_error), also after the model proxy's retries",
+    ],
     ["a sandbox that could not reach the proxy", JSON.stringify({ error: "unreachable" }), {}, "the intake sandbox could not reach the model proxy"],
     ["a sandbox that failed", "", { exitCode: 1 }, "the intake sandbox ended with exit code 1"],
     ["a sandbox that took too long", "", { timedOut: true }, "the intake sandbox took too long"],
