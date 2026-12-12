@@ -19,7 +19,7 @@
 import { join } from "node:path";
 import { oneLine, plainMarkdown, type BuildPhase, type PlannedTest } from "@greenwright/agents";
 import type { AgentIssue, Agents } from "@greenwright/core";
-import type { CheckRunText, CommittedFile, IssueBranch } from "@greenwright/github";
+import type { CheckRunText, CommittedFile, IssueBranch, PublishedFinding } from "@greenwright/github";
 import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, type Manifest, type TddTest } from "@greenwright/policy";
 import { readApprovedSpec, valueOf, writeBranchFiles } from "./approved-build.js";
 import type { RunProcess, Runtime } from "@greenwright/sandbox";
@@ -80,6 +80,8 @@ export interface BuildAgentDeps {
   readonly deleteBranch: (number: number) => Promise<Result<unknown>>;
   /** Pushes one accepted commit to the issue's branch (pushCommit). */
   readonly push: (commit: CommitToPush) => Promise<Result<{ readonly sha: string }>>;
+  /** The blocking findings of the review check runs on a commit (readReviewFindings). */
+  readonly readFindings?: (headSha: string) => Promise<Result<readonly PublishedFinding[]>>;
   /** Publishes a check run (the build's "greenwright / tdd"). */
   readonly publishCheck: (check: CheckRunText) => Promise<Result<unknown>>;
   /** Opens the pull request from the issue's branch, or updates the open one. */

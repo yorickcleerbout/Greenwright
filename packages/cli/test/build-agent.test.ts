@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { renderPlan } from "@greenwright/agents";
-import type { CheckRunText, IssueBranch } from "@greenwright/github";
+import type { CheckRunText, IssueBranch, PublishedFinding } from "@greenwright/github";
 import { DEFAULT_PROTECTED_PATHS } from "@greenwright/policy";
 import { hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -88,7 +88,7 @@ afterEach(async () => {
  * writes the next report of `reports`. Records what the builder was asked,
  * what was pushed, and the pull request.
  */
-function fakeWorld(world: { builder: string[]; reports: string[]; comment?: string; branch?: IssueBranch; files?: Record<string, string> }) {
+function fakeWorld(world: { builder: string[]; reports: string[]; comment?: string; branch?: IssueBranch; files?: Record<string, string>; findings?: PublishedFinding[]; config?: string }) {
   /** What src/cart.js held in the workspace at each test run: proof of what the workspace was. */
   const cartAtRuns: string[] = [];
   const builderInputs: { request: { model: string; messages: { content: string }[] }; tools?: string }[] = [];
@@ -102,7 +102,7 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
     if (command === "git") {
       if (args.includes("checkout")) {
         const workspace = args[args.indexOf("-C") + 1] ?? "";
-        for (const [path, content] of Object.entries(PROJECT)) {
+        for (const [path, content] of Object.entries({ ...PROJECT, ...(world.config === undefined ? {} : { ".greenwright/config.yml": world.config }) })) {
           await mkdir(dirname(join(workspace, path)), { recursive: true });
           await writeFile(join(workspace, path), content);
         }
@@ -136,6 +136,7 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
     readToken: async () => ({ ok: true, value: "ghs_test-only-read-token" }),
     readSpecComment: async () => ({ ok: true, value: world.comment ?? COMMENT }),
     readBranch: async () => ({ ok: true, value: world.branch }),
+    readFindings: async () => ({ ok: true, value: world.findings ?? [] }),
     readFiles: async (_commit, paths) => ({ ok: true, value: paths.map((path) => ({ path, mode: "100644" as const, content: world.files?.[path] ?? "" })) }),
     deleteBranch: async (number) => {
       deleted.push(number);
@@ -277,6 +278,57 @@ describe("the build agent", () => {
 
       expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["green"]);
       expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([["cycle1.green", HEAD]]);
+    });
+
+    const FINDING: PublishedFinding = { reviewer: "correctness", path: "src/cart.js", line: 1, title: "SAVE20 is ignored", detail: "Unknown codes must throw a RangeError." };
+    const FIX_TEST = { path: "src/save20.test.js", mode: "100644", content: "test('SAVE20', () => expect(() => total({ sum: 50 }, 'SAVE20')).toThrow(RangeError));\n" };
+    const FIX = { path: "src/cart.js", mode: "100644", content: "export const total = (cart, code) => { if (code !== 'SAVE10') throw new RangeError(code); return cart.sum * 0.9; };\n" };
+    /** The reports: SAVE10 passing, and SAVE20 missing, failing or passing. */
+    const withSave20 = (save20?: "fails" | "passes") =>
+      junit("passes").replace(
+        "</testsuite>",
+        save20 === "fails"
+          ? '<testcase classname="src/save20.test.js" name="SAVE20"><failure type="AssertionError" message="expected to throw"/></testcase></testsuite>'
+          : save20 === "passes"
+            ? '<testcase classname="src/save20.test.js" name="SAVE20"/></testsuite>'
+            : "</testsuite>",
+      );
+
+    it("fixes each blocking finding of a review with a red-green cycle, as a round of fixes, and updates the pull request", async () => {
+      const world = fakeWorld({
+        builder: [builderSays("test(red): SAVE20 throws a RangeError", [FIX_TEST]), builderSays("fix(green): unknown codes throw a RangeError", [FIX])],
+        reports: [withSave20(), withSave20("fails"), withSave20("passes")],
+        branch: branch(SPEC_HASH, ["cycle1.red", "cycle1.green"], [RED_FILE.path, GREEN_FILE.path]),
+        files: { [RED_FILE.path]: RED_FILE.content, [GREEN_FILE.path]: GREEN_FILE.content },
+        findings: [FINDING],
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(world.builderInputs.map((input) => [dataOf(input).cycle, dataOf(input).phase, dataOf(input).finding])).toEqual([
+        [1, "red", FINDING],
+        [1, "green", FINDING],
+      ]);
+      expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([
+        ["fix1.1.red", HEAD],
+        ["fix1.1.green", "1".repeat(40)],
+      ]);
+      expect(world.printed).toContain("    #7 build: review round 1, fix 1 of 1, red: SAVE20 is ignored");
+      expect(world.pulls).toHaveLength(1);
+      expect(world.checks.map((check) => [check.name, check.headSha])).toEqual([["greenwright / tdd", "2".repeat(40)]]);
+    });
+
+    it("stops when review still asks for changes after review.max_fix_rounds rounds of fixes", async () => {
+      const world = fakeWorld({
+        builder: [],
+        reports: [withSave20("passes")],
+        branch: branch(SPEC_HASH, ["cycle1.red", "cycle1.green", "fix1.1.red", "fix1.1.green", "fix2.1.red", "fix2.1.green"], [RED_FILE.path, GREEN_FILE.path]),
+        files: { [RED_FILE.path]: RED_FILE.content, [GREEN_FILE.path]: GREEN_FILE.content },
+        findings: [FINDING],
+        config: "version: 1\nreview:\n  max_fix_rounds: 2\n",
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).rejects.toThrow("review still asks for changes after 2 rounds of fixes, as many as review.max_fix_rounds allows");
+      expect(world.builderInputs).toEqual([]);
+      expect(world.pushed).toEqual([]);
     });
 
     it("deletes a branch it cannot carry on from, such as another spec's, and builds from the base", async () => {
