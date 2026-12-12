@@ -12,10 +12,12 @@ const GRANT: Grant = {
 };
 
 describe("chargeFor", () => {
-  it("counts every kind of token at its own price", () => {
+  it("prices every kind of token at its own price, and counts as tokens only the new ones: not what is read back from the cache", () => {
+    // Every turn of a run resends the conversation so far; read from the
+    // cache, it was counted once already, when it was written.
     expect(
       chargeFor(PRICE, { input_tokens: 1_000_000, output_tokens: 100_000, cache_creation_input_tokens: 200_000, cache_read_input_tokens: 1_000_000 }),
-    ).toEqual({ tokens: 2_300_000, costUsd: 3 + 1.5 + 0.75 + 0.3 });
+    ).toEqual({ tokens: 1_300_000, costUsd: 3 + 1.5 + 0.75 + 0.3 });
   });
 
   it("counts missing or null cache counts as zero", () => {
