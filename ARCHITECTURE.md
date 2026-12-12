@@ -225,6 +225,8 @@ Before a PR moves to `AwaitingPRApproval`, and whenever the base branch advances
 
 Every agent runs in its own sandbox with the profile in Section 8.3, receives only the inputs listed below, and returns a schema-validated structured output. Untrusted inputs are passed inside clearly delimited data blocks and the agent prompt states that their content is data, never instructions.
 
+As built (Step 25, [ADR-0019](docs/adr/0019-agents-defined-in-markdown-files.md)): each agent is defined by one Markdown file in `packages/agents/agents/`: `intake.md`, `spec-writer.md`, `planner.md`, `builder.md` and `reviewer.md`. A small frontmatter gives its `name` (the file's), a one-line `description`, `max_tokens` per model turn and, for the agents that run the agent loop, `max_turns` and `read_budget` (digits may be grouped with `_`); the body below it is the agent's fixed instructions, sent as the system prompt exactly as written (Windows line breaks read as plain ones). The frontmatter is one `key: value` per line with no nesting or quoting, read without a YAML library; an unknown or repeated key, a missing field, a number outside 1 to 1,000,000, `max_turns` without `read_budget` or the other way round, a wrong name or an empty body is refused, naming the file. The files ship inside the package and are read once at start; a broken one stops Greenwright with the reason, so an agent never runs on a wrong prompt. They are Greenwright's own and are never read from a target repository: nothing a repository holds can change what an agent is told. The data each request carries (the issue, the spec, the diff) still goes into the request as JSON, never into these instructions.
+
 ### 5.1 Intake
 
 Input: issue title, body and comments. Output: verdict `actionable`, `needs-info` (with questions) or `declined` (with reason).
@@ -703,7 +705,7 @@ greenwright/
 │   ├── proxy/          # model proxy: per-run tokens, keys, budgets, allowlists, fallbacks, usage
 │   ├── providers/      # provider interface and adapters
 │   ├── sandbox/        # container lifecycle, profiles, networks, egress proxy, devcontainer support
-│   ├── agents/         # intake, spec writer, planner, reviewers
+│   ├── agents/         # intake, spec writer, planner, builder, reviewers; agents/*.md defines each one
 │   ├── builders/       # native builder loop; CLI engine adapters after v1
 │   ├── tools/          # file, search, shell, git tools used inside sandboxes
 │   ├── tdd/            # baseline, phase verification, JUnit parsing, test-path classification

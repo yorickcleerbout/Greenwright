@@ -21,3 +21,7 @@ export { REVIEW_MAX_DIFF, REVIEW_MAX_TOKENS, REVIEW_SYSTEM, reviewRequest } from
 export type { ReviewInput, ReviewLens, ReviewedFile } from "./review-request.js";
 export { parseReviewAnswer } from "./review-answer.js";
 export type { Review, ReviewAnswer, ReviewFinding } from "./review-answer.js";
+export { parseAgentFile } from "./agent-file.js";
+export type { AgentDefinition } from "./agent-file.js";
+export { AGENT_NAMES, agentDefinition, agentLimits } from "./agents.js";
+export type { AgentName } from "./agents.js";

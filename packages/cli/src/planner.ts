@@ -3,7 +3,7 @@
 // answer is read strictly and checked against the spec (every test for a
 // criterion the spec has, every criterion tested), and PLAN.md is written
 // from it by Greenwright, in one fixed format.
-import { parsePlanAnswer, planRequest, renderPlan, type Plan } from "@greenwright/agents";
+import { agentLimits, parsePlanAnswer, planRequest, renderPlan, type Plan } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import type { AgentRunDeps } from "./agent-runner.js";
 import { runUntilUsable } from "./answer-repair.js";
@@ -15,8 +15,8 @@ export interface WrittenPlan {
   readonly turns: number;
 }
 
-/** The same room as the spec writer: the plan needs the tests and the code, not more. */
-const PLAN_LIMITS = { maxTurns: 25, readBudget: 400_000 };
+/** The same room as the spec writer: the plan needs the tests and the code, not more. The numbers live in agents/planner.md. */
+const PLAN_LIMITS = agentLimits("planner");
 
 /**
  * Asks `model` to plan the spec (SPEC.md's text, and how many acceptance
