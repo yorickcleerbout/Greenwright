@@ -9,40 +9,71 @@ export interface PushedStep {
   readonly phase: "red" | "green";
 }
 
-/** A step name as the build writes it in a trailer. */
-const STEP = /^cycle([1-9][0-9]{0,3})\.(red|green)$/;
+/** A step name as the build writes it in a trailer: a cycle of the plan, or a fix of a review round. */
+const STEP = /^(?:cycle([1-9][0-9]{0,3})|fix([1-9][0-9]?)\.([1-9][0-9]?))\.(red|green)$/;
+
+/** What a branch's commits show: the last step of the plan pushed, and how many rounds of review fixes. */
+interface Pushed {
+  readonly last: PushedStep;
+  readonly rounds: number;
+}
 
 /**
- * The last step pushed, when `messages` (a branch's commits, oldest first)
- * are all steps of the build of `run` (the spec's short hash), in an order a
- * build pushes them: each cycle a red commit, then its green one or none, a
- * later cycle's red after it (cycles that needed no commit are skipped), and
- * none past the plan's `cycles`. Anything else (another spec, a commit made
- * by hand, a gap the build could not have left) is undefined: that branch is
- * not carried on from.
+ * The steps in `messages` (a branch's commits, oldest first), when they are
+ * all steps of the build of `run`, in an order a build pushes them: the
+ * plan's cycles (each a red commit, then its green one or none, cycles that
+ * needed no commit skipped, none past `cycles`), then the review fixes, round
+ * by round (each fix a red commit, then its green one or none). Undefined for
+ * anything else.
  */
-export function lastPushedStep(messages: readonly string[], run: string, cycles: number): PushedStep | undefined {
+function readSteps(messages: readonly string[], run: string, cycles: number): Pushed | undefined {
   let last: PushedStep | undefined;
+  let fix: { round: number; number: number; phase: "red" | "green" } | undefined;
   for (const message of messages) {
     const trailer = findRunTrailer(message);
     const step = trailer?.run === run ? STEP.exec(trailer.step) : null;
     if (step === null) {
       return undefined;
     }
-    const cycle = Number(step[1]);
-    const phase = step[2] === "green" ? "green" : "red";
+    const phase = step[4] === "green" ? "green" : "red";
+    if (step[1] !== undefined) {
+      // A cycle of the plan: only before any fix.
+      const cycle = Number(step[1]);
+      const follows =
+        fix === undefined &&
+        (phase === "green" ? last !== undefined && last.cycle === cycle && last.phase === "red" : cycle <= cycles && (last === undefined || cycle > last.cycle));
+      if (!follows) {
+        return undefined;
+      }
+      last = { cycle, phase };
+      continue;
+    }
+    // A review fix: only after the plan's cycles, in rounds that only go up.
+    const round = Number(step[2]);
+    const number = Number(step[3]);
     const follows =
-      phase === "green"
-        ? last !== undefined && last.cycle === cycle && last.phase === "red"
-        : cycle <= cycles && (last === undefined || cycle > last.cycle);
+      last !== undefined &&
+      (phase === "green"
+        ? fix !== undefined && fix.round === round && fix.number === number && fix.phase === "red"
+        : fix === undefined || round > fix.round || (round === fix.round && number > fix.number));
     if (!follows) {
       return undefined;
     }
-    last = { cycle, phase };
+    fix = { round, number, phase };
   }
-  return last;
+  return last === undefined ? undefined : { last, rounds: fix?.round ?? 0 };
 }
 
+/**
+ * The last step of the plan pushed, when `messages` are all steps of the
+ * build of `run` in order (readSteps); undefined otherwise: that branch is
+ * not carried on from.
+ */
+export function lastPushedStep(messages: readonly string[], run: string, cycles: number): PushedStep | undefined {
+  return readSteps(messages, run, cycles)?.last;
+}
+
+/** How many rounds of review fixes the branch holds (0 for none, or for a branch that is not this build's). */
 export function pushedFixRounds(messages: readonly string[], run: string): number {
-  return 0;
+  return readSteps(messages, run, Number.MAX_SAFE_INTEGER)?.rounds ?? 0;
 }
