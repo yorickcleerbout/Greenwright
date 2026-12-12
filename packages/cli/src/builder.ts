@@ -4,7 +4,7 @@
 // and printed by a sandbox, so it becomes a commit manifest only through
 // parseManifest, and goes on only if the diff policy finds nothing
 // (checkManifest). One phase, one manifest, one commit (ADR-0002).
-import { buildRequest, parseBuildAnswer, type BuildStep } from "@greenwright/agents";
+import { agentLimits, buildRequest, parseBuildAnswer, type BuildStep } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import { checkManifest, parseManifest, type DiffPolicy, type Manifest } from "@greenwright/policy";
 import { runAgent, type AgentRunDeps } from "./agent-runner.js";
@@ -24,8 +24,9 @@ export type BuildOutcome =
  * More room than the planner: the builder reads the code, writes it, and
  * reads it again. The read budget stays well inside the model proxy's 1 MB,
  * since the files it writes travel in the same conversation.
+ * The numbers live in agents/builder.md, with its instructions.
  */
-const BUILD_LIMITS = { maxTurns: 40, readBudget: 500_000 };
+const BUILD_LIMITS = agentLimits("builder");
 
 /**
  * Asks `model` for one phase of one cycle, reading the checkout in

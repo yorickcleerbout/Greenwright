@@ -2,7 +2,7 @@
 // sandbox (the model proxy only, the code read-only), asked with the spec
 // request. Its answer is read strictly, and SPEC.md is written from it by
 // Greenwright, in one fixed format.
-import { parseSpecAnswer, renderSpec, specRequest, type IntakeIssue, type Spec } from "@greenwright/agents";
+import { agentLimits, parseSpecAnswer, renderSpec, specRequest, type IntakeIssue, type Spec } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import type { AgentRunDeps } from "./agent-runner.js";
 import { runUntilUsable } from "./answer-repair.js";
@@ -14,8 +14,8 @@ export interface WrittenSpec {
   readonly turns: number;
 }
 
-/** Enough to read a repository's guidance and the code an issue is about, well inside the model proxy's 1 MB. */
-const SPEC_LIMITS = { maxTurns: 25, readBudget: 400_000 };
+/** Enough to read a repository's guidance and the code an issue is about, well inside the model proxy's 1 MB. The numbers live in agents/spec-writer.md. */
+const SPEC_LIMITS = agentLimits("spec-writer");
 
 /**
  * Asks `model` to write the spec for `issue`, reading the checkout in

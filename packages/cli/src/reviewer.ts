@@ -2,13 +2,13 @@
 // (the model proxy only, the pull request's code read-only), with the
 // reading tools only. What comes back is a model's review, checked by
 // parseReviewAnswer before anything is published.
-import { parseReviewAnswer, reviewRequest, type Review, type ReviewInput } from "@greenwright/agents";
+import { agentLimits, parseReviewAnswer, reviewRequest, type Review, type ReviewInput } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import type { AgentRunDeps } from "./agent-runner.js";
 import { runUntilUsable } from "./answer-repair.js";
 
-/** As for the spec writer: a reviewer reads, but writes nothing back but its answer. */
-const REVIEW_LIMITS = { maxTurns: 30, readBudget: 400_000 };
+/** As for the spec writer: a reviewer reads, but writes nothing back but its answer. The numbers live in agents/reviewer.md. */
+const REVIEW_LIMITS = agentLimits("reviewer");
 
 /** The review, and how many turns the model took. */
 export type ReviewOutcome = { readonly ok: true; readonly value: { readonly review: Review; readonly turns: number } } | { readonly ok: false; readonly error: string };
