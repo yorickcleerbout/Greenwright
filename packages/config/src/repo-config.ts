@@ -20,10 +20,26 @@ const argument = z
  * silently drop a setting. More sections are added as packages need them.
  */
 /** The reviewers when the repository names none (Section 5.5): two lenses on the reviewer's model. */
-export const DEFAULT_REVIEWERS: readonly { readonly name: string; readonly focus: readonly string[] }[] = [];
+export const DEFAULT_REVIEWERS: readonly { readonly name: string; readonly focus: readonly string[] }[] = [
+  { name: "correctness", focus: ["correctness", "security"] },
+  { name: "tests", focus: ["tests", "maintainability"] },
+];
 
 /** How many rounds of review fixes a build may take, unless the repository says fewer (Section 7.3). */
-export const DEFAULT_MAX_FIX_ROUNDS = 0;
+export const DEFAULT_MAX_FIX_ROUNDS = 3;
+
+/**
+ * A reviewer: a plain name, which becomes its check run's name
+ * ("greenwright / review: <name>") and so what a ruleset requires, and the
+ * focus put into its fixed instructions.
+ */
+const Reviewer = z.strictObject({
+  name: z.string().regex(/^[a-z][a-z0-9-]{0,30}$/, "a reviewer's name is lower-case letters, digits and dashes"),
+  focus: z
+    .array(z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N} -]{0,39}$/u, "a focus is a few plain words"))
+    .min(1)
+    .max(8),
+});
 
 export const RepoConfigSchema = z.strictObject({
   version: z.literal(1),
@@ -51,6 +67,17 @@ export const RepoConfigSchema = z.strictObject({
       // How many production lines a red commit may add as declaration-only
       // stubs (ADR-0011); 0 allows none.
       max_stub_lines: z.number().int().min(0).max(1000).optional(),
+    })
+    .optional(),
+  review: z
+    .strictObject({
+      reviewers: z
+        .array(Reviewer)
+        .min(1)
+        .max(4)
+        .refine((reviewers) => new Set(reviewers.map((reviewer) => reviewer.name)).size === reviewers.length, "two reviewers have the same name")
+        .optional(),
+      max_fix_rounds: z.number().int().min(1).max(10).optional(),
     })
     .optional(),
   policy: z
