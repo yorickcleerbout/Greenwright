@@ -93,4 +93,21 @@ describe("checkPhaseRun: green and refactor", () => {
       "the cycle's test discount › SAVE10 takes 10% off is not in the run any more",
     ]);
   });
+
+  it("refuses, in every phase, a run in which a test that passed before is gone or skipped: a production change (a test config, the test script) may not stop tests from running", () => {
+    const [kept, dropped] = BEFORE as [TddTest, TddTest];
+    const green = { ...NEW_FAILING, outcome: "passed" as const };
+    // Gone from the run: the refactor's config no longer finds the cart's second test.
+    expect(checkPhaseRun("refactor", { passed: true, tests: [kept, green] }, { before: [...BEFORE, green] }).problems).toEqual([
+      "cart › totals the prices passed before this commit and is not in the run any more: a commit may not stop a test from running",
+    ]);
+    // Skipped: no proof either.
+    expect(checkPhaseRun("green", { passed: true, tests: [kept, { ...dropped, outcome: "skipped" }, green] }, { before: BEFORE, cycleTests: [NEW_FAILING.name] }).problems).toEqual([
+      "cart › totals the prices passed before this commit and is skipped now: a commit may not stop a test from running",
+    ]);
+    // And in a red commit, next to its new failing test.
+    expect(checkPhaseRun("red", { passed: false, tests: [kept, NEW_FAILING] }, { before: BEFORE }).problems).toEqual([
+      "cart › totals the prices passed before this commit and is not in the run any more: a commit may not stop a test from running",
+    ]);
+  });
 });
