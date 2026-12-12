@@ -15,8 +15,26 @@ export function leaseHolderName(host: string, pid: number, random: string): stri
 }
 /**
  * Whether `holder`'s lease was left behind by a Greenwright process on this
- * machine that is no longer running.
+ * machine that is no longer running: a watch that crashed, or was stopped
+ * without the chance to give its issues back. Such a lease would otherwise
+ * keep its issue for up to ten minutes after a restart. `own` is this
+ * process's holder name; `isRunning` tells whether a process id is in use.
+ *
+ * Only this machine's leases are judged, since only its processes can be
+ * seen. One with this process's own id but not its name is left behind too:
+ * the system reused the id of a process that stopped.
  */
 export function isLeftBehind(holder: string, own: string, isRunning: (pid: number) => boolean): boolean {
-  return false;
+  if (holder === own) return false;
+  const theirs = readHolder(holder);
+  const ours = readHolder(own);
+  if (theirs === undefined || ours === undefined || theirs.host !== ours.host) return false;
+  return theirs.pid === ours.pid || !isRunning(theirs.pid);
+}
+
+/** The host and process id of a holder name made by leaseHolderName, or undefined. */
+function readHolder(name: string): { readonly host: string; readonly pid: number } | undefined {
+  const parts = name.split(":");
+  if (parts.length !== 3 || !/^\d+$/.test(parts[1]!)) return undefined;
+  return { host: parts[0]!, pid: Number(parts[1]) };
 }
