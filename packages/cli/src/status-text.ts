@@ -17,15 +17,20 @@ const STAND_IN = "The agents are stand-ins for now: nothing is built yet.";
  * proxy, Section 8.4).
  */
 export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits): Status {
-  void limits;
   const status = statusOfState(state);
-  return usage === undefined ? status : { ...status, detail: `${status.detail}\n\nAI models used for this issue so far: ${describeUsage(usage)}.` };
+  return usage === undefined ? status : { ...status, detail: `${status.detail}\n\nAI models used for this issue so far: ${describeUsage(usage, limits)}.` };
 }
 
-/** "12,345 tokens, $0.43"; a cost below a cent that is not nothing is "less than $0.01". */
-function describeUsage(usage: Usage): string {
+/**
+ * "12,345 tokens, $0.43", or with the issue's limits "12,345 of 3,000,000
+ * tokens, $0.43 of $40.00"; a cost below a cent that is not nothing is
+ * "less than $0.01".
+ */
+function describeUsage(usage: Usage, limits: IssueLimits | undefined): string {
   const money = usage.costUsd > 0 && usage.costUsd < 0.005 ? "less than $0.01" : `$${usage.costUsd.toFixed(2)}`;
-  return `${usage.tokens.toLocaleString("en-US")} tokens, ${money}`;
+  const tokens = usage.tokens.toLocaleString("en-US");
+  if (limits === undefined) return `${tokens} tokens, ${money}`;
+  return `${tokens} of ${limits.maxTokens.toLocaleString("en-US")} tokens, ${money} of $${limits.maxCostUsd.toFixed(2)}`;
 }
 
 /** The status for `state` alone. */

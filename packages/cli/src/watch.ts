@@ -26,6 +26,7 @@ import {
   createStubAgents,
   leaseHolderName,
   openStore,
+  budgetWarning,
   runUntilIdle,
   type Agents,
   type IssueKey,
@@ -593,9 +594,24 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     
     }
 
+    /** What the issue's runs have used so far, or undefined when it cannot be read. */
+    function usageOf(key: IssueKey): Usage | undefined {
+      const stored = store.get(key);
+      return stored.ok ? stored.value?.usage : undefined;
+    }
+
     /** Lets the agents work on the issue until it waits; returns where it ended, or undefined after printing why not. */
     async function advance(key: IssueKey): Promise<IssueState | undefined> {
+      const before = usageOf(key);
       const run = await runUntilIdle(store, key, agents, stepOptions);
+      // Whatever the run did, the runs it opened counted; the one that took
+      // the issue across 80% of its budget says so, once.
+      const after = usageOf(key);
+      const limits = stepOptions.runs?.limits;
+      if (limits !== undefined && before !== undefined && after !== undefined) {
+        const warning = budgetWarning(before, after, limits);
+        if (warning !== undefined) print(`⚠ #${key.number}: ${warning}`);
+      }
       if (!run.ok) {
         print(`✗ #${key.number}: ${run.error}`);
         return undefined;
@@ -745,7 +761,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         }
         const run = randomBytes(4).toString("hex");
         const target = { token: token.value.token, repo, issue: key.number, appSlug };
-        const result = await upsertStatusComment(target, run, statusFor(state, usage), deps.fetch);
+        const result = await upsertStatusComment(target, run, statusFor(state, usage, stepOptions.runs?.limits), deps.fetch);
         if (!result.ok) {
           print(`✗ #${key.number}: ${result.error}`);
           return false;
