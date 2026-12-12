@@ -47,3 +47,5 @@ export { DEFAULT_LINE_LIMITS, PUSH_PERMISSIONS, branchFor, pushCommit } from "./
 export type { CommitPush, LineLimits, PushFile, PushedCommit } from "./push.js";
 export { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, openPullRequest } from "./pull-request.js";
 export type { IssuePull, PullRequestText } from "./pull-request.js";
+export { readFilesAt, readIssueBranch } from "./issue-branch.js";
+export type { CommittedFile, IssueBranch } from "./issue-branch.js";

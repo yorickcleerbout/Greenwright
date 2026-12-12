@@ -47,6 +47,8 @@ import {
   listLabelledIssues,
   listNewComments,
   openPullRequest,
+  readFilesAt,
+  readIssueBranch,
   PULL_REQUEST_PERMISSIONS,
   pushCommit,
   reactToComment,
@@ -324,6 +326,14 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           protectedPaths: limits.protectedPaths,
           readToken: readContents,
           readSpecComment,
+          readBranch: async (number, base) => {
+            const token = await readContents();
+            return token.ok ? await readIssueBranch(token.value, repo, number, base, deps.fetch) : token;
+          },
+          readFiles: async (commit, paths) => {
+            const token = await readContents();
+            return token.ok ? await readFilesAt(token.value, repo, commit, paths, deps.fetch) : token;
+          },
           deleteBranch: async (number) => {
             const token = await tokens.get(repo, { contents: "write" });
             return token.ok ? await deleteIssueBranch(token.value.token, repo, number, deps.fetch) : token;

@@ -10,19 +10,25 @@
 // Data API, so no git ever runs on what an agent wrote. A refused commit is
 // tried again with the verifier's reasons, a few times; then the run fails.
 //
-// Any problem throws: the run fails with Greenwright's own reason, and
-// /wright retry starts over. A branch an earlier build left is deleted
-// first, so every build starts from the base.
-import { createHash, randomBytes } from "node:crypto";
+// Any problem throws: the run fails with Greenwright's own reason. A retry
+// carries on where an earlier attempt of the same spec stopped: the branch's
+// commits carry run trailers naming the spec and each step (ADR-0007), so
+// their files are written into the clone of the base, as plain files, and
+// the build goes on from the next step. Any other branch on the issue's name
+// is deleted, and the build starts from the base.
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { oneLine, plainMarkdown, readPlan, type BuildPhase, type PlannedTest } from "@greenwright/agents";
 import type { AgentIssue, Agents } from "@greenwright/core";
+import type { CommittedFile, IssueBranch } from "@greenwright/github";
 import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, type Manifest, type TddTest } from "@greenwright/policy";
+import { applyManifest } from "./apply-manifest.js";
 import type { RunProcess, Runtime } from "@greenwright/sandbox";
 import { readConfig } from "./baseline-agent.js";
 import { buildPhase } from "./builder.js";
 import { installDependencies } from "./install.js";
 import { detectNodeProject } from "./node-project.js";
+import { lastPushedStep, type PushedStep } from "./resume.js";
 import { readSpecComment } from "./spec-comment.js";
 import { printable } from "./terminal.js";
 import { runSuite, testPlan } from "./tests.js";
@@ -67,6 +73,10 @@ export interface BuildAgentDeps {
   readonly readToken: () => Promise<Result<string>>;
   /** The text of the issue's spec comment (the App's own), if there is one. */
   readonly readSpecComment: (number: number) => Promise<Result<string | undefined>>;
+  /** The issue's branch compared with the base, if an earlier build left one. */
+  readonly readBranch: (number: number, base: string) => Promise<Result<IssueBranch | undefined>>;
+  /** Files as a commit on the issue's branch has them, to carry a build on from there. */
+  readonly readFiles: (commit: string, paths: readonly string[]) => Promise<Result<readonly CommittedFile[]>>;
   /** Deletes the issue's branch, if an earlier build left one. */
   readonly deleteBranch: (number: number) => Promise<Result<unknown>>;
   /** Pushes one accepted commit to the issue's branch (pushCommit). */
@@ -75,8 +85,6 @@ export interface BuildAgentDeps {
   readonly openPull: (pull: PullToOpen) => Promise<Result<{ readonly number: number; readonly url: string }>>;
   /** How many times a phase is tried before the run fails. */
   readonly maxAttempts?: number;
-  /** The run's id for the commit trailers and the pull request's marker; tests give a fixed one. */
-  readonly randomId?: () => string;
   /** Where progress goes; watch prints it. */
   readonly print?: (line: string) => void;
   /** Overrides for the clone; tests give a local repository. */
@@ -124,13 +132,32 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     }
     const base = plan.base;
 
-    // 2. A fresh start: no branch from an earlier build, and a clone of exactly the base commit.
-    valueOf(await deps.deleteBranch(issue.number));
+    // The run's id in every trailer and the pull request's marker: the spec's
+    // short hash, so a retry knows the commits of an earlier attempt as its own.
+    const run = specHash.slice(0, 12);
+
+    // 2. The branch an earlier attempt left: carried on from when it is a build of this spec, deleted otherwise.
+    const branch = valueOf(await deps.readBranch(issue.number, base));
+    const last = branch !== undefined && branch.ahead && branch.complete ? lastPushedStep(branch.commits.map((commit) => commit.message), run, plan.tests.length) : undefined;
+    if (branch !== undefined && last === undefined) {
+      valueOf(await deps.deleteBranch(issue.number));
+      say("deleted the branch an earlier build left, which is not a build of this spec that can be carried on");
+    }
+
+    // 3. A clone of exactly the base commit, with the earlier attempt's files written into it.
     const token = valueOf(await deps.readToken());
     const workspace = valueOf(await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }));
     try {
-      say(`cloned ${issue.repo} at ${base.slice(0, 7)}, the base of spec ${specHash.slice(0, 12)}`);
-      const pull = await build(issue, access, specHash, files, plan.tests, base, workspace, say);
+      say(`cloned ${issue.repo} at ${base.slice(0, 7)}, the base of spec ${run}`);
+      let resumed: Resumed | undefined;
+      if (branch !== undefined && last !== undefined) {
+        const written = valueOf(await deps.readFiles(branch.head, branch.changed.filter((file) => !file.removed).map((file) => file.path)));
+        const removed = branch.changed.filter((file) => file.removed).map((file) => ({ path: file.path, deleted: true as const }));
+        valueOf(await applyManifest(workspace.workspace, { message: "carry on", files: [...written, ...removed] }));
+        say(`carrying on from ${branch.head.slice(0, 7)}, after cycle ${last.cycle} (${last.phase}), which an earlier attempt pushed`);
+        resumed = { head: branch.head, last };
+      }
+      const pull = await build(issue, access, specHash, run, files, plan.tests, base, workspace, say, resumed);
       say(`pull request #${pull.number} opened: ${pull.url}`);
     } finally {
       await workspace.remove();
@@ -141,11 +168,13 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     issue: AgentIssue,
     access: NonNullable<AgentIssue["run"]>,
     specHash: string,
+    run: string,
     files: { readonly spec: string; readonly plan: string },
     tests: readonly PlannedTest[],
     base: string,
     workspace: { readonly workspace: string; readonly dependencies: string; readonly dir: string },
     say: (line: string) => void,
+    resumed: Resumed | undefined,
   ): Promise<{ readonly number: number; readonly url: string }> {
     // The repository's settings at the base commit: how to run its tests, and which files are tests.
     const project = valueOf(await detectNodeProject(workspace.workspace));
@@ -162,22 +191,36 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     }
     const folders = (name: string) => ({ workspace: workspace.workspace, dependencies: workspace.dependencies, outputs: join(workspace.dir, name) });
 
-    // The tests at the base: what "every test that passed before" means for the first red commit.
-    const start = valueOf(await runSuite(sandbox, folders("outputs-base"), suite, "verifier"));
-    if (!start.results.passed) {
-      throw new Error(`the tests do not pass on the base commit ${base.slice(0, 7)}`);
+    // The tests where the build starts: what "every test that passed before"
+    // means for the next red commit. At the base they must pass. After an
+    // earlier attempt they pass too, unless its last commit was a red one
+    // whose test fails: then the build goes on with that cycle's green phase.
+    const start = valueOf(await runSuite(sandbox, folders("outputs-start"), suite, "verifier"));
+    const from = startOf(start.results.passed, start.report, resumed?.last);
+    if (from === undefined) {
+      throw new Error(
+        resumed === undefined
+          ? `the tests do not pass on the base commit ${base.slice(0, 7)}`
+          : `the tests do not pass on greenwright/issue-${issue.number} after cycle ${resumed.last.cycle}; delete that branch, and /wright retry builds from the start`,
+      );
     }
     let before: readonly TddTest[] | undefined = start.report;
 
-    const run = (deps.randomId ?? (() => randomBytes(4).toString("hex")))();
-    let parent = base;
-    const notes: string[] = [];
+    let parent = resumed?.head ?? base;
+    const notes: string[] = resumed === undefined ? [] : [`Cycles 1 to ${resumed.last.cycle} were pushed by an earlier attempt, and carried on from`];
     for (const [index, test] of tests.entries()) {
       const cycle = index + 1;
-      let cycleTests: readonly string[] = [];
+      if (cycle < from.cycle) {
+        continue;
+      }
+      let cycleTests: readonly string[] = cycle === from.cycle ? from.cycleTests : [];
       let covered = false;
       let unchanged = false;
       for (const phase of PHASES) {
+        // Carrying on with a green phase: its red commit was pushed before.
+        if (cycle === from.cycle && phase === "red" && from.phase === "green") {
+          continue;
+        }
         // The red commit's test passed with no production change: the behaviour is already there.
         if (phase === "green" && covered) {
           if (!unchanged) say(`cycle ${cycle} needs no green commit: its test passes already`);
@@ -236,6 +279,33 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     }
     return valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
   }
+}
+
+/** Where an earlier attempt stopped: the branch's head, and the last step it pushed. */
+interface Resumed {
+  readonly head: string;
+  readonly last: PushedStep;
+}
+
+/**
+ * Where the build starts, from the tests at the start and the last step an
+ * earlier attempt pushed (none: from the base). Undefined when the tests
+ * cannot be built on: failing at the base, or failing after an earlier
+ * attempt in any way but a red commit's failing test.
+ */
+function startOf(
+  passed: boolean,
+  report: readonly TddTest[] | undefined,
+  last: PushedStep | undefined,
+): { readonly cycle: number; readonly phase: BuildPhase; readonly cycleTests: readonly string[] } | undefined {
+  if (passed) {
+    return { cycle: (last?.cycle ?? 0) + 1, phase: "red", cycleTests: [] };
+  }
+  if (last?.phase !== "red" || report === undefined || report.some((test) => test.outcome === "errored")) {
+    return undefined;
+  }
+  const failing = report.filter((test) => test.outcome === "failed").map((test) => test.name);
+  return failing.length === 0 ? undefined : { cycle: last.cycle, phase: "green", cycleTests: failing };
 }
 
 /** The pull request's title: SPEC.md's title, on one line. */
