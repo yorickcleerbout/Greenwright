@@ -71,3 +71,11 @@ export function reviewCheckRun(lensReview: LensReview, headSha: string): CheckRu
     })),
   };
 }
+
+export function combinedReview(reviews: readonly LensReview[], diff: readonly { readonly path: string; readonly patch?: string }[], pull: number, headSha: string): PullReviewText | undefined {
+  return undefined;
+}
+
+export function tddCheckRun(headSha: string, tests: readonly PlannedTest[], notes: readonly string[]): CheckRunText {
+  return { name: "", headSha, conclusion: "neutral", title: "", summary: "", annotations: [] };
+}
