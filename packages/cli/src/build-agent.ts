@@ -1,5 +1,6 @@
 // The real build agent (Sections 5.4 and 6.1): builds the approved spec test
-// first, one red-green cycle per test of its plan, and opens the pull request.
+// first, one red-green-refactor cycle per test of its plan, and opens the
+// pull request.
 //
 // It works only from frozen inputs (ADR-0005): SPEC.md and PLAN.md read back
 // from the spec comment and checked against the approved hash, and the base
@@ -98,8 +99,15 @@ export interface BuildAgentDeps {
 /** How many times a phase is tried, unless deps say otherwise: the first attempt and two with the verifier's reasons. */
 const DEFAULT_ATTEMPTS = 3;
 
-/** The phases of a cycle the build makes, in order. A refactor phase is left out for now: it is optional (Section 6.1). */
-const PHASES: readonly BuildPhase[] = ["red", "green"];
+/** The phases of a cycle the build makes, in order (Section 6.1). */
+const PHASES: readonly BuildPhase[] = ["red", "green", "refactor"];
+
+/**
+ * How many times a refactor is tried. A refactor is optional: the green code
+ * already passes, so one refused twice is dropped rather than failing the
+ * build, and costs at most two builder runs.
+ */
+const REFACTOR_ATTEMPTS = 2;
 
 /** The build agent. */
 export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
@@ -162,6 +170,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     const suite = valueOf(testPlan(project, config));
     const rules = { testPaths: config?.tdd?.test_paths ?? DEFAULT_TEST_PATHS, maxStubLines: config?.tdd?.max_stub_lines ?? DEFAULT_MAX_STUB_LINES };
     const policy = { issue: issue.number, protectedPaths: deps.protectedPaths };
+    // The refactor phase (Section 6.1): on unless the repository turns it off.
+    const refactor = config?.tdd?.refactor !== false;
     const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image };
 
     say("installing the dependencies");
@@ -190,9 +200,10 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     const notes: string[] = resumed === undefined ? [] : [`Cycles 1 to ${resumed.last.cycle} were pushed by an earlier attempt, and carried on from`];
 
     /**
-     * One red-green cycle: the red phase (unless carrying on from its green),
-     * then the green one unless the red test passed already or the builder
-     * found it already there. Each phase gets up to maxAttempts tries; each
+     * One red-green-refactor cycle: the red phase (unless carrying on from
+     * its green), then the green one unless the red test passed already or
+     * the builder found it already there, then the refactor one after a green
+     * commit when the cycle has one (a refused refactor is dropped). Each phase gets up to maxAttempts tries; each
      * accepted commit is pushed. `label` names the cycle in messages, `step`
      * gives each phase's trailer step.
      */
@@ -206,12 +217,18 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
       readonly step: (phase: BuildPhase) => string;
       readonly skipRed: boolean;
       readonly cycleTests: readonly string[];
+      /** Whether the cycle gets a refactor phase after its green commit. */
+      readonly refactor: boolean;
     }): Promise<void> {
       let cycleTests = cycle.cycleTests;
       let covered = false;
       let unchanged = false;
       for (const phase of PHASES) {
         if (phase === "red" && cycle.skipRed) {
+          continue;
+        }
+        // Only new production code is worth tidying: a cycle without a green commit has none.
+        if (phase === "refactor" && (!cycle.refactor || covered)) {
           continue;
         }
         // The red commit's test passed with no production change: the behaviour is already there.
@@ -222,7 +239,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
         say(`${cycle.heading}, ${phase}: ${printable(cycle.test.name)}`);
         let feedback: string | undefined;
         let accepted = false;
-        for (let attempt = 1; attempt <= maxAttempts && !accepted; attempt += 1) {
+        const attempts = phase === "refactor" ? Math.min(REFACTOR_ATTEMPTS, maxAttempts) : maxAttempts;
+        for (let attempt = 1; attempt <= attempts && !accepted; attempt += 1) {
           const step = {
             spec: files.spec,
             plan: files.plan,
@@ -238,8 +256,14 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             say(`attempt ${attempt} refused: ${printable(built.error)}`);
             continue;
           }
+          if (built.value.manifest === undefined && phase === "refactor") {
+            // Nothing worth improving: the green code stands as it is.
+            say(`${cycle.label} needs no refactor commit: the builder found nothing to improve`);
+            accepted = true;
+            continue;
+          }
           if (built.value.manifest === undefined) {
-            // Only a red phase gets here (green must change something; refactor is not run):
+            // Only a red phase gets here (green must change something):
             // the builder found the test already in the repository. Nothing to verify or push;
             // the cycle needs no green commit, and the reviewers are told.
             say(`${cycle.label} needs no commit: the builder found its test already there`);
@@ -268,9 +292,15 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(built.value.manifest.message.split("\n")[0] ?? "")}`);
           accepted = true;
         }
+        if (!accepted && phase === "refactor") {
+          // The verifier undid the refused attempts: the workspace holds the green code, which passes.
+          say(`${cycle.label} keeps its green code: the refactor was refused ${attempts} times`);
+          notes.push(`${capitalised(cycle.label)} (refactor): dropped after ${attempts} refused attempts; the green code stands`);
+          continue;
+        }
         if (!accepted) {
           const reason = (feedback ?? "").split("\n")[1]?.replace(/^- /, "") ?? "";
-          throw new Error(`${cycle.label} (${phase}) was refused ${maxAttempts} times: ${reason}`);
+          throw new Error(`${cycle.label} (${phase}) was refused ${attempts} times: ${reason}`);
         }
       }
     }
@@ -291,6 +321,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           step: (phase) => `cycle${number}.${phase}`,
           skipRed: number === from.cycle && from.phase === "green",
           cycleTests: number === from.cycle ? from.cycleTests : [],
+          refactor,
         });
       }
     }
@@ -318,6 +349,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             step: (phase) => `fix${round}.${number}.${phase}`,
             skipRed: false,
             cycleTests: [],
+            // A fix is small and reviewed again at once: no refactor phase.
+            refactor: false,
           });
         }
         notes.push(`Review round ${round}: ${findings.length} blocking ${findings.length === 1 ? "finding" : "findings"}, each fixed test first`);
@@ -387,7 +420,7 @@ function pullBody(issue: number, specHash: string, tests: readonly PlannedTest[]
   return [
     `Closes #${issue}.`,
     "",
-    `Built test first by Greenwright from the approved spec \`${specHash.slice(0, 12)}\`, which is in the issue's spec comment. Each test is one red commit and one green commit (none when its test passed already), each verified before it was pushed.`,
+    `Built test first by Greenwright from the approved spec \`${specHash.slice(0, 12)}\`, which is in the issue's spec comment. Each test is one red commit, one green commit (none when its test passed already) and a refactor commit when the builder improved the code, each verified before it was pushed.`,
     "",
     "### Tests",
     "",
