@@ -8,6 +8,7 @@
 // environment, which `podman inspect` would show. The host reads the final
 // message back; what it must say is checked by the agent that asked.
 import { randomBytes } from "node:crypto";
+import { describeModelFailure } from "./model-failure.js";
 import { AGENT_LOOP, type MessagesRequest } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
@@ -103,7 +104,7 @@ export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: 
     return { ok: false, error: `${sandbox} printed something unexpected` };
   }
   if (printed.status !== 200) {
-    return { ok: false, error: `the model proxy answered HTTP ${printed.status}` };
+    return { ok: false, error: describeModelFailure(printed.status, printed.body) };
   }
   if (typeof printed.turns !== "number" || !("body" in printed)) {
     return { ok: false, error: `${sandbox} printed something unexpected` };
