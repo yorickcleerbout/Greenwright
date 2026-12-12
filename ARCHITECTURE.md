@@ -488,6 +488,10 @@ Subscribed events (used in webhook mode): `issues`, `issue_comment`, `pull_reque
 
 Rulesets are not enforced on **private repositories on GitHub's free plans** (they are on public repositories, and on private repositories with a paid plan). On such repos the `greenwright / …` checks still run and report, and Greenwright itself still never merges in `human` mode, but nothing stops a person with write access from merging without them. `doctor` detects this and reports the gates as **advisory**, the onboarding PR says so explicitly, and `gates.pr_approval: auto` is refused on such repos.
 
+### 9.4 Temporary failures
+
+As built (Step 25, [ADR-0020](docs/adr/0020-retrying-temporary-failures.md)): every command's `fetch` is wrapped in `withGitHubRetries`, which acts on `https://api.github.com/` only (the model proxy's admin server and anything else are called once). A request GitHub refused for its rate limit (429, or 403 with `retry-after` or `x-ratelimit-remaining: 0`) is sent again after `retry-after` or until the limit resets, plus a second, whatever its method, since GitHub never started it; a wait of more than a minute is not held, and the answer goes back. A GET, HEAD, PUT or DELETE that failed on GitHub's side (500, 502, 503, 504), could not reach GitHub or timed out is sent again, since these do the same however often they are sent. A POST or PATCH that failed is never repeated: GitHub may have done it already, and the orchestrator's own checks (ADR-0007) decide what happens next. Up to four retries, 1 s doubling with jitter, each retry with its own 30-second limit; each retry prints a line (`↻ GitHub answered HTTP 502 to GET /repos/o/r: trying again in 0.8 s (retry 1 of 4)`), with the path and never the query or a token.
+
 ## 10. Model providers
 
 All agents call models through a single provider interface (messages, tool calls, streaming, usage reporting). Models are referenced as `provider/model`.
@@ -500,6 +504,8 @@ All agents call models through a single provider interface (messages, tool calls
 | `openai-compatible` | Any OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, gateways) |
 
 The native builder and reviewers use Greenwright's own tool set (file read/write/edit, search, shell inside the sandbox, git inside the sandbox), so all providers get identical capabilities and guardrails. Each agent can declare `fallback_models`, used by the proxy on rate-limit or outage errors. The host config can restrict which providers each repo may use (`allowed_providers`), so private code only goes to providers the owner has approved. Documentation states plainly that smaller models perform noticeably worse in long agentic build loops.
+
+As built (Step 25, [ADR-0020](docs/adr/0020-retrying-temporary-failures.md)): the model proxy tries a provider request again when the provider is busy or failing (HTTP 408, 429, 500, 502, 503, 504, 529) or cannot be reached, and follows Anthropic's `x-should-retry` over the status; a request the provider refused as wrong is never repeated. It retries up to four times, waiting 2 s doubling with jitter (1–2, 2–4, 4–8, 8–16 s), or as long as `retry-after` asks, up to a minute; no retry starts more than two minutes after the first attempt, so a failure at the end of a long answer is passed on rather than retried. The retries happen inside the run's one request in flight, each is logged, and only the answer that came back is counted. So the proxy answers within twelve minutes (the two-minute window plus one ten-minute attempt), and every wait outside it is longer: the agent loop and the intake program wait 15 minutes for an answer (before, 4, which turned a long builder answer into "unreachable"), the intake sandbox 16, an agent's sandbox 30. A test checks that order. Fallback models are not built yet.
 
 ## 11. Configuration
 
