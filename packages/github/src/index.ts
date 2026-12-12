@@ -49,3 +49,5 @@ export { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, openPullRequest } from "./
 export type { IssuePull, PullRequestText } from "./pull-request.js";
 export { readFilesAt, readIssueBranch } from "./issue-branch.js";
 export type { CommittedFile, IssueBranch } from "./issue-branch.js";
+export { CHECK_PERMISSIONS, publishCheckRun } from "./check-run.js";
+export type { CheckAnnotation, CheckRunText } from "./check-run.js";
