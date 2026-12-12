@@ -22,6 +22,7 @@ Each ADR records one significant decision: the context, the decision, its conseq
 | [0016](0016-baseline-workspaces-installs-tests.md) | The baseline: workspaces, installs and tests, Node.js first | Accepted |
 | [0017](0017-agent-loop-in-the-sandbox.md) | The agent loop runs in the sandbox, with read-only tools | Accepted |
 | [0018](0018-builder-changes-stay-in-the-loop.md) | The builder's changes stay in the agent loop, and leave as one manifest per phase | Accepted |
+| [0019](0019-agents-defined-in-markdown-files.md) | Each agent is defined in a Markdown file | Accepted |
 
 ## Template
 
