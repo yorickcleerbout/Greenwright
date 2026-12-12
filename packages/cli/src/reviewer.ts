@@ -4,7 +4,8 @@
 // parseReviewAnswer before anything is published.
 import { parseReviewAnswer, reviewRequest, type Review, type ReviewInput } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
-import { runAgent, type AgentRunDeps } from "./agent-runner.js";
+import type { AgentRunDeps } from "./agent-runner.js";
+import { runUntilUsable } from "./answer-repair.js";
 
 /** As for the spec writer: a reviewer reads, but writes nothing back but its answer. */
 const REVIEW_LIMITS = { maxTurns: 30, readBudget: 400_000 };
@@ -18,13 +19,10 @@ export type ReviewOutcome = { readonly ok: true; readonly value: { readonly revi
  * the lens. Never throws.
  */
 export async function reviewWithLens(deps: AgentRunDeps, workspace: string, access: RunAccess, input: ReviewInput, model: string): Promise<ReviewOutcome> {
-  const ran = await runAgent(deps, { profile: "reviewer", workspace, limits: REVIEW_LIMITS }, access, reviewRequest(input, model));
+  // A review that cannot be used (a verdict that does not match its findings, say) goes back with the reason.
+  const ran = await runUntilUsable(deps, { profile: "reviewer", workspace, limits: REVIEW_LIMITS }, access, reviewRequest(input, model), parseReviewAnswer);
   if (!ran.ok) {
-    return ran;
+    return ran.refused === true ? { ok: false, error: `the ${input.lens.name} reviewer's answer cannot be used: ${ran.error}` } : ran;
   }
-  const review = parseReviewAnswer(ran.value.body);
-  if (!review.ok) {
-    return { ok: false, error: `the ${input.lens.name} reviewer's answer cannot be used: ${review.error}` };
-  }
-  return { ok: true, value: { review: review.value, turns: ran.value.turns } };
+  return { ok: true, value: { review: ran.value.value, turns: ran.value.turns } };
 }

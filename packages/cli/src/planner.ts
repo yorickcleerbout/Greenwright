@@ -5,7 +5,8 @@
 // from it by Greenwright, in one fixed format.
 import { parsePlanAnswer, planRequest, renderPlan, type Plan } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
-import { runAgent, type AgentRunDeps } from "./agent-runner.js";
+import type { AgentRunDeps } from "./agent-runner.js";
+import { runUntilUsable } from "./answer-repair.js";
 
 /** The plan, PLAN.md written from it, and how many turns the model took. */
 export interface WrittenPlan {
@@ -31,13 +32,13 @@ export async function writePlan(
   model: string,
   base?: string,
 ): Promise<{ readonly ok: true; readonly value: WrittenPlan } | { readonly ok: false; readonly error: string }> {
-  const ran = await runAgent(deps, { profile: "planner", workspace, limits: PLAN_LIMITS }, access, planRequest(spec.markdown, model));
+  // A plan that cannot be used (one that misses a criterion, say) goes back to the model with the reason.
+  const ran = await runUntilUsable(deps, { profile: "planner", workspace, limits: PLAN_LIMITS }, access, planRequest(spec.markdown, model), (body) =>
+    parsePlanAnswer(body, spec.criteria),
+  );
   if (!ran.ok) {
-    return ran;
+    return ran.refused === true ? { ok: false, error: `the planner's answer cannot be used: ${ran.error}` } : ran;
   }
-  const plan = parsePlanAnswer(ran.value.body, spec.criteria);
-  if (!plan.ok) {
-    return { ok: false, error: `the planner's answer cannot be used: ${plan.error}` };
-  }
-  return { ok: true, value: { plan: plan.value, markdown: renderPlan(plan.value, base), turns: ran.value.turns } };
+  const plan = ran.value.value;
+  return { ok: true, value: { plan, markdown: renderPlan(plan, base), turns: ran.value.turns } };
 }
