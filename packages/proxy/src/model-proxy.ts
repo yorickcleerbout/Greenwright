@@ -94,6 +94,9 @@ const DEFAULT_UPSTREAM = "https://api.anthropic.com";
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
 /** A model's answer can take minutes; nothing waits longer than this. */
 const UPSTREAM_TIMEOUT_MS = 10 * 60_000;
+
+/** The longest the proxy can take to answer one request, retries included. */
+export const LONGEST_ANSWER_MS = 0;
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
 /**

@@ -47,7 +47,10 @@ process.stdin.on("end", async () => {
 `;
 
 /** A model's answer takes seconds; the sandbox gets five minutes before it is stopped. */
-const INTAKE_TIMEOUT_MS = 300_000;
+export const INTAKE_TIMEOUT_MS = 300_000;
+
+/** How long the program in the intake sandbox waits for the model proxy's answer. */
+export const INTAKE_ANSWER_TIMEOUT_MS = 240_000;
 
 /** What the program in the sandbox prints. */
 type CallerOutput = { readonly status: number; readonly body: unknown } | { readonly error: string };

@@ -7,3 +7,8 @@ import { readFileSync } from "node:fs";
 
 /** The text of src/sandbox/agent-loop.mjs. */
 export const AGENT_LOOP = readFileSync(new URL("./sandbox/agent-loop.mjs", import.meta.url), "utf8");
+/**
+ * How long the agent loop waits for one answer from the model proxy, read
+ * from the program's own text so the two can never disagree.
+ */
+export const AGENT_LOOP_ANSWER_TIMEOUT_MS = 0;

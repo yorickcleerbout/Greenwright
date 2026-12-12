@@ -37,7 +37,7 @@ export type AgentOutcome =
   | { readonly ok: false; readonly error: string };
 
 /** A run of up to 50 turns of a few minutes each: the sandbox gets 30 minutes before it is stopped. */
-const AGENT_TIMEOUT_MS = 30 * 60_000;
+export const AGENT_TIMEOUT_MS = 30 * 60_000;
 
 /**
  * Runs the agent loop with `request` in `agent`'s sandbox. Errors are
