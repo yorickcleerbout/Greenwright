@@ -95,8 +95,12 @@ const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
 /** A model's answer can take minutes; nothing waits longer than this. */
 const UPSTREAM_TIMEOUT_MS = 10 * 60_000;
 
-/** The longest the proxy can take to answer one request, retries included. */
-export const LONGEST_ANSWER_MS = 0;
+/**
+ * The longest the proxy can take to answer one request, retries included:
+ * no retry starts after the retry window, and each attempt ends within
+ * UPSTREAM_TIMEOUT_MS. Every sandbox waits longer than this.
+ */
+export const LONGEST_ANSWER_MS = PROVIDER_RETRIES.windowMs + UPSTREAM_TIMEOUT_MS;
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
 /**

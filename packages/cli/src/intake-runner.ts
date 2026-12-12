@@ -18,6 +18,16 @@ export interface IntakeRunDeps {
 }
 
 /**
+ * How long the program in the intake sandbox waits for the model proxy's
+ * answer: an intake answer takes seconds, but the proxy may retry a busy
+ * provider, and only the proxy decides when to give up.
+ */
+export const INTAKE_ANSWER_TIMEOUT_MS = 15 * 60_000;
+
+/** The sandbox gets a minute more than its program waits before it is stopped. */
+export const INTAKE_TIMEOUT_MS = INTAKE_ANSWER_TIMEOUT_MS + 60_000;
+
+/**
  * The program inside the sandbox: reads the run token and the request from
  * stdin, sends the request to the model proxy with the token, and prints one
  * line of JSON: the proxy's status and answer, or that it could not be reached.
@@ -34,7 +44,7 @@ process.stdin.on("end", async () => {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": token, "anthropic-version": "2023-06-01" },
       body: JSON.stringify(request),
-      signal: AbortSignal.timeout(240000),
+      signal: AbortSignal.timeout(${INTAKE_ANSWER_TIMEOUT_MS}),
     });
     const text = await response.text();
     let body = null;
@@ -45,12 +55,6 @@ process.stdin.on("end", async () => {
   }
 });
 `;
-
-/** A model's answer takes seconds; the sandbox gets five minutes before it is stopped. */
-export const INTAKE_TIMEOUT_MS = 300_000;
-
-/** How long the program in the intake sandbox waits for the model proxy's answer. */
-export const INTAKE_ANSWER_TIMEOUT_MS = 240_000;
 
 /** What the program in the sandbox prints. */
 type CallerOutput = { readonly status: number; readonly body: unknown } | { readonly error: string };
