@@ -776,7 +776,11 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
       const response = await fetchImpl(`${modelUrl}/v1/messages`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": token, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ ...request, messages, tools: offered, ...(last ? { tool_choice: { type: "none" } } : {}) }),
+        body: JSON.stringify({
+          ...request,
+          ...withCacheBreakpoints({ system: request.system, tools: offered, messages }),
+          ...(last ? { tool_choice: { type: "none" } } : {}),
+        }),
         signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
       });
       status = response.status;
