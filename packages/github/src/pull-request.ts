@@ -137,3 +137,7 @@ function githubSays(body: unknown): string | undefined {
   const text = [message, details.join("; ")].filter((part) => part !== "").join(": ");
   return text === "" ? undefined : text.slice(0, 300);
 }
+
+export async function findIssuePull(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly number: number; readonly url: string } | undefined>> {
+  return { ok: false, error: "not implemented" };
+}
