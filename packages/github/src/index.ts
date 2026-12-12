@@ -51,3 +51,5 @@ export { readFilesAt, readIssueBranch } from "./issue-branch.js";
 export type { CommittedFile, IssueBranch } from "./issue-branch.js";
 export { CHECK_PERMISSIONS, publishCheckRun } from "./check-run.js";
 export type { CheckAnnotation, CheckRunText } from "./check-run.js";
+export { postPullReview } from "./pull-review.js";
+export type { PullReviewText, ReviewComment } from "./pull-review.js";
