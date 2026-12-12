@@ -11,6 +11,9 @@ const TOKEN = "gwr_test-only-run-token";
 const MODEL_URL = "http://10.89.0.7:8080";
 const REQUEST = { model: "claude-sonnet-5-5", max_tokens: 4096, system: "You write specs.", messages: [{ role: "user", content: "The issue, as data." }] };
 
+/** Anthropic's prompt-cache marker, which the loop puts on what each turn resends. */
+const CACHE = { cache_control: { type: "ephemeral" } };
+
 /** A message as the Messages API answers. */
 const message = (stop: string, content: unknown[]) => ({ type: "message", role: "assistant", stop_reason: stop, content });
 const FINAL = message("end_turn", [{ type: "text", text: '{"title":"Discount codes"}' }]);
@@ -50,8 +53,15 @@ describe("agentLoop", () => {
     const [first] = proxy.requests;
     expect(first?.url).toBe(`${MODEL_URL}/v1/messages`);
     expect(first?.headers.get("x-api-key")).toBe(TOKEN);
-    expect(first?.body).toMatchObject({ model: REQUEST.model, max_tokens: 4096, system: REQUEST.system, messages: REQUEST.messages });
+    // The instructions, the tools and the conversation are marked for the prompt cache.
+    expect(first?.body).toMatchObject({
+      model: REQUEST.model,
+      max_tokens: 4096,
+      system: [{ type: "text", text: REQUEST.system, ...CACHE }],
+      messages: [{ role: "user", content: [{ type: "text", text: "The issue, as data.", ...CACHE }] }],
+    });
     expect((first?.body.tools as { name: string }[]).map((tool) => tool.name)).toEqual(["list_files", "read_file", "search"]);
+    expect((first?.body.tools as object[]).at(-1)).toMatchObject(CACHE);
     expect(first?.body).not.toHaveProperty("tool_choice");
   });
 
@@ -64,13 +74,13 @@ describe("agentLoop", () => {
 
     const messages = proxy.requests[1]?.body.messages as unknown[];
     expect(messages).toEqual([
-      ...REQUEST.messages,
+      { role: "user", content: [{ type: "text", text: "The issue, as data.", ...CACHE }] },
       { role: "assistant", content: ASKS.content },
       {
         role: "user",
         content: [
           { type: "tool_result", tool_use_id: "toolu_1", content: '1\t{ "name": "shop" }', is_error: false },
-          { type: "tool_result", tool_use_id: "toolu_2", content: "../secret is outside the repository.", is_error: true },
+          { type: "tool_result", tool_use_id: "toolu_2", content: "../secret is outside the repository.", is_error: true, ...CACHE },
         ],
       },
     ]);
@@ -131,7 +141,16 @@ describe("agentLoop when the model answers with more than the JSON object", () =
     expect(second?.tool_choice).toEqual({ type: "none" });
     expect((second?.messages as unknown[]).slice(-2)).toEqual([
       { role: "assistant", content: PROSE.content },
-      { role: "user", content: "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object." },
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object.",
+            ...CACHE,
+          },
+        ],
+      },
     ]);
   });
 
@@ -174,7 +193,7 @@ describe("agentLoop for the builder", () => {
     ]);
     expect((proxy.requests[1]?.body.messages as { content: unknown }[]).at(-1)?.content).toEqual([
       { type: "tool_result", tool_use_id: "toolu_1", content: "Wrote src/discount.js.", is_error: false },
-      { type: "tool_result", tool_use_id: "toolu_2", content: "1\texport const SAVE10 = 0.1;", is_error: false },
+      { type: "tool_result", tool_use_id: "toolu_2", content: "1\texport const SAVE10 = 0.1;", is_error: false, ...CACHE },
     ]);
     await expect(readFile(join(root, "src", "discount.js"), "utf8")).rejects.toThrow();
   });
