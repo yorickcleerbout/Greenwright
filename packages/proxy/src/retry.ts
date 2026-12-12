@@ -22,7 +22,21 @@ export interface ProviderFailure {
   readonly shouldRetry?: string | null;
 }
 
-export const PROVIDER_RETRIES: RetryPolicy = { maxRetries: 0, baseDelayMs: 0, maxDelayMs: 0, windowMs: 0 };
+/**
+ * Four retries, 2 s doubling (with jitter: 1-2, 2-4, 4-8, 8-16 s), none
+ * starting later than two minutes after the first attempt. Busy providers
+ * (429, 529) usually clear within seconds; a failure after a long answer
+ * (an attempt may take ten minutes) is past the window and is not retried,
+ * so a sandbox never waits much longer than one answer.
+ */
+export const PROVIDER_RETRIES: RetryPolicy = { maxRetries: 4, baseDelayMs: 2000, maxDelayMs: 60_000, windowMs: 120_000 };
+
+/**
+ * The statuses that may work next time: a timeout, a rate limit, the
+ * provider's own errors and Anthropic's "overloaded". Anything else in the
+ * 4xx range means the request itself is wrong and would be again.
+ */
+const TRANSIENT = new Set([408, 429, 500, 502, 503, 504, 529]);
 
 /**
  * How long to wait before retry number `retry` (1 for the first), or
@@ -30,5 +44,21 @@ export const PROVIDER_RETRIES: RetryPolicy = { maxRetries: 0, baseDelayMs: 0, ma
  * first attempt started; `random` is a number in [0, 1) for the jitter.
  */
 export function retryDelay(failure: ProviderFailure, retry: number, elapsedMs: number, random: number, policy: RetryPolicy = PROVIDER_RETRIES): number | undefined {
-  return undefined;
+  // Anthropic says itself whether a retry can help; that wins over the status.
+  const transient = failure.shouldRetry === "true" ? true : failure.shouldRetry === "false" ? false : failure.status === undefined || TRANSIENT.has(failure.status);
+  if (!transient || retry < 1 || retry > policy.maxRetries) return undefined;
+
+  // The provider's own wait, in seconds, when it gives one we can read;
+  // otherwise exponential back-off with jitter, so retries from several
+  // runs do not all arrive at once.
+  const asked = readRetryAfter(failure.retryAfter);
+  const delay = asked ?? Math.round(policy.baseDelayMs * 2 ** (retry - 1) * (0.5 + random / 2));
+  if (delay > policy.maxDelayMs || elapsedMs + delay > policy.windowMs) return undefined;
+  return delay;
+}
+
+/** A retry-after of seconds (whole or not) as milliseconds, or undefined when there is none to read. */
+function readRetryAfter(value: string | null | undefined): number | undefined {
+  if (value === undefined || value === null || !/^\d+(?:\.\d+)?$/.test(value.trim())) return undefined;
+  return Math.round(Number(value.trim()) * 1000);
 }
