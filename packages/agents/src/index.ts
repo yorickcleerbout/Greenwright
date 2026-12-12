@@ -23,5 +23,5 @@ export { parseReviewAnswer } from "./review-answer.js";
 export type { Review, ReviewAnswer, ReviewFinding } from "./review-answer.js";
 export { parseAgentFile } from "./agent-file.js";
 export type { AgentDefinition } from "./agent-file.js";
-export { AGENT_NAMES, agentDefinition } from "./agents.js";
+export { AGENT_NAMES, agentDefinition, agentLimits } from "./agents.js";
 export type { AgentName } from "./agents.js";
