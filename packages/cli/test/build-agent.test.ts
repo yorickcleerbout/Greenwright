@@ -82,6 +82,9 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+/** The repository's config in most tests: the refactor phase off, so each cycle is red then green. Tests of the refactor phase give their own. */
+const NO_REFACTOR = "version: 1\ntdd:\n  refactor: false\n";
+
 /**
  * A fake machine and GitHub: git checks out PROJECT at BASE, the install
  * succeeds, the builder answers from `builder` in turn, and each test run
@@ -102,7 +105,7 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
     if (command === "git") {
       if (args.includes("checkout")) {
         const workspace = args[args.indexOf("-C") + 1] ?? "";
-        for (const [path, content] of Object.entries({ ...PROJECT, ...(world.config === undefined ? {} : { ".greenwright/config.yml": world.config }) })) {
+        for (const [path, content] of Object.entries({ ...PROJECT, ".greenwright/config.yml": world.config ?? NO_REFACTOR })) {
           await mkdir(dirname(join(workspace, path)), { recursive: true });
           await writeFile(join(workspace, path), content);
         }
@@ -230,6 +233,85 @@ describe("the build agent", () => {
     expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
     expect(world.printed).toContain("    #7 build: cycle 2 needs no commit: the builder found its test already there");
     expect(world.pulls[0]?.body).toContain("- Cycle 2: the builder changed nothing, finding the test already in the repository");
+  });
+
+  describe("with the refactor phase (on unless tdd.refactor is false)", () => {
+    const ON = "version: 1\n";
+    const TIDIER = { path: "src/cart.js", mode: "100644", content: "const DISCOUNTS = { SAVE10: 0.9 };\nexport const total = (cart, code) => cart.sum * (DISCOUNTS[code] ?? 1);\n" };
+
+    it("gives the builder a refactor phase after each green commit, and pushes an improvement the verifier accepts", async () => {
+      const world = fakeWorld({
+        builder: [
+          builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]),
+          builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]),
+          builderSays("refactor: keep the discounts in one table", [TIDIER]),
+        ],
+        reports: [junit(), junit("fails"), junit("passes"), junit("passes")],
+        config: ON,
+      });
+      await world.build(ISSUE, SPEC_HASH);
+
+      expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red", "green", "refactor"]);
+      expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([
+        ["cycle1.red", BASE],
+        ["cycle1.green", "1".repeat(40)],
+        ["cycle1.refactor", "2".repeat(40)],
+      ]);
+      expect(world.cartAtRuns.at(-1)).toBe(TIDIER.content);
+      expect(world.checks.map((check) => check.headSha)).toEqual(["3".repeat(40)]);
+    });
+
+    it("pushes nothing when the builder finds nothing to improve", async () => {
+      const world = fakeWorld({
+        builder: [
+          builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]),
+          builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]),
+          builderSays("refactor: nothing to improve", []),
+        ],
+        reports: [junit(), junit("fails"), junit("passes")],
+        config: ON,
+      });
+      await world.build(ISSUE, SPEC_HASH);
+
+      expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
+      expect(world.printed).toContain("    #7 build: cycle 1 needs no refactor commit: the builder found nothing to improve");
+    });
+
+    it("drops a refactor refused twice, keeps the green code, finishes the build, and tells the reviewers", async () => {
+      const broken = builderSays("refactor: keep the discounts in one table", [{ ...TIDIER, content: "export const total = () => 0;\n" }]);
+      const world = fakeWorld({
+        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]), broken, broken],
+        reports: [junit(), junit("fails"), junit("passes"), junit("fails"), junit("fails")],
+        config: ON,
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red", "green", "refactor", "refactor"]);
+      expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
+      expect(world.printed).toContain("    #7 build: cycle 1 keeps its green code: the refactor was refused 2 times");
+      expect(world.pulls[0]?.body).toContain("- Cycle 1 \\(refactor\\): dropped after 2 refused attempts; the green code stands");
+    });
+
+    it("runs no refactor phase for a cycle that needed no green commit", async () => {
+      const world = fakeWorld({ builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE])], reports: [junit(), junit("passes")], config: ON });
+      await world.build(ISSUE, SPEC_HASH);
+      expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red"]);
+      // With the phase off, as in the other tests here, there is none after a green commit either.
+      const off = fakeWorld({
+        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE])],
+        reports: [junit(), junit("fails"), junit("passes")],
+      });
+      await off.build(ISSUE, SPEC_HASH);
+      expect(off.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red", "green"]);
+      // And on, there is one, so the rule is about the green commit.
+      const on = fakeWorld({
+        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]), builderSays("refactor: nothing", [])],
+        reports: [junit(), junit("fails"), junit("passes")],
+        config: ON,
+      });
+      await on.build(ISSUE, SPEC_HASH);
+      expect(on.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red", "green", "refactor"]);
+    });
   });
 
   it("fails a run in which the builder made no commit at all", async () => {
