@@ -23,6 +23,17 @@ export interface BuildStep {
   readonly phase: BuildPhase;
   /** What the verifier reported about the last attempt at this phase, when it was refused. */
   readonly feedback?: string;
+  /** For a review fix (Section 6.5): the reviewer's blocking finding this cycle fixes; `cycle` then counts the round's fixes. */
+  readonly finding?: BuildFinding;
+}
+
+/** A reviewer's blocking finding, as a fix cycle works from it. */
+export interface BuildFinding {
+  readonly reviewer: string;
+  readonly path: string;
+  readonly line?: number;
+  readonly title: string;
+  readonly detail: string;
 }
 
 /**
