@@ -32,6 +32,10 @@ export interface ModelProxyOptions {
   readonly log?: (decision: ModelDecision) => void;
   /** The largest request body accepted. */
   readonly maxBodyBytes?: number;
+  /** Waits between retries, the jitter, and the clock; tests pass their own. */
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly random?: () => number;
+  readonly now?: () => number;
 }
 
 /** The running proxy's server, and what each run has used so far. */

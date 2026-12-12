@@ -136,6 +136,7 @@ describe("createModelProxy", () => {
       fetch: async () => {
         throw new Error(`connect ECONNREFUSED (key ${KEY})`);
       },
+      sleep: async () => {},
     });
     started.push(proxy);
     await new Promise<void>((resolve) => proxy.server.listen(0, "127.0.0.1", resolve));
@@ -146,5 +147,91 @@ describe("createModelProxy", () => {
     });
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain(KEY);
+  });
+
+  describe("retries", () => {
+    /** A proxy in front of a provider that answers each request with the next of `answers` (the last one repeats). */
+    async function proxyRetrying(answers: readonly (Response | "unreachable")[]) {
+      const tokens = createRunTokens();
+      const token = tokens.issue(GRANT);
+      const waits: number[] = [];
+      const decisions: ModelDecision[] = [];
+      let attempts = 0;
+      let clock = 0;
+      const proxy = createModelProxy({
+        tokens,
+        prices: PRICES,
+        anthropicKey: KEY,
+        upstream: "https://provider.test",
+        fetch: async () => {
+          const next = answers[Math.min(attempts, answers.length - 1)]!;
+          attempts += 1;
+          if (next === "unreachable") throw new Error("connect ECONNRESET");
+          return next.clone();
+        },
+        log: (decision) => decisions.push(decision),
+        sleep: async (ms) => {
+          waits.push(ms);
+          clock += ms;
+        },
+        random: () => 0.5,
+        now: () => clock,
+      });
+      started.push(proxy);
+      await new Promise<void>((resolve) => proxy.server.listen(0, "127.0.0.1", resolve));
+      const response = await fetch(`http://127.0.0.1:${(proxy.server.address() as AddressInfo).port}/v1/messages`, {
+        method: "POST",
+        headers: { "x-api-key": token, "content-type": "application/json" },
+        body: JSON.stringify(REQUEST),
+      });
+      return { status: response.status, body: await response.text(), attempts: () => attempts, waits, decisions, proxy };
+    }
+    const busy = () => new Response(JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }), { status: 529 });
+    const ok = () => new Response(JSON.stringify(ANSWER), { status: 200 });
+
+    it("tries a busy provider again after a back-off, answers the run with the answer, and counts only that answer", async () => {
+      const run = await proxyRetrying([busy(), busy(), ok()]);
+      expect(run.status).toBe(200);
+      expect(JSON.parse(run.body)).toEqual(ANSWER);
+      expect(run.attempts()).toBe(3);
+      expect(run.waits).toEqual([1500, 3000]);
+      expect(run.proxy.usage(GRANT.runId).tokens).toBe(12_000);
+      expect(run.decisions.map((decision) => decision.reason)).toEqual([
+        "the provider answered HTTP 529: trying again in 1.5 s (retry 1 of 4)",
+        "the provider answered HTTP 529: trying again in 3 s (retry 2 of 4)",
+        "answered by the provider",
+      ]);
+    });
+
+    it("tries again when the provider could not be reached", async () => {
+      const run = await proxyRetrying(["unreachable", ok()]);
+      expect(run.status).toBe(200);
+      expect(run.decisions[0]?.reason).toBe("the provider could not be reached: trying again in 1.5 s (retry 1 of 4)");
+    });
+
+    it("waits as long as the provider's retry-after asks", async () => {
+      const limited = new Response("{}", { status: 429, headers: { "retry-after": "12" } });
+      const run = await proxyRetrying([limited, ok()]);
+      expect(run.status).toBe(200);
+      expect(run.waits).toEqual([12_000]);
+    });
+
+    it("passes the provider's last answer on after the last retry, and never retries a wrong request", async () => {
+      const run = await proxyRetrying([busy()]);
+      expect(run.status).toBe(529);
+      expect(run.attempts()).toBe(5);
+      expect(run.waits).toEqual([1500, 3000, 6000, 12_000]);
+      expect(run.body).toContain("Overloaded");
+
+      // A request the provider refused as wrong is never tried again.
+      const wrong = await proxyRetrying([new Response("{}", { status: 400 })]);
+      expect([wrong.status, wrong.attempts(), wrong.waits]).toEqual([400, 1, []]);
+    });
+
+    it("answers 502 when the provider stays unreachable", async () => {
+      const run = await proxyRetrying(["unreachable"]);
+      expect(run.status).toBe(502);
+      expect(run.attempts()).toBe(5);
+    });
   });
 });
