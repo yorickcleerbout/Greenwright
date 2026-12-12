@@ -11,10 +11,16 @@ export type SandboxOutcome = { readonly ok: true; readonly value: ProcessResult 
 /** Removing a container is quick; this only bounds a runtime that hangs. */
 const CLEANUP_TIMEOUT_MS = 30_000;
 
+/** The exit code of the container runtime's own failure: the container never ran. */
+const RUNTIME_FAILED = 125;
+/** The waits before starting a sandbox again after RUNTIME_FAILED: two retries. */
+const START_RETRY_WAITS_MS = [2000, 5000] as const;
+
 /**
  * Runs the sandbox described by `request` with a wall-clock limit. When the
  * limit runs out, the runtime's own command is killed, but the container may
- * live on without it, so it is removed by name. Never throws.
+ * live on without it, so it is removed by name. A sandbox the runtime could
+ * not start is started again, twice at most. Never throws.
  */
 export async function runSandbox(
   runtime: Runtime,
@@ -42,10 +48,25 @@ export async function runSandbox(
   if (!args.ok) {
     return args;
   }
-    const result = await run(runtime.command, ["run", ...args.value], {
-    timeoutMs: options.timeoutMs,
-    ...(request.input === undefined ? {} : { input: request.input }),
-  });
+  const start = () =>
+    run(runtime.command, ["run", ...args.value], {
+      timeoutMs: options.timeoutMs,
+      ...(request.input === undefined ? {} : { input: request.input }),
+    });
+  // Exit code 125 is the container runtime's own failure (Podman and Docker
+  // alike): the container never started, so its program did nothing, and
+  // starting it again is safe. It is usually a moment's trouble: a storage
+  // lock held by another command, a Podman machine still waking up, a name
+  // not yet freed by a container that just ended. Any other exit code is the
+  // program's own, and stands.
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let result = await start();
+  for (const wait of START_RETRY_WAITS_MS) {
+    if (!(result.ok && result.value.exitCode === RUNTIME_FAILED)) break;
+    await run(runtime.command, ["rm", "--force", request.name], { timeoutMs: CLEANUP_TIMEOUT_MS });
+    await sleep(wait);
+    result = await start();
+  }
   if (result.ok && !result.value.timedOut) {
     return result;
   }
