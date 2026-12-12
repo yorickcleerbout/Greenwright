@@ -29,6 +29,7 @@ import { buildPhase } from "./builder.js";
 import { installDependencies } from "./install.js";
 import { detectNodeProject } from "./node-project.js";
 import { lastPushedStep, type PushedStep } from "./resume.js";
+import { tddCheckRun } from "./review-publication.js";
 import { readSpecComment } from "./spec-comment.js";
 import { printable } from "./terminal.js";
 import { runSuite, testPlan } from "./tests.js";
@@ -82,7 +83,7 @@ export interface BuildAgentDeps {
   /** Pushes one accepted commit to the issue's branch (pushCommit). */
   readonly push: (commit: CommitToPush) => Promise<Result<{ readonly sha: string }>>;
   /** Publishes a check run (the build's "greenwright / tdd"). */
-  readonly publishCheck?: (check: CheckRunText) => Promise<Result<unknown>>;
+  readonly publishCheck: (check: CheckRunText) => Promise<Result<unknown>>;
   /** Opens the pull request from the issue's branch, or updates the open one. */
   readonly openPull: (pull: PullToOpen) => Promise<Result<{ readonly number: number; readonly url: string }>>;
   /** How many times a phase is tried before the run fails. */
@@ -279,7 +280,10 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     if (parent === base) {
       throw new Error("the builder made no commit for any test of the plan, so there is nothing to review");
     }
-    return valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
+    const pull = valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
+    // The cycle report on the head, as the "greenwright / tdd" check a ruleset can require.
+    valueOf(await deps.publishCheck(tddCheckRun(parent, tests, notes)));
+    return pull;
   }
 }
 
