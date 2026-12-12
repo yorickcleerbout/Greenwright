@@ -573,14 +573,14 @@ agents:
     const PROXIES = `proxies:\n  image: ${NODE}\n`;
 
     /** Fake proxies: an admin server that records grants and revocations, and reports 1,200 tokens and $0.0031 per run. */
-    function fakeProxies(outcome: "start" | "fail" = "start") {
+    function fakeProxies(outcome: "start" | "fail" = "start", perRun = { tokens: 1200, costUsd: 0.0031 }) {
       const requests: ProxiesRequest[] = [];
       const grants: Grant[] = [];
       const revoked: string[] = [];
       let stopped = 0;
       const admin: AdminClient = {
         issue: async (grant) => (grants.push(grant), { ok: true, value: `gwr_test-only-token-${grants.length}` }),
-        usage: async () => ({ ok: true, value: { tokens: 1200, costUsd: 0.0031 } }),
+        usage: async () => ({ ok: true, value: perRun }),
         revoke: async (runId) => (revoked.push(runId), { ok: true, value: undefined }),
       };
       const running: RunningProxies = {
@@ -694,7 +694,18 @@ agents:
       expect(proxies.grants.map((grant) => grant.agent)).toEqual(["intake", "spec-writer-planner"]);
       expect(proxies.grants.every((grant) => grant.runId.startsWith("acme-shop-7-") && grant.models.join() === "claude-haiku-5-5")).toBe(true);
       expect(proxies.revoked).toEqual(proxies.grants.map((grant) => grant.runId));
-      expect(world.writes.at(-1)?.body).toContain("AI models used for this issue so far: 2,400 tokens, $0.01.");
+      expect(world.writes.at(-1)?.body).toContain("AI models used for this issue so far: 2,400 of 3,000,000 tokens, $0.01 of $40.00.");
+    });
+
+    it("warns once, in its output, when a run takes the issue across 80% of its budget", async () => {
+      const proxies = fakeProxies("start", { tokens: 1_300_000, costUsd: 4 });
+      const { world } = await watchWithProxies(proxies);
+
+      // Intake uses 1,300,000 tokens (43%); spec and plan take the issue to 2,600,000 (86%).
+      const warnings = world.printed.filter((line) => line.startsWith("⚠ "));
+      expect(warnings).toEqual([
+        "⚠ #7: 86% of this issue's budget is used: 2,600,000 of 3,000,000 tokens, $8.00 of $40.00. Raise limits.max_tokens_per_issue or limits.max_cost_usd_per_issue in ~/.greenwright/config.yml if it needs more.",
+      ]);
     });
 
     it("gives each run what is left of the issue's limits, and the run's time limit", async () => {

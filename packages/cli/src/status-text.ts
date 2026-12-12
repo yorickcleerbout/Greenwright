@@ -1,7 +1,7 @@
 // What the status comment says in each state (Section 4.3): where the run is,
 // and what, if anything, a person should do next. Written by Greenwright
 // only: nothing here comes from the issue or its comments.
-import type { IssueState, Usage } from "@greenwright/core";
+import type { IssueLimits, IssueState, Usage } from "@greenwright/core";
 import type { Status } from "@greenwright/github";
 import { plainMarkdown } from "@greenwright/agents";
 
@@ -16,7 +16,8 @@ const STAND_IN = "The agents are stand-ins for now: nothing is built yet.";
  * issue so far when `usage` is given (watch gives it when it runs the model
  * proxy, Section 8.4).
  */
-export function statusFor(state: IssueState, usage?: Usage): Status {
+export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits): Status {
+  void limits;
   const status = statusOfState(state);
   return usage === undefined ? status : { ...status, detail: `${status.detail}\n\nAI models used for this issue so far: ${describeUsage(usage)}.` };
 }
