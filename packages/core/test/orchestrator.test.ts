@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createStubAgents, openStore, runStep, runUntilIdle, type RunBroker, type RunBudget, type Store, type Usage } from "../src/index.js";
 
 const SHOP_7 = { repo: "acme/shop", number: 7 };
@@ -54,6 +54,36 @@ describe("runStep", () => {
     const { agents } = recordingAgents({ intake: async () => verdict });
     expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: next } });
     store.close();
+  });
+
+  it("keeps the issue's lease while an agent works longer than the lease, renewing it, and stops renewing after", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const store = await storeWith();
+      let finish = () => {};
+      const working = new Promise<void>((resolve) => (finish = resolve));
+      const { agents } = recordingAgents({
+        intake: async () => {
+          await working;
+          return "actionable";
+        },
+      });
+      const step = runStep(store, SHOP_7, agents, OPTIONS);
+
+      // Two and a half lease lengths later, the issue is still this process's.
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+      const held = store.get(SHOP_7);
+      const lease = held.ok ? held.value?.lease : undefined;
+      expect(lease?.holder).toBe(OPTIONS.holder);
+      expect((lease?.expiresAtMs ?? 0) > Date.now()).toBe(true);
+
+      finish();
+      expect(await step).toMatchObject({ ok: true, value: { kind: "moved" } });
+      expect(vi.getTimerCount()).toBe(0);
+      store.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives the lease back after the step, so the issue is free again", async () => {

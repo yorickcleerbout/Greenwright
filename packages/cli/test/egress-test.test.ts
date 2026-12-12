@@ -17,7 +17,7 @@ function fakePodman(probe: readonly string[], failing: readonly string[] = []) {
       value: { exitCode, stdout, stderr: exitCode === 0 ? "" : "Error: it went wrong\n", timedOut: false, truncated: false },
     });
     if (command !== "podman") return { ok: false, error: `could not start ${command}` };
-    if (failing.some((start) => call.startsWith(start))) return reply(125);
+    if (failing.some((start) => call.startsWith(start))) return reply(1);
     if (args[0] === "info") return reply(0, "true\n");
     if (args[0] === "network") return reply(0, "true false\n");
     if (args[0] === "inspect") return reply(0, "10.89.1.2\n");

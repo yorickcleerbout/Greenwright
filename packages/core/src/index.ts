@@ -4,7 +4,7 @@ export type { IssueEvent, IssueState, Revision, Transition, WorkingState } from 
 export { IssueStateSchema } from "./state-schema.js";
 export { openStore } from "./store.js";
 export type { CommentCursor, IssueKey, Lease, Store, StoreResult, StoredIssue, Usage } from "./store.js";
-export { leaseHolderName } from "./lease-holder.js";
+export { isLeftBehind, leaseHolderName } from "./lease-holder.js";
 export { createStubAgents } from "./agents.js";
 export type { AgentIssue, Agents, BaselineResult, IntakeVerdict, IntakeResult, ReviewVerdict, SpecAndPlanResult } from "./agents.js";
 export { runStep, runUntilIdle } from "./orchestrator.js";

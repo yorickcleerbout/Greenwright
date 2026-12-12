@@ -27,6 +27,7 @@ import {
   leaseHolderName,
   openStore,
   budgetWarning,
+  isLeftBehind,
   runUntilIdle,
   type Agents,
   type IssueKey,
@@ -90,6 +91,8 @@ export type WatchDeps = CheckDeps & {
   readonly signal: AbortSignal;
   /** This process's name in leases; made from the host and process id unless given (tests give one). */
   readonly leaseHolder?: string;
+  /** Whether a process id is in use on this machine; asks the system unless given (tests give one). */
+  readonly isRunning?: (pid: number) => boolean;
   /** The agents that work on issues; the stand-ins unless given (tests give others). */
   readonly agents?: Agents;
   /** Runs the container runtime's command line; runProcess unless given. */
@@ -163,6 +166,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     }
     const appSlug = app.value.slug;
     const holder = deps.leaseHolder ?? leaseHolderName(hostname(), process.pid, randomBytes(4).toString("hex"));
+    const isRunning = deps.isRunning ?? processIsRunning;
 
     // The stand-ins, until startRuns gives intake its real agent.
     let agents: Agents = deps.agents ?? createStubAgents();
@@ -594,6 +598,22 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     
     }
 
+    /**
+     * Frees the issue when its lease was left behind by a Greenwright process
+     * on this machine that no longer runs (a crash, a closed terminal), so
+     * the work carries on now rather than once the lease runs out. The build
+     * then resumes from what it already pushed.
+     */
+    function takeOverLeftBehind(key: IssueKey): void {
+      const stored = store.get(key);
+      const lease = stored.ok ? stored.value?.lease : undefined;
+      if (lease === undefined || !isLeftBehind(lease.holder, holder, isRunning)) return;
+      const released = store.release(key, lease.holder);
+      if (released.ok) {
+        print(`↻ #${key.number}: took the issue over from ${lease.holder}, a Greenwright process on this machine that is no longer running`);
+      }
+    }
+
     /** What the issue's runs have used so far, or undefined when it cannot be read. */
     function usageOf(key: IssueKey): Usage | undefined {
       const stored = store.get(key);
@@ -602,6 +622,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
     /** Lets the agents work on the issue until it waits; returns where it ended, or undefined after printing why not. */
     async function advance(key: IssueKey): Promise<IssueState | undefined> {
+      takeOverLeftBehind(key);
       const before = usageOf(key);
       const run = await runUntilIdle(store, key, agents, stepOptions);
       // Whatever the run did, the runs it opened counted; the one that took
@@ -802,4 +823,17 @@ function modelOf(config: HostConfig, agent: Parameters<typeof agentModel>[1], al
 /** One line about an issue; everything that came from GitHub is made safe to print. */
 function describeIssue(issue: LabelledIssue): string {
   return `#${issue.number} ${printable(issue.title)} (by ${printable(issue.author)}) ${printable(issue.url)}`;
+}
+
+/**
+ * Whether a process id is in use on this machine. Signal 0 checks without
+ * sending anything; EPERM means it runs, as another user.
+ */
+function processIsRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }

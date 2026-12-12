@@ -41,8 +41,14 @@ const MODEL_AGENTS: Partial<Record<IssueState["kind"], readonly ModelAgent[]>> =
   review: ["reviewer"],
 };
 
-/** How long a step holds the issue. Long enough for any stub; real agents will renew it. */
+/**
+ * How long a step holds the issue without renewing. The step renews it every
+ * third of that while its agent works (a build can take hours), so the lease
+ * only runs out when this process stops: then another can take the issue
+ * after at most ten minutes.
+ */
 const STEP_LEASE_MS = 10 * 60_000;
+const RENEW_EVERY_MS = STEP_LEASE_MS / 3;
 
 /**
  * Runs the agent for the issue's current state, if it has one, and records
@@ -54,6 +60,11 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
   if (!lease.ok) {
     return lease;
   }
+  // The heartbeat: renewing fails only once the lease is no longer ours,
+  // which a running step cannot change, so its answer is not needed here.
+  const heartbeat = setInterval(() => store.renew(key, options.holder, STEP_LEASE_MS), RENEW_EVERY_MS);
+  // It never keeps the process alive by itself.
+  heartbeat.unref?.();
   try {
     const stored = store.get(key);
     if (!stored.ok) {
@@ -120,6 +131,7 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
     const applied = store.apply(key, event);
     return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
   } finally {
+    clearInterval(heartbeat);
     store.release(key, options.holder);
   }
 }
