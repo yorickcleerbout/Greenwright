@@ -11,4 +11,4 @@ export { runStep, runUntilIdle } from "./orchestrator.js";
 export type { RunOutcome, StepOptions, StepOutcome } from "./orchestrator.js";
 export { commandAction } from "./commands.js";
 export type { CommandAction } from "./commands.js";
-export type { IssueLimits, ModelAgent, RunAccess, RunBroker, RunBudget } from "./runs.js";
+export type { IssueLimits, ModelAgent, RunAccess, RunBroker, RunBudget } from "./runs.js";export { BUDGET_WARNING_SHARE, budgetWarning } from "./budget-warning.js";
