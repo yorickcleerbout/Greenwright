@@ -21,6 +21,8 @@ export interface IssueBranch {
   readonly commits: readonly { readonly sha: string; readonly message: string }[];
   /** The files it changes against the base: written (or added), or removed. */
   readonly changed: readonly { readonly path: string; readonly removed: boolean }[];
+  /** The same files as a diff, for a reviewer: what happened to each, with GitHub's patch when it gives one. */
+  readonly diff: readonly { readonly path: string; readonly status: "added" | "modified" | "removed"; readonly patch?: string }[];
 }
 
 /** A file as a commit has it. */
@@ -87,6 +89,7 @@ export async function readIssueBranch(token: string, repo: RepoRef, issue: numbe
       complete: total_commits === commits.length && commits.length < MAX_COMMITS && files.length < MAX_FILES,
       commits: commits.map((commit) => ({ sha: commit.sha, message: commit.commit.message })),
       changed,
+      diff: [],
     },
   };
 }

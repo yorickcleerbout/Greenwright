@@ -237,6 +237,7 @@ describe("the build agent", () => {
       complete: true,
       commits: steps.map((step, index) => ({ sha: String(index + 1).repeat(40), message: `x\n\nGreenwright-Run: ${hash.slice(0, 12)} step=${step}\n` })),
       changed: changed.map((path) => ({ path, removed: false })),
+      diff: [],
     });
 
     it("carries on after the last cycle it pushed, from a workspace with its files, and keeps the branch", async () => {
