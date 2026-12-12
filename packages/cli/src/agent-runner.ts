@@ -44,7 +44,12 @@ const AGENT_TIMEOUT_MS = 30 * 60_000;
  * Greenwright's own words: nothing the sandbox or the model printed is
  * repeated. Never throws.
  */
-export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: RunAccess, request: MessagesRequest): Promise<AgentOutcome> {
+/** A request to start the loop with: an agent's request, or one that carries on a conversation (answer-repair.ts). */
+export type AgentRequest = Omit<MessagesRequest, "messages"> & {
+  readonly messages: readonly { readonly role: "user" | "assistant"; readonly content: unknown }[];
+};
+
+export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: RunAccess, request: AgentRequest): Promise<AgentOutcome> {
   const randomId = deps.randomId ?? (() => randomBytes(4).toString("hex"));
   const outcome = await runSandbox(
     deps.runtime,

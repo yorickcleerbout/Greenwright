@@ -17,11 +17,12 @@ const loopOutput = (text: string) =>
   JSON.stringify({ status: 200, turns: 9, body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text }] } });
 
 /** A fake runtime whose sandbox prints `stdout`, recording what it was given. */
-function fakeRuntime(stdout: string) {
+function fakeRuntime(stdout: string | string[]) {
+  const outputs = Array.isArray(stdout) ? [...stdout] : [stdout];
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout, stderr: "", timedOut: false, truncated: false } };
+    const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false } };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000002" }, calls };
@@ -57,5 +58,12 @@ describe("writePlan", () => {
       ok: false,
       error: "the planner sandbox could not reach the model proxy",
     });
+  });
+
+  it("asks again, with the reason, when the plan cannot be used, instead of failing the run", async () => {
+    const { deps, calls } = fakeRuntime([loopOutput(JSON.stringify({ ...PLAN, tests: [] })), loopOutput(JSON.stringify(PLAN))]);
+    const written = await writePlan(deps, WORKSPACE, ACCESS, { markdown: SPEC_MD, criteria: 1 }, "claude-haiku-5-5");
+    expect(written).toMatchObject({ ok: true, value: { plan: PLAN, turns: 18 } });
+    expect(calls).toHaveLength(2);
   });
 });

@@ -4,7 +4,8 @@
 // Greenwright, in one fixed format.
 import { parseSpecAnswer, renderSpec, specRequest, type IntakeIssue, type Spec } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
-import { runAgent, type AgentRunDeps } from "./agent-runner.js";
+import type { AgentRunDeps } from "./agent-runner.js";
+import { runUntilUsable } from "./answer-repair.js";
 
 /** The spec, SPEC.md written from it, and how many turns the model took. */
 export interface WrittenSpec {
@@ -29,13 +30,11 @@ export async function writeSpec(
   model: string,
   revision?: { readonly notes: string; readonly previous?: string },
 ): Promise<{ readonly ok: true; readonly value: WrittenSpec } | { readonly ok: false; readonly error: string }> {
-  const ran = await runAgent(deps, { profile: "spec-writer", workspace, limits: SPEC_LIMITS }, access, specRequest(issue, model, revision));
+  // An answer that cannot be used goes back to the model with the reason.
+  const ran = await runUntilUsable(deps, { profile: "spec-writer", workspace, limits: SPEC_LIMITS }, access, specRequest(issue, model, revision), parseSpecAnswer);
   if (!ran.ok) {
-    return ran;
+    return ran.refused === true ? { ok: false, error: `the spec writer's answer cannot be used: ${ran.error}` } : ran;
   }
-  const spec = parseSpecAnswer(ran.value.body);
-  if (!spec.ok) {
-    return { ok: false, error: `the spec writer's answer cannot be used: ${spec.error}` };
-  }
-  return { ok: true, value: { spec: spec.value, markdown: renderSpec(spec.value), turns: ran.value.turns } };
+  const spec = ran.value.value;
+  return { ok: true, value: { spec, markdown: renderSpec(spec), turns: ran.value.turns } };
 }
