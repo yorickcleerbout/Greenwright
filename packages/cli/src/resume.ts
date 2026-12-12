@@ -42,3 +42,7 @@ export function lastPushedStep(messages: readonly string[], run: string, cycles:
   }
   return last;
 }
+
+export function pushedFixRounds(messages: readonly string[], run: string): number {
+  return 0;
+}

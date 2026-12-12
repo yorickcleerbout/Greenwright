@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastPushedStep } from "../src/resume.js";
+import { lastPushedStep, pushedFixRounds } from "../src/resume.js";
 
 const RUN = "7f851d692d4b";
 const commit = (step: string, run = RUN) => `x: y\n\nGreenwright-Run: ${run} step=${step}\n`;
@@ -22,5 +22,23 @@ describe("lastPushedStep", () => {
     expect(lastPushedStep([commit("cycle1.red"), commit("cycle2.green")], RUN, 8)).toBeUndefined();
     expect(lastPushedStep([commit("cycle1.red"), commit("cycle1.green"), commit("cycle1.green")], RUN, 8)).toBeUndefined();
     expect(lastPushedStep([commit("cycle9.red")], RUN, 8)).toBeUndefined();
+  });
+});
+
+describe("review fixes on the branch", () => {
+  const PLAN = [commit("cycle1.red"), commit("cycle1.green"), commit("cycle2.red")];
+
+  it("come after the plan's cycles, round by round, count as rounds of fixes, and must be in order", () => {
+    const fixed = [...PLAN, commit("fix1.1.red"), commit("fix1.1.green"), commit("fix1.2.red"), commit("fix2.1.red"), commit("fix2.1.green")];
+    expect(lastPushedStep(fixed, RUN, 2)).toEqual({ cycle: 2, phase: "red" });
+    expect(pushedFixRounds(fixed, RUN)).toBe(2);
+    expect(pushedFixRounds(PLAN, RUN)).toBe(0);
+
+    // Out of order, they make the branch one Greenwright cannot carry on from:
+    expect(lastPushedStep([commit("fix1.1.red"), ...PLAN], RUN, 2)).toBeUndefined();
+    expect(lastPushedStep([...PLAN, commit("fix1.1.green")], RUN, 2)).toBeUndefined();
+    expect(lastPushedStep([...PLAN, commit("fix2.1.red"), commit("fix1.1.red")], RUN, 2)).toBeUndefined();
+    expect(lastPushedStep([...PLAN, commit("fix1.2.red"), commit("fix1.1.red")], RUN, 2)).toBeUndefined();
+    expect(lastPushedStep([...PLAN, commit("fix1.1.red"), commit("cycle3.red")], RUN, 3)).toBeUndefined();
   });
 });
