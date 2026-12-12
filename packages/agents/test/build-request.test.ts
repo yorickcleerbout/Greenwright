@@ -52,4 +52,12 @@ describe("buildRequest", () => {
     expect(String(data.feedback).endsWith("\nAssertionError: expected 50 to be 45")).toBe(true);
     expect(instructions).toContain("feedback");
   });
+
+  it("asks for a review fix in its own fixed words, with the reviewer's finding as data", () => {
+    const finding = { reviewer: "correctness", path: "src/discount.js", line: 12, title: "SAVE20 is ignored", detail: "Unknown codes must throw." };
+    const { data, instructions } = partsOf({ ...STEP, cycle: 2, finding });
+    expect(instructions).toContain("Do the red phase of review fix 2: it fixes a reviewer's blocking finding (finding, in the data).");
+    expect(data.finding).toEqual(finding);
+    expect(BUILD_SYSTEM).toContain("A review fix works the same way: its red test reproduces the problem the finding describes");
+  });
 });

@@ -50,6 +50,7 @@ import {
   openPullRequest,
   readFilesAt,
   readIssueBranch,
+  readReviewFindings,
   PULL_REQUEST_PERMISSIONS,
   publishCheckRun,
   pushCommit,
@@ -343,6 +344,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           push: async (commit) => {
             const token = await tokens.get(repo, { contents: "write" });
             return token.ok ? await pushCommit({ token: token.value.token, repo, ...commit }, deps.fetch) : token;
+          },
+          readFindings: async (head) => {
+            const token = await tokens.get(repo, { checks: "read" });
+            return token.ok ? await readReviewFindings(token.value.token, repo, head, appSlug, deps.fetch) : token;
           },
           publishCheck: async (check) => {
             const token = await tokens.get(repo, CHECK_PERMISSIONS);

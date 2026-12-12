@@ -84,3 +84,64 @@ export async function publishCheckRun(token: string, repo: RepoRef, check: Check
   }
   return { ok: true, value: { id: run.data.id, url: run.data.html_url } };
 }
+
+/** A blocking finding, as a reviewer's check run holds it. */
+export interface PublishedFinding {
+  readonly reviewer: string;
+  readonly path: string;
+  readonly line: number;
+  readonly title: string;
+  readonly detail: string;
+}
+
+const REVIEW_PREFIX = "greenwright / review: ";
+const CheckRuns = z.object({
+  check_runs: z.array(z.object({ id: z.number().int().positive(), name: z.string(), conclusion: z.string().nullable(), app: z.object({ slug: z.string() }).nullable() })),
+});
+const Annotations = z.array(z.object({ path: z.string(), start_line: z.number().int(), annotation_level: z.string(), title: z.string().nullable(), message: z.string() }));
+
+/**
+ * The blocking findings on `headSha`: the failure-level annotations of the
+ * failing "greenwright / review: <name>" check runs that this App (`appSlug`)
+ * published, the newest of each name. A check run of the same name from any
+ * other app is ignored: anyone who can run CI could publish one. These are
+ * the structured findings a review fix works from (Section 7.3), never the
+ * text of a comment. The token needs checks: read. Never throws.
+ */
+export async function readReviewFindings(token: string, repo: RepoRef, headSha: string, appSlug: string, fetchImpl: typeof fetch = fetch): Promise<Result<readonly PublishedFinding[]>> {
+  const root = `/repos/${repo.owner}/${repo.name}`;
+  const listed = await callGitHub(fetchImpl, { method: "GET", path: `${root}/commits/${headSha}/check-runs`, token, query: { filter: "latest", per_page: "100" } });
+  if (!listed.ok) {
+    return listed;
+  }
+  const runs = listed.value.status === 200 ? CheckRuns.safeParse(listed.value.body) : undefined;
+  if (runs === undefined || !runs.success) {
+    return { ok: false, error: `cannot list the check runs on ${headSha.slice(0, 7)} (HTTP ${listed.value.status})` };
+  }
+  const findings: PublishedFinding[] = [];
+  for (const run of runs.data.check_runs) {
+    if (!run.name.startsWith(REVIEW_PREFIX) || run.app?.slug !== appSlug || run.conclusion !== "failure") {
+      continue;
+    }
+    const read = await callGitHub(fetchImpl, { method: "GET", path: `${root}/check-runs/${run.id}/annotations`, token, query: { per_page: "100" } });
+    if (!read.ok) {
+      return read;
+    }
+    const annotations = read.value.status === 200 ? Annotations.safeParse(read.value.body) : undefined;
+    if (annotations === undefined || !annotations.success) {
+      return { ok: false, error: `cannot read the findings of ${run.name} (HTTP ${read.value.status})` };
+    }
+    for (const annotation of annotations.data) {
+      if (annotation.annotation_level === "failure") {
+        findings.push({
+          reviewer: run.name.slice(REVIEW_PREFIX.length),
+          path: annotation.path,
+          line: annotation.start_line,
+          title: annotation.title ?? "",
+          detail: annotation.message,
+        });
+      }
+    }
+  }
+  return { ok: true, value: findings };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_PERMISSIONS, publishCheckRun, type CheckAnnotation } from "../src/index.js";
+import { CHECK_PERMISSIONS, publishCheckRun, readReviewFindings, type CheckAnnotation } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const API = "https://api.github.com/repos/acme/shop";
@@ -62,5 +62,32 @@ describe("publishCheckRun", () => {
       ok: false,
       error: "GitHub refused the check run greenwright / review: correctness (HTTP 403)",
     });
+  });
+});
+
+describe("readReviewFindings", () => {
+  const LIST = `GET ${API}/commits/${HEAD}/check-runs?filter=latest&per_page=100`;
+  const runs = [
+    { id: 1, name: "greenwright / review: correctness", conclusion: "failure", app: { slug: "greenwright-yorick" } },
+    { id: 2, name: "greenwright / review: tests", conclusion: "success", app: { slug: "greenwright-yorick" } },
+    // Another app's check run with the same name: never trusted.
+    { id: 3, name: "greenwright / review: correctness", conclusion: "failure", app: { slug: "someone-else" } },
+    { id: 4, name: "greenwright / tdd", conclusion: "failure", app: { slug: "greenwright-yorick" } },
+  ];
+  const annotations = [
+    { path: "src/discount.js", start_line: 12, annotation_level: "failure", title: "SAVE20 is ignored", message: "Unknown codes must throw." },
+    { path: "src/discount.test.js", start_line: 1, annotation_level: "notice", title: "Name", message: "A nit." },
+  ];
+
+  it("reads the blocking findings of this App's failing review check runs on the head, and nothing else", async () => {
+    const github = fakeGitHub({
+      [LIST]: { status: 200, body: { total_count: 4, check_runs: runs } },
+      [`GET ${API}/check-runs/1/annotations?per_page=100`]: { status: 200, body: annotations },
+    });
+    expect(await readReviewFindings("token", SHOP, HEAD, "greenwright-yorick", github.fetchImpl)).toEqual({
+      ok: true,
+      value: [{ reviewer: "correctness", path: "src/discount.js", line: 12, title: "SAVE20 is ignored", detail: "Unknown codes must throw." }],
+    });
+    expect(github.requests.map((request) => request.call)).toEqual([LIST, `GET ${API}/check-runs/1/annotations?per_page=100`]);
   });
 });
