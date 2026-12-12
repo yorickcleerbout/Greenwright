@@ -19,3 +19,5 @@ export { parseBuildAnswer } from "./build-answer.js";
 export type { BuildAnswer } from "./build-answer.js";
 export { REVIEW_MAX_DIFF, REVIEW_MAX_TOKENS, REVIEW_SYSTEM, reviewRequest } from "./review-request.js";
 export type { ReviewInput, ReviewLens, ReviewedFile } from "./review-request.js";
+export { parseReviewAnswer } from "./review-answer.js";
+export type { Review, ReviewAnswer, ReviewFinding } from "./review-answer.js";
