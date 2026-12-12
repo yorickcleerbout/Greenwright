@@ -37,6 +37,7 @@ import {
   checkLabelTrust,
   createAppJwt,
   createAppMinter,
+  CHECK_PERMISSIONS,
   createTokenStore,
   deleteIssueBranch,
   findMarkedComment,
@@ -50,6 +51,7 @@ import {
   readFilesAt,
   readIssueBranch,
   PULL_REQUEST_PERMISSIONS,
+  publishCheckRun,
   pushCommit,
   reactToComment,
   readRepoFile,
@@ -341,6 +343,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           push: async (commit) => {
             const token = await tokens.get(repo, { contents: "write" });
             return token.ok ? await pushCommit({ token: token.value.token, repo, ...commit }, deps.fetch) : token;
+          },
+          publishCheck: async (check) => {
+            const token = await tokens.get(repo, CHECK_PERMISSIONS);
+            return token.ok ? await publishCheckRun(token.value.token, repo, check, deps.fetch) : token;
           },
           openPull: async (pull) => {
             const token = await tokens.get(repo, PULL_REQUEST_PERMISSIONS);

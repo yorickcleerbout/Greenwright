@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { renderPlan } from "@greenwright/agents";
-import type { IssueBranch } from "@greenwright/github";
+import type { CheckRunText, IssueBranch } from "@greenwright/github";
 import { DEFAULT_PROTECTED_PATHS } from "@greenwright/policy";
 import { hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -95,6 +95,7 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
   const pushed: CommitToPush[] = [];
   const pulls: PullToOpen[] = [];
   const deleted: number[] = [];
+  const checks: CheckRunText[] = [];
   const printed: string[] = [];
   const reply = (exitCode: number, stdout = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout, stderr: "", timedOut: false, truncated: false } });
   const run: RunProcess = async (command, args, options) => {
@@ -145,13 +146,17 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
       pushes += 1;
       return { ok: true, value: { sha: String(pushes).repeat(40) } };
     },
+    publishCheck: async (check) => {
+      checks.push(check);
+      return { ok: true, value: undefined };
+    },
     openPull: async (pull) => {
       pulls.push(pull);
       return { ok: true, value: { number: 31, url: "https://github.com/acme/shop/pull/31" } };
     },
     print: (line) => printed.push(line),
   });
-  return { build, builderInputs, pushed, pulls, deleted, printed, cartAtRuns };
+  return { build, builderInputs, pushed, pulls, deleted, printed, cartAtRuns, checks };
 }
 
 /** The data line of the builder's request. */
@@ -188,7 +193,11 @@ describe("the build agent", () => {
     expect(world.pulls[0]?.body).toContain("Closes #7.");
     expect(world.pulls[0]?.body).toContain(`spec \`${SPEC_HASH.slice(0, 12)}\``);
     expect(world.pulls[0]?.body).toContain("1. SAVE10 takes 10% off (AC1)");
-    expect(world.printed.at(-1)).toBe("    #7 build: pull request #31 opened: https://github.com/acme/shop/pull/31");
+    expect(world.printed).toContain("    #7 build: pull request #31 opened: https://github.com/acme/shop/pull/31");
+    // The cycle report, as the "greenwright / tdd" check run on the head.
+    expect(world.checks.map((check) => [check.name, check.headSha, check.conclusion, check.title])).toEqual([
+      ["greenwright / tdd", "2".repeat(40), "success", "1 test built test first"],
+    ]);
     expect(await runFolders()).toEqual([]);
   });
 

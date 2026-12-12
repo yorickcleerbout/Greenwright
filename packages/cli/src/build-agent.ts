@@ -16,20 +16,19 @@
 // their files are written into the clone of the base, as plain files, and
 // the build goes on from the next step. Any other branch on the issue's name
 // is deleted, and the build starts from the base.
-import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { oneLine, plainMarkdown, readPlan, type BuildPhase, type PlannedTest } from "@greenwright/agents";
+import { oneLine, plainMarkdown, type BuildPhase, type PlannedTest } from "@greenwright/agents";
 import type { AgentIssue, Agents } from "@greenwright/core";
-import type { CommittedFile, IssueBranch } from "@greenwright/github";
+import type { CheckRunText, CommittedFile, IssueBranch } from "@greenwright/github";
 import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, type Manifest, type TddTest } from "@greenwright/policy";
-import { applyManifest } from "./apply-manifest.js";
+import { readApprovedSpec, valueOf, writeBranchFiles } from "./approved-build.js";
 import type { RunProcess, Runtime } from "@greenwright/sandbox";
 import { readConfig } from "./baseline-agent.js";
 import { buildPhase } from "./builder.js";
 import { installDependencies } from "./install.js";
 import { detectNodeProject } from "./node-project.js";
 import { lastPushedStep, type PushedStep } from "./resume.js";
-import { readSpecComment } from "./spec-comment.js";
+import { tddCheckRun } from "./review-publication.js";
 import { printable } from "./terminal.js";
 import { runSuite, testPlan } from "./tests.js";
 import { verifyPhase } from "./verifier.js";
@@ -81,6 +80,8 @@ export interface BuildAgentDeps {
   readonly deleteBranch: (number: number) => Promise<Result<unknown>>;
   /** Pushes one accepted commit to the issue's branch (pushCommit). */
   readonly push: (commit: CommitToPush) => Promise<Result<{ readonly sha: string }>>;
+  /** Publishes a check run (the build's "greenwright / tdd"). */
+  readonly publishCheck: (check: CheckRunText) => Promise<Result<unknown>>;
   /** Opens the pull request from the issue's branch, or updates the open one. */
   readonly openPull: (pull: PullToOpen) => Promise<Result<{ readonly number: number; readonly url: string }>>;
   /** How many times a phase is tried before the run fails. */
@@ -97,19 +98,6 @@ const DEFAULT_ATTEMPTS = 3;
 /** The phases of a cycle the build makes, in order. A refactor phase is left out for now: it is optional (Section 6.1). */
 const PHASES: readonly BuildPhase[] = ["red", "green"];
 
-/** The value of `result`, or a thrown error with its reason: the run fails, and can be retried. */
-function valueOf<T>(result: Result<T>): T {
-  if (!result.ok) {
-    throw new Error(result.error);
-  }
-  return result.value;
-}
-
-/** The SHA-256 of `text`, in hexadecimal: the spec hash (ADR-0005). */
-function sha256(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex");
-}
-
 /** The build agent. */
 export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
   const maxAttempts = deps.maxAttempts ?? DEFAULT_ATTEMPTS;
@@ -121,16 +109,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     }
 
     // 1. The frozen inputs: the approved SPEC.md and PLAN.md, and the base commit PLAN.md names.
-    const body = valueOf(await deps.readSpecComment(issue.number));
-    const files = body === undefined ? undefined : readSpecComment(body);
-    if (files === undefined || sha256(files.spec + files.plan) !== specHash) {
-      throw new Error(`the approved spec ${specHash.slice(0, 12)} is not in the spec comment any more; ask for a new one with /wright retry`);
-    }
-    const plan = readPlan(files.plan);
-    if (plan === undefined || plan.base === undefined) {
-      throw new Error("the approved PLAN.md names no base commit; ask for a new spec with /wright retry");
-    }
-    const base = plan.base;
+    const { files, tests, base } = await readApprovedSpec(deps.readSpecComment, issue.number, specHash);
 
     // The run's id in every trailer and the pull request's marker: the spec's
     // short hash, so a retry knows the commits of an earlier attempt as its own.
@@ -138,7 +117,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
 
     // 2. The branch an earlier attempt left: carried on from when it is a build of this spec, deleted otherwise.
     const branch = valueOf(await deps.readBranch(issue.number, base));
-    const last = branch !== undefined && branch.ahead && branch.complete ? lastPushedStep(branch.commits.map((commit) => commit.message), run, plan.tests.length) : undefined;
+    const last = branch !== undefined && branch.ahead && branch.complete ? lastPushedStep(branch.commits.map((commit) => commit.message), run, tests.length) : undefined;
     if (branch !== undefined && last === undefined) {
       valueOf(await deps.deleteBranch(issue.number));
       say("deleted the branch an earlier build left, which is not a build of this spec that can be carried on");
@@ -151,13 +130,11 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
       say(`cloned ${issue.repo} at ${base.slice(0, 7)}, the base of spec ${run}`);
       let resumed: Resumed | undefined;
       if (branch !== undefined && last !== undefined) {
-        const written = valueOf(await deps.readFiles(branch.head, branch.changed.filter((file) => !file.removed).map((file) => file.path)));
-        const removed = branch.changed.filter((file) => file.removed).map((file) => ({ path: file.path, deleted: true as const }));
-        valueOf(await applyManifest(workspace.workspace, { message: "carry on", files: [...written, ...removed] }));
+        await writeBranchFiles(deps.readFiles, workspace.workspace, branch);
         say(`carrying on from ${branch.head.slice(0, 7)}, after cycle ${last.cycle} (${last.phase}), which an earlier attempt pushed`);
         resumed = { head: branch.head, last };
       }
-      const pull = await build(issue, access, specHash, run, files, plan.tests, base, workspace, say, resumed);
+      const pull = await build(issue, access, specHash, run, files, tests, base, workspace, say, resumed);
       say(`pull request #${pull.number} opened: ${pull.url}`);
     } finally {
       await workspace.remove();
@@ -277,7 +254,10 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     if (parent === base) {
       throw new Error("the builder made no commit for any test of the plan, so there is nothing to review");
     }
-    return valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
+    const pull = valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
+    // The cycle report on the head, as the "greenwright / tdd" check a ruleset can require.
+    valueOf(await deps.publishCheck(tddCheckRun(parent, tests, notes)));
+    return pull;
   }
 }
 

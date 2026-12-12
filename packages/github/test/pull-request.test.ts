@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, openPullRequest } from "../src/index.js";
+import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, findIssuePull, openPullRequest } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const API = "https://api.github.com/repos/acme/shop";
@@ -96,5 +96,14 @@ describe("deleteIssueBranch", () => {
       ok: false,
       error: "GitHub refused to delete the branch greenwright/issue-12 (HTTP 403)",
     });
+  });
+});
+
+describe("findIssuePull", () => {
+  it("finds the open pull request from the issue's branch, or none", async () => {
+    const open = fakeGitHub({ [OPEN]: { status: 200, body: [{ number: 31, html_url: "https://github.com/acme/shop/pull/31" }] } });
+    expect(await findIssuePull("token", SHOP, 12, open.fetchImpl)).toEqual({ ok: true, value: { number: 31, url: "https://github.com/acme/shop/pull/31" } });
+    const none = fakeGitHub({ [OPEN]: { status: 200, body: [] } });
+    expect(await findIssuePull("token", SHOP, 12, none.fetchImpl)).toEqual({ ok: true, value: undefined });
   });
 });
