@@ -306,6 +306,8 @@ For each test-list item, the builder produces up to three commits. Each is verif
 
 Test files are identified by `tdd.test_paths`. On a failed check the builder receives the verifier's real output and retries within its budget.
 
+As built (Step 25): after each green commit of the plan, the builder gets a refactor phase, unless the repository's config sets `tdd.refactor: false`. It sees the code as the green commit left it and may improve its structure, changing no test; the verifier runs the whole suite, which must pass, and an accepted improvement is pushed as the cycle's third commit (trailer step `cycle<n>.refactor`, which a retried build reads back and carries on after). When the builder finds nothing worth improving, nothing is pushed. A refactor is tried at most twice: the green code already passes, so one refused twice is dropped, the build goes on, and the pull request's notes say so (`Cycle 2 (refactor): dropped after 2 refused attempts; the green code stands`); a refactor never fails a build. A cycle without a green commit (its test passed already) has no new code to tidy and gets no refactor phase, and review fixes stay red-green, since they are small and reviewed again at once. The phase costs at most two more builder runs per cycle, usually one short one.
+
 ### 6.2 Baseline check
 
 Before spec writing starts, the verifier runs the existing suite on the base SHA. A red baseline moves the issue to `wright:blocked` with the failing tests listed, because "all pre-existing tests pass" can otherwise never hold. Tests listed in `tdd.quarantine` are excluded from both baseline and phase checks, and the PR lists them.
@@ -589,6 +591,7 @@ tdd:
   quarantine: []
   allow_exemptions: true
   max_stub_lines: 30           # production lines a red commit may add as stubs (ADR-0011)
+  refactor: true               # a refactor phase after each green commit; false turns it off
   missing_framework: bootstrap # bootstrap | park | advisory
   bootstrap:
     framework: auto            # auto | vitest | jest | pytest | ...

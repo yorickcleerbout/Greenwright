@@ -25,6 +25,20 @@ describe("lastPushedStep", () => {
   });
 });
 
+describe("refactor commits on the branch", () => {
+  it("follow their cycle's green commit, and are where a build carries on from; anywhere else, the branch cannot be carried on", () => {
+    const refactored = [commit("cycle1.red"), commit("cycle1.green"), commit("cycle1.refactor"), commit("cycle2.red"), commit("cycle2.green")];
+    expect(lastPushedStep(refactored, RUN, 3)).toEqual({ cycle: 2, phase: "green" });
+    expect(lastPushedStep(refactored.slice(0, 3), RUN, 3)).toEqual({ cycle: 1, phase: "refactor" });
+    expect(pushedFixRounds([...refactored, commit("fix1.1.red")], RUN)).toBe(1);
+
+    // A refactor without its cycle's green, twice, or of another cycle:
+    expect(lastPushedStep([commit("cycle1.red"), commit("cycle1.refactor")], RUN, 3)).toBeUndefined();
+    expect(lastPushedStep([commit("cycle1.red"), commit("cycle1.green"), commit("cycle1.refactor"), commit("cycle1.refactor")], RUN, 3)).toBeUndefined();
+    expect(lastPushedStep([commit("cycle1.red"), commit("cycle1.green"), commit("cycle2.refactor")], RUN, 3)).toBeUndefined();
+  });
+});
+
 describe("review fixes on the branch", () => {
   const PLAN = [commit("cycle1.red"), commit("cycle1.green"), commit("cycle2.red")];
 

@@ -64,6 +64,11 @@ describe("parseRepoConfig", () => {
     });
   });
 
+  it("accepts whether the builder gets a refactor phase after each green commit, as true or false only", () => {
+    expect(parseRepoConfig("version: 1\ntdd:\n  refactor: false")).toEqual({ ok: true, value: { version: 1, tdd: { refactor: false } } });
+    expect(parseRepoConfig("version: 1\ntdd:\n  refactor: maybe")).toMatchObject({ ok: false, errors: [{ path: "tdd.refactor" }] });
+  });
+
   it("accepts the reviewers (a name and a focus each) and how many rounds of fixes review may ask for, with defaults when it names none", () => {
     const yaml = "version: 1\nreview:\n  reviewers:\n    - { name: correctness, focus: [correctness, security] }\n    - { name: docs, focus: [documentation] }\n  max_fix_rounds: 2";
     expect(parseRepoConfig(yaml)).toEqual({

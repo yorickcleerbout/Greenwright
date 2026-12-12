@@ -6,11 +6,15 @@ import { findRunTrailer } from "@greenwright/github";
 /** A pushed step: the cycle (from 1) and its phase. */
 export interface PushedStep {
   readonly cycle: number;
-  readonly phase: "red" | "green";
+  readonly phase: "red" | "green" | "refactor";
 }
 
-/** A step name as the build writes it in a trailer: a cycle of the plan, or a fix of a review round. */
-const STEP = /^(?:cycle([1-9][0-9]{0,3})|fix([1-9][0-9]?)\.([1-9][0-9]?))\.(red|green)$/;
+/**
+ * A step name as the build writes it in a trailer: a cycle of the plan (red,
+ * green or refactor), or a fix of a review round (red or green; fixes get no
+ * refactor phase).
+ */
+const STEP = /^(?:cycle([1-9][0-9]{0,3})\.(red|green|refactor)|fix([1-9][0-9]?)\.([1-9][0-9]?)\.(red|green))$/;
 
 /** What a branch's commits show: the last step of the plan pushed, and how many rounds of review fixes. */
 interface Pushed {
@@ -21,8 +25,9 @@ interface Pushed {
 /**
  * The steps in `messages` (a branch's commits, oldest first), when they are
  * all steps of the build of `run`, in an order a build pushes them: the
- * plan's cycles (each a red commit, then its green one or none, cycles that
- * needed no commit skipped, none past `cycles`), then the review fixes, round
+ * plan's cycles (each a red commit, then its green one or none, then its
+ * refactor commit or none; cycles that needed no commit skipped, none past
+ * `cycles`), then the review fixes, round
  * by round (each fix a red commit, then its green one or none). Undefined for
  * anything else.
  */
@@ -35,13 +40,18 @@ function readSteps(messages: readonly string[], run: string, cycles: number): Pu
     if (step === null) {
       return undefined;
     }
-    const phase = step[4] === "green" ? "green" : "red";
     if (step[1] !== undefined) {
-      // A cycle of the plan: only before any fix.
+      // A cycle of the plan: only before any fix. A green follows its red; a
+      // refactor follows its green.
       const cycle = Number(step[1]);
+      const phase = step[2] === "green" ? "green" : step[2] === "refactor" ? "refactor" : "red";
       const follows =
         fix === undefined &&
-        (phase === "green" ? last !== undefined && last.cycle === cycle && last.phase === "red" : cycle <= cycles && (last === undefined || cycle > last.cycle));
+        (phase === "green"
+          ? last !== undefined && last.cycle === cycle && last.phase === "red"
+          : phase === "refactor"
+            ? last !== undefined && last.cycle === cycle && last.phase === "green"
+            : cycle <= cycles && (last === undefined || cycle > last.cycle));
       if (!follows) {
         return undefined;
       }
@@ -49,8 +59,9 @@ function readSteps(messages: readonly string[], run: string, cycles: number): Pu
       continue;
     }
     // A review fix: only after the plan's cycles, in rounds that only go up.
-    const round = Number(step[2]);
-    const number = Number(step[3]);
+    const round = Number(step[3]);
+    const number = Number(step[4]);
+    const phase = step[5] === "green" ? "green" : "red";
     const follows =
       last !== undefined &&
       (phase === "green"

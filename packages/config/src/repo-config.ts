@@ -67,6 +67,9 @@ export const RepoConfigSchema = z.strictObject({
       // How many production lines a red commit may add as declaration-only
       // stubs (ADR-0011); 0 allows none.
       max_stub_lines: z.number().int().min(0).max(1000).optional(),
+      // Whether the builder gets a refactor phase after each green commit
+      // (Section 6.1); on unless set to false.
+      refactor: z.boolean().optional(),
     })
     .optional(),
   review: z
