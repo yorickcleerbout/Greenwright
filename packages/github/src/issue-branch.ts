@@ -21,6 +21,8 @@ export interface IssueBranch {
   readonly commits: readonly { readonly sha: string; readonly message: string }[];
   /** The files it changes against the base: written (or added), or removed. */
   readonly changed: readonly { readonly path: string; readonly removed: boolean }[];
+  /** The same files as a diff, for a reviewer: what happened to each, with GitHub's patch when it gives one. */
+  readonly diff: readonly { readonly path: string; readonly status: "added" | "modified" | "removed"; readonly patch?: string }[];
 }
 
 /** A file as a commit has it. */
@@ -39,7 +41,7 @@ const Comparison = z.object({
   status: z.string(),
   total_commits: z.number().int().nonnegative(),
   commits: z.array(z.object({ sha: Sha, commit: z.object({ message: z.string() }) })),
-  files: z.array(z.object({ filename: z.string(), status: z.string(), previous_filename: z.string().optional() })).default([]),
+  files: z.array(z.object({ filename: z.string(), status: z.string(), previous_filename: z.string().optional(), patch: z.string().optional() })).default([]),
 });
 const Commit = z.object({ tree: z.object({ sha: Sha }) });
 const Tree = z.object({ truncated: z.boolean(), tree: z.array(z.object({ path: z.string(), mode: z.string(), type: z.string(), sha: Sha })) });
@@ -79,6 +81,18 @@ export async function readIssueBranch(token: string, repo: RepoRef, issue: numbe
     ...(file.status === "renamed" && file.previous_filename !== undefined ? [{ path: file.previous_filename, removed: true }] : []),
     { path: file.filename, removed: file.status === "removed" },
   ]);
+  // The same as a diff: a rename is the old file removed and the new one added.
+  const diff = files.flatMap((file) => {
+    const patch = file.patch === undefined ? {} : { patch: file.patch };
+    if (file.status === "renamed") {
+      return [
+        ...(file.previous_filename === undefined ? [] : [{ path: file.previous_filename, status: "removed" as const }]),
+        { path: file.filename, status: "added" as const, ...patch },
+      ];
+    }
+    const status = file.status === "added" ? ("added" as const) : file.status === "removed" ? ("removed" as const) : ("modified" as const);
+    return [{ path: file.filename, status, ...patch }];
+  });
   return {
     ok: true,
     value: {
@@ -87,6 +101,7 @@ export async function readIssueBranch(token: string, repo: RepoRef, issue: numbe
       complete: total_commits === commits.length && commits.length < MAX_COMMITS && files.length < MAX_FILES,
       commits: commits.map((commit) => ({ sha: commit.sha, message: commit.commit.message })),
       changed,
+      diff,
     },
   };
 }

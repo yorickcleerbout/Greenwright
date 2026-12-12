@@ -284,6 +284,8 @@ In `watch` (Step 23): once the proxies run, the real build agent replaces its st
 
 Two reviewers, each with its own model, focus areas and skill profile (for example correctness + security, and maintainability + tests). Using different providers reduces correlated blind spots. Each reviewer gets a read-only checkout of the PR head, the diff, the approved spec and plan, and the verifier's cycle report. It never sees the builder's reasoning transcript. It returns a structured review: verdict (`pass` or `changes-requested`), inline findings with severity (`blocking` or `nit`), and a summary. Publication is described in Section 7.
 
+As built (Step 24): a reviewer is the agent loop in the `reviewer` sandbox (the code read-only, the model proxy only) with the reading tools alone; it runs nothing and writes nothing. Each reviewer is a lens: a name (for its check run) and its focus, put into fixed instructions. The request carries the approved `SPEC.md` and `PLAN.md`, the files the pull request changes as GitHub's comparison gives them (each with its status and, when GitHub gives one, its patch; at most 150,000 characters of patches, after which a file keeps its name and the reviewer reads it with its tools) and the verifier's notes, all as data. The answer is `{"verdict", "summary", "findings"}`: at most 20 findings, each with a plain repository path (never git's own files), an optional line, a severity (`blocking` or `nit`), a one-line title and a detail; the texts are cleaned before anything checks them. The verdict must agree with the findings: `changes-requested` exactly when one is blocking. A reviewer gets 30 turns, 400,000 characters of reading and 8,000 tokens per turn.
+
 ## 6. Red-green-refactor
 
 ### 6.1 The cycle

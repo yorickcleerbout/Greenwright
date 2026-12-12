@@ -29,8 +29,8 @@ const COMPARED = {
     { sha: HEAD, commit: { message: "feat(green): x\n\nGreenwright-Run: 7f851d692d4b step=cycle1.green\n" } },
   ],
   files: [
-    { filename: "src/discount.test.js", status: "added" },
-    { filename: "src/cart.js", status: "modified" },
+    { filename: "src/discount.test.js", status: "added", patch: "@@ -0,0 +1 @@\n+test('SAVE10')" },
+    { filename: "src/cart.js", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" },
     { filename: "src/old.js", status: "removed" },
     { filename: "src/money.js", status: "renamed", previous_filename: "src/cents.js" },
   ],
@@ -55,6 +55,13 @@ describe("readIssueBranch", () => {
           { path: "src/old.js", removed: true },
           { path: "src/cents.js", removed: true },
           { path: "src/money.js", removed: false },
+        ],
+        diff: [
+          { path: "src/discount.test.js", status: "added", patch: "@@ -0,0 +1 @@\n+test('SAVE10')" },
+          { path: "src/cart.js", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b" },
+          { path: "src/old.js", status: "removed" },
+          { path: "src/cents.js", status: "removed" },
+          { path: "src/money.js", status: "added" },
         ],
       },
     });

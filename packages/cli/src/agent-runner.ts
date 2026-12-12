@@ -24,7 +24,7 @@ export interface AgentRunDeps {
 /** Which sandbox the loop runs in, the code it reads, and how far it may go. */
 export interface AgentSandbox {
   /** The profiles of the agents that read the code and ask a model (Section 8.3). */
-  readonly profile: "spec-writer" | "planner" | "builder";
+  readonly profile: "spec-writer" | "planner" | "builder" | "reviewer";
   /** Absolute host path of the checkout, mounted read-only at /workspace. */
   readonly workspace: string;
   /** How often the model may be asked, and how many characters the tools may hand back. */
