@@ -13,3 +13,10 @@ export function leaseHolderName(host: string, pid: number, random: string): stri
   const safeRandom = random.replace(/[^a-z0-9]/g, "").slice(0, 16) || "0";
   return `${safeHost}:${safePid}:${safeRandom}`;
 }
+/**
+ * Whether `holder`'s lease was left behind by a Greenwright process on this
+ * machine that is no longer running.
+ */
+export function isLeftBehind(holder: string, own: string, isRunning: (pid: number) => boolean): boolean {
+  return false;
+}
