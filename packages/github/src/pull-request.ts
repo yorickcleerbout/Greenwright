@@ -57,15 +57,11 @@ export async function openPullRequest(token: string, repo: RepoRef, text: PullRe
   const body = `${text.body}\n\n${marker.value}`;
   const root = `/repos/${repo.owner}/${repo.name}`;
 
-  const open = await callGitHub(fetchImpl, { method: "GET", path: `${root}/pulls`, token, query: { head: `${repo.owner}:${head}`, state: "open" } });
-  if (!open.ok) {
-    return open;
+  const found = await openPullFrom(token, repo, text.issue, fetchImpl);
+  if (!found.ok) {
+    return found;
   }
-  const found = open.value.status === 200 ? z.array(Pull).safeParse(open.value.body) : undefined;
-  if (found === undefined || !found.success) {
-    return { ok: false, error: `GitHub answered the pull request lookup with HTTP ${open.value.status}` };
-  }
-  const [existing] = found.data;
+  const existing = found.value;
 
   const written =
     existing === undefined
@@ -138,6 +134,29 @@ function githubSays(body: unknown): string | undefined {
   return text === "" ? undefined : text.slice(0, 300);
 }
 
+/**
+ * The open pull request from the issue's branch, or undefined. The token
+ * needs pull_requests: read. Never throws.
+ */
 export async function findIssuePull(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly number: number; readonly url: string } | undefined>> {
-  return { ok: false, error: "not implemented" };
+  const found = await openPullFrom(token, repo, issue, fetchImpl);
+  return found.ok ? { ok: true, value: found.value === undefined ? undefined : { number: found.value.number, url: found.value.html_url } } : found;
+}
+
+/** The open pull request from the issue's branch, as GitHub lists it. */
+async function openPullFrom(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch): Promise<Result<z.infer<typeof Pull> | undefined>> {
+  const open = await callGitHub(fetchImpl, {
+    method: "GET",
+    path: `/repos/${repo.owner}/${repo.name}/pulls`,
+    token,
+    query: { head: `${repo.owner}:${branchFor(issue)}`, state: "open" },
+  });
+  if (!open.ok) {
+    return open;
+  }
+  const found = open.value.status === 200 ? z.array(Pull).safeParse(open.value.body) : undefined;
+  if (found === undefined || !found.success) {
+    return { ok: false, error: `GitHub answered the pull request lookup with HTTP ${open.value.status}` };
+  }
+  return { ok: true, value: found.data[0] };
 }
