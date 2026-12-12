@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { renderPlan } from "@greenwright/agents";
+import type { IssueBranch } from "@greenwright/github";
 import { DEFAULT_PROTECTED_PATHS } from "@greenwright/policy";
 import { hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -87,7 +88,9 @@ afterEach(async () => {
  * writes the next report of `reports`. Records what the builder was asked,
  * what was pushed, and the pull request.
  */
-function fakeWorld(world: { builder: string[]; reports: string[]; comment?: string }) {
+function fakeWorld(world: { builder: string[]; reports: string[]; comment?: string; branch?: IssueBranch; files?: Record<string, string> }) {
+  /** What src/cart.js held in the workspace at each test run: proof of what the workspace was. */
+  const cartAtRuns: string[] = [];
   const builderInputs: { request: { model: string; messages: { content: string }[] }; tools?: string }[] = [];
   const pushed: CommitToPush[] = [];
   const pulls: PullToOpen[] = [];
@@ -111,6 +114,8 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
       return reply(0, world.builder.shift() ?? JSON.stringify({ error: "turns" }));
     }
     if (name.startsWith("greenwright-verifier-")) {
+      const mounted = /source=([^,]+),target=\/workspace,readonly/.exec(args.join(" "))?.[1];
+      if (mounted !== undefined) cartAtRuns.push(await readFile(join(hostPathFrom(mounted, process.platform), "src", "cart.js"), "utf8"));
       const report = world.reports.shift() ?? junit();
       const outputs = /source=([^,]+),target=\/outputs/.exec(args.join(" "))?.[1];
       if (outputs !== undefined) await writeFile(join(hostPathFrom(outputs, process.platform), "junit.xml"), report);
@@ -129,6 +134,8 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
     protectedPaths: DEFAULT_PROTECTED_PATHS,
     readToken: async () => ({ ok: true, value: "ghs_test-only-read-token" }),
     readSpecComment: async () => ({ ok: true, value: world.comment ?? COMMENT }),
+    readBranch: async () => ({ ok: true, value: world.branch }),
+    readFiles: async (_commit, paths) => ({ ok: true, value: paths.map((path) => ({ path, mode: "100644" as const, content: world.files?.[path] ?? "" })) }),
     deleteBranch: async (number) => {
       deleted.push(number);
       return { ok: true, value: undefined };
@@ -142,10 +149,9 @@ function fakeWorld(world: { builder: string[]; reports: string[]; comment?: stri
       pulls.push(pull);
       return { ok: true, value: { number: 31, url: "https://github.com/acme/shop/pull/31" } };
     },
-    randomId: () => "5e1f00d5",
     print: (line) => printed.push(line),
   });
-  return { build, builderInputs, pushed, pulls, deleted, printed };
+  return { build, builderInputs, pushed, pulls, deleted, printed, cartAtRuns };
 }
 
 /** The data line of the builder's request. */
@@ -166,18 +172,19 @@ describe("the build agent", () => {
     });
     await world.build(ISSUE, SPEC_HASH);
 
-    expect(world.deleted).toEqual([7]);
+    // No branch from an earlier build: nothing to delete.
+    expect(world.deleted).toEqual([]);
     expect(world.builderInputs.map((input) => [input.tools, input.request.model, dataOf(input).phase, dataOf(input).cycle])).toEqual([
       ["build", "claude-sonnet-5-5", "red", 1],
       ["build", "claude-sonnet-5-5", "green", 1],
     ]);
     expect(dataOf(world.builderInputs[0])).toMatchObject({ spec: FILES.spec, plan: FILES.plan, feedback: null });
     expect(world.pushed.map((commit) => [commit.step, commit.base, commit.parent, commit.manifest.message, commit.run])).toEqual([
-      ["cycle1.red", BASE, BASE, "test(red): SAVE10 takes 10% off", "5e1f00d5"],
-      ["cycle1.green", BASE, "1".repeat(40), "feat(green): SAVE10 takes 10% off", "5e1f00d5"],
+      ["cycle1.red", BASE, BASE, "test(red): SAVE10 takes 10% off", SPEC_HASH.slice(0, 12)],
+      ["cycle1.green", BASE, "1".repeat(40), "feat(green): SAVE10 takes 10% off", SPEC_HASH.slice(0, 12)],
     ]);
     expect(world.pulls).toHaveLength(1);
-    expect(world.pulls[0]).toMatchObject({ issue: 7, run: "5e1f00d5", title: "Discount codes" });
+    expect(world.pulls[0]).toMatchObject({ issue: 7, run: SPEC_HASH.slice(0, 12), title: "Discount codes" });
     expect(world.pulls[0]?.body).toContain("Closes #7.");
     expect(world.pulls[0]?.body).toContain(`spec \`${SPEC_HASH.slice(0, 12)}\``);
     expect(world.pulls[0]?.body).toContain("1. SAVE10 takes 10% off (AC1)");
@@ -219,6 +226,65 @@ describe("the build agent", () => {
     const world = fakeWorld({ builder: [builderSays("test(red): SAVE10 is tested already", [])], reports: [junit()] });
     await expect(world.build(ISSUE, SPEC_HASH)).rejects.toThrow("the builder made no commit for any test of the plan, so there is nothing to review");
     expect(world.pulls).toEqual([]);
+  });
+
+  describe("with a branch an earlier attempt left", () => {
+    const HEAD = "c".repeat(40);
+    /** A branch with these steps of the build of `hash`, changing these files. */
+    const branch = (hash: string, steps: string[], changed: string[]): IssueBranch => ({
+      head: HEAD,
+      ahead: true,
+      complete: true,
+      commits: steps.map((step, index) => ({ sha: String(index + 1).repeat(40), message: `x\n\nGreenwright-Run: ${hash.slice(0, 12)} step=${step}\n` })),
+      changed: changed.map((path) => ({ path, removed: false })),
+    });
+
+    it("carries on after the last cycle it pushed, from a workspace with its files, and keeps the branch", async () => {
+      const world = fakeWorld({
+        builder: [builderSays("test(red): the cart's tests exist already", [])],
+        reports: [junit("passes")],
+        comment: TWO_TESTS.comment,
+        branch: branch(TWO_TESTS.hash, ["cycle1.red", "cycle1.green"], [RED_FILE.path, GREEN_FILE.path]),
+        files: { [RED_FILE.path]: RED_FILE.content, [GREEN_FILE.path]: GREEN_FILE.content },
+      });
+      await expect(world.build(ISSUE, TWO_TESTS.hash)).resolves.toBeUndefined();
+
+      expect(world.deleted).toEqual([]);
+      expect(world.cartAtRuns).toEqual([GREEN_FILE.content]);
+      expect(world.builderInputs.map((input) => [dataOf(input).cycle, dataOf(input).phase])).toEqual([[2, "red"]]);
+      expect(world.printed).toContain("    #7 build: carrying on from ccccccc, after cycle 1 (green), which an earlier attempt pushed");
+      expect(world.pulls[0]?.body).toContain("- Cycles 1 to 1 were pushed by an earlier attempt, and carried on from");
+    });
+
+    it("carries on with the green phase when the branch ends with a red commit whose test fails", async () => {
+      const world = fakeWorld({
+        builder: [builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE])],
+        reports: [junit("fails"), junit("passes")],
+        branch: branch(SPEC_HASH, ["cycle1.red"], [RED_FILE.path]),
+        files: { [RED_FILE.path]: RED_FILE.content },
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["green"]);
+      expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([["cycle1.green", HEAD]]);
+    });
+
+    it("deletes a branch it cannot carry on from, such as another spec's, and builds from the base", async () => {
+      const world = fakeWorld({
+        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE])],
+        reports: [junit(), junit("fails"), junit("passes")],
+        branch: branch("0123456789abcdef", ["cycle1.red"], [RED_FILE.path]),
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(world.deleted).toEqual([7]);
+      expect(world.printed).toContain("    #7 build: deleted the branch an earlier build left, which is not a build of this spec that can be carried on");
+      expect(world.cartAtRuns[0]).toBe(PROJECT["src/cart.js"]);
+      expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([
+        ["cycle1.red", BASE],
+        ["cycle1.green", "1".repeat(40)],
+      ]);
+    });
   });
 
   it("tries a refused commit again with the verifier's reasons", async () => {

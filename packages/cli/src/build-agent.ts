@@ -17,6 +17,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { oneLine, plainMarkdown, readPlan, type BuildPhase, type PlannedTest } from "@greenwright/agents";
 import type { AgentIssue, Agents } from "@greenwright/core";
+import type { CommittedFile, IssueBranch } from "@greenwright/github";
 import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, type Manifest, type TddTest } from "@greenwright/policy";
 import type { RunProcess, Runtime } from "@greenwright/sandbox";
 import { readConfig } from "./baseline-agent.js";
@@ -67,6 +68,10 @@ export interface BuildAgentDeps {
   readonly readToken: () => Promise<Result<string>>;
   /** The text of the issue's spec comment (the App's own), if there is one. */
   readonly readSpecComment: (number: number) => Promise<Result<string | undefined>>;
+  /** The issue's branch compared with the base, if an earlier build left one. */
+  readonly readBranch?: (number: number, base: string) => Promise<Result<IssueBranch | undefined>>;
+  /** Files as a commit on the issue's branch has them, to carry a build on from there. */
+  readonly readFiles?: (commit: string, paths: readonly string[]) => Promise<Result<readonly CommittedFile[]>>;
   /** Deletes the issue's branch, if an earlier build left one. */
   readonly deleteBranch: (number: number) => Promise<Result<unknown>>;
   /** Pushes one accepted commit to the issue's branch (pushCommit). */
