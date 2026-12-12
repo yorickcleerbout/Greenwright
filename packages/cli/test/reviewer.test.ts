@@ -20,11 +20,12 @@ const loopOutput = (answer: unknown) =>
   JSON.stringify({ status: 200, turns: 9, body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answer) }] } });
 
 /** A fake runtime whose sandbox prints `stdout`, recording what it was given. */
-function fakeRuntime(stdout: string) {
+function fakeRuntime(stdout: string | string[]) {
+  const outputs = Array.isArray(stdout) ? [...stdout] : [stdout];
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout, stderr: "", timedOut: false, truncated: false } };
+    const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false } };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000006" }, calls };
@@ -50,5 +51,11 @@ describe("reviewWithLens", () => {
       ok: false,
       error: 'the correctness reviewer\'s answer cannot be used: the review\'s verdict is "changes-requested", but none of its findings is blocking',
     });
+  });
+
+  it("asks again, with the reason, when the review cannot be used, instead of failing the run", async () => {
+    const { deps, calls } = fakeRuntime([loopOutput({ ...REVIEW, verdict: "changes-requested" }), loopOutput(REVIEW)]);
+    expect(await reviewWithLens(deps, WORKSPACE, ACCESS, INPUT, "claude-opus-5-5")).toEqual({ ok: true, value: { review: REVIEW, turns: 18 } });
+    expect(calls).toHaveLength(2);
   });
 });
