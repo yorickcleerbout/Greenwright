@@ -84,3 +84,16 @@ export async function publishCheckRun(token: string, repo: RepoRef, check: Check
   }
   return { ok: true, value: { id: run.data.id, url: run.data.html_url } };
 }
+
+/** A blocking finding, as a reviewer's check run holds it. */
+export interface PublishedFinding {
+  readonly reviewer: string;
+  readonly path: string;
+  readonly line: number;
+  readonly title: string;
+  readonly detail: string;
+}
+
+export async function readReviewFindings(token: string, repo: RepoRef, headSha: string, appSlug: string, fetchImpl: typeof fetch = fetch): Promise<Result<readonly PublishedFinding[]>> {
+  return { ok: false, error: "not implemented" };
+}
