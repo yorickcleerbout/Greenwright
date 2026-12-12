@@ -279,6 +279,30 @@ describe("runWatch", () => {
     opened.value.close();
   });
 
+  it("takes over an issue whose lease a stopped Greenwright process on this machine left behind, and says so; another machine's lease stays", async () => {
+    /** A store where #7 is tracked and held by `holder`, as a crash would leave it. */
+    async function leftHeldBy(holder: string): Promise<void> {
+      const opened = await openStore(join(home, ".greenwright", "state.db"));
+      if (!opened.ok) throw new Error(opened.error);
+      opened.value.track({ repo: "acme/shop", number: 7 });
+      opened.value.acquire({ repo: "acme/shop", number: 7 }, holder, 10 * 60_000);
+      opened.value.close();
+    }
+
+    // This watch is test-host:1:abcd; process 3900 is not running.
+    await leftHeldBy("test-host:3900:dead");
+    const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+    await runWatch({ ...world.deps, isRunning: (pid) => pid === 1 }, OPTIONS);
+    expect(world.printed).toContain("↻ #7: took the issue over from test-host:3900:dead, a Greenwright process on this machine that is no longer running");
+    expect(world.printed.some((line) => line.startsWith("    #7: intake → "))).toBe(true);
+
+    await rm(join(home, ".greenwright", "state.db"), { force: true });
+    await leftHeldBy("other-host:3900:busy");
+    const other = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
+    await runWatch({ ...other.deps, isRunning: (pid) => pid === 1 }, OPTIONS);
+    expect(other.printed.some((line) => line.startsWith("✗ #7: acme/shop#7 is held by other-host:3900:busy"))).toBe(true);
+  });
+
   it("sends each answer's ETag with the next poll, and waits the interval between polls", async () => {
     const world = fakeWorld([
       { status: 200, body: [issue(7)], etag: '"e1"' },

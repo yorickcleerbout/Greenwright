@@ -90,6 +90,8 @@ export type WatchDeps = CheckDeps & {
   readonly signal: AbortSignal;
   /** This process's name in leases; made from the host and process id unless given (tests give one). */
   readonly leaseHolder?: string;
+  /** Whether a process id is in use on this machine; asks the system unless given (tests give one). */
+  readonly isRunning?: (pid: number) => boolean;
   /** The agents that work on issues; the stand-ins unless given (tests give others). */
   readonly agents?: Agents;
   /** Runs the container runtime's command line; runProcess unless given. */
