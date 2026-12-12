@@ -96,4 +96,48 @@ describe("runSandbox", () => {
     expect(await runSandbox(PODMAN, { ...REQUEST, image: "node:latest" }, run, { timeoutMs: 1000 })).toMatchObject({ ok: false });
     expect(calls).toEqual([]);
   });
+
+  describe("when the container runtime could not start the sandbox (exit code 125)", () => {
+    /** A runtime whose `run` answers with `outcomes` in turn (the last one repeats). */
+    function flakyRuntime(outcomes: readonly ProcessOutcome[]) {
+      const calls: string[] = [];
+      const waits: number[] = [];
+      let runs = 0;
+      const run: RunProcess = async (_command, args) => {
+        calls.push(args[0] === "run" ? "run" : args.join(" "));
+        if (args[0] !== "run") return finished(0);
+        const outcome = outcomes[Math.min(runs, outcomes.length - 1)]!;
+        runs += 1;
+        return outcome;
+      };
+      const sleep = async (ms: number) => {
+        waits.push(ms);
+      };
+      return { run, calls, waits, sleep };
+    }
+
+    it("removes what is left under the name and starts it again, twice at most, after 2 and 5 seconds", async () => {
+      const world = flakyRuntime([finished(125), finished(125), finished(0)]);
+      expect(await runSandbox(PODMAN, REQUEST, world.run, { timeoutMs: 600_000, sleep: world.sleep })).toEqual(finished(0));
+      expect(world.calls).toEqual(["run", "rm --force greenwright-verify-1", "run", "rm --force greenwright-verify-1", "run"]);
+      expect(world.waits).toEqual([2000, 5000]);
+
+      // After the second retry, the runtime's answer is the outcome.
+      const failing = flakyRuntime([finished(125)]);
+      expect(await runSandbox(PODMAN, REQUEST, failing.run, { timeoutMs: 600_000, sleep: failing.sleep })).toMatchObject({ ok: true, value: { exitCode: 125 } });
+      expect(failing.calls.filter((call) => call === "run")).toHaveLength(3);
+    });
+
+    it("never starts again a sandbox whose program ran, whatever its exit code", async () => {
+      for (const exitCode of [1, 2, 126, 127, 137]) {
+        const world = flakyRuntime([finished(exitCode), finished(0)]);
+        await runSandbox(PODMAN, REQUEST, world.run, { timeoutMs: 600_000, sleep: world.sleep });
+        expect([exitCode, world.calls]).toEqual([exitCode, ["run"]]);
+      }
+      // A retry still happens for 125, so the rule is about the code.
+      const retried = flakyRuntime([finished(125), finished(0)]);
+      await runSandbox(PODMAN, REQUEST, retried.run, { timeoutMs: 600_000, sleep: retried.sleep });
+      expect(retried.calls.filter((call) => call === "run")).toHaveLength(2);
+    });
+  });
 });

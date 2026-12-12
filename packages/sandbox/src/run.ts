@@ -20,7 +20,7 @@ export async function runSandbox(
   runtime: Runtime,
   request: SandboxRequest,
   run: RunProcess,
-  options: { readonly timeoutMs: number },
+  options: { readonly timeoutMs: number; readonly sleep?: (ms: number) => Promise<void> },
 ): Promise<SandboxOutcome> {
   // The checkout, the dependencies and the outputs as the runtime sees them: on Windows,
   // through Podman's machine (ADR-0015). Translated paths are checked again
