@@ -46,6 +46,12 @@ describe("runAgent", () => {
 
   it.each([
     ["the model proxy refusing", JSON.stringify({ status: 429, body: { error: "spent" } }), {}, "the model proxy answered HTTP 429"],
+    [
+      "the run's token running out",
+      JSON.stringify({ status: 401, body: { type: "error", error: { type: "greenwright_proxy", message: "no valid run token" } } }),
+      {},
+      "the model proxy no longer accepts this run's token: the run took longer than its time limit (limits.max_runtime_minutes)",
+    ],
     ["a sandbox that could not reach the proxy", JSON.stringify({ error: "unreachable" }), {}, "the spec-writer sandbox could not reach the model proxy"],
     ["a model that kept asking for tools", JSON.stringify({ error: "turns" }), {}, "the spec-writer agent did not answer within 20 turns"],
     ["a sandbox that could not read its input", JSON.stringify({ error: "input" }), {}, "the spec-writer sandbox could not read its input"],

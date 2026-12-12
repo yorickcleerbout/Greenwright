@@ -43,14 +43,20 @@ export type Admission = { readonly ok: true } | { readonly ok: false; readonly s
 /**
  * What one response cost: every token the provider counted, each kind at its
  * own price, at the long-context prices when the prompt was long enough for
- * them. Missing or null cache counts count as zero.
+ * them; and how many new tokens it used (cache reads are not new). Missing or
+ * null cache counts count as zero.
  */
 export function chargeFor(price: ModelPrice, usage: ResponseUsage): Usage {
   const cacheWrite = usage.cache_creation_input_tokens ?? 0;
   const cacheRead = usage.cache_read_input_tokens ?? 0;
   const inputSide = usage.input_tokens + cacheWrite + cacheRead;
   const tier = price.longContext !== undefined && inputSide > price.longContext.aboveInputTokens ? price.longContext : price;
-  const tokens = inputSide + usage.output_tokens;
+  // The token budget counts what is new: input, cache writes and output.
+  // Cache reads are the conversation so far, which every turn resends and
+  // which was counted when it was written; counting it again on every turn
+  // would spend a 40-turn build's budget many times over. Their money is
+  // still counted, at their own price.
+  const tokens = usage.input_tokens + cacheWrite + usage.output_tokens;
   const costUsd =
     (usage.input_tokens * tier.inputPerMillion +
       usage.output_tokens * tier.outputPerMillion +

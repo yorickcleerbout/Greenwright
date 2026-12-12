@@ -4,6 +4,7 @@
 // sandbox on stdin only, never as arguments or environment, which `podman
 // inspect` would show. The host reads the answer back and checks it.
 import { randomBytes } from "node:crypto";
+import { describeModelFailure } from "./model-failure.js";
 import { intakeRequest, parseIntakeAnswer, type IntakeAnswer, type IntakeIssue } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
@@ -102,7 +103,7 @@ export async function runIntake(deps: IntakeRunDeps, issue: IntakeIssue, access:
     return { ok: false, error: "the intake sandbox could not reach the model proxy" };
   }
   if (output.status !== 200) {
-    return { ok: false, error: `the model proxy answered HTTP ${output.status}` };
+    return { ok: false, error: describeModelFailure(output.status, output.body) };
   }
   return parseIntakeAnswer(output.body);
 }

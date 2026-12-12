@@ -52,6 +52,12 @@ describe("statusFor with the cost so far", () => {
     expect(statusFor(BUILD, { tokens: 0, costUsd: 0 }).detail).toContain("0 tokens, $0.00.");
   });
 
+  it("shows the issue's limits next to what was used, when they are given", () => {
+    expect(statusFor(BUILD, { tokens: 2_600_000, costUsd: 8.2 }, { maxTokens: 3_000_000, maxCostUsd: 40 }).detail).toMatch(
+      /\n\nAI models used for this issue so far: 2,600,000 of 3,000,000 tokens, \$8\.20 of \$40\.00\.$/,
+    );
+  });
+
   it("says nothing about cost when watch runs without the model proxy", () => {
     expect(statusFor(BUILD).detail).not.toContain("AI models used");
   });
