@@ -810,6 +810,35 @@ agents:
       });
     });
 
+    describe("with the real review agent (Section 5.5)", () => {
+      it("reviews an issue whose build is done with its own model run, from the approved spec only", async () => {
+        // An issue whose pull request is open: the store says it waits for review.
+        const opened = await openStore(join(home, ".greenwright", "state.db"));
+        if (!opened.ok) throw new Error(opened.error);
+        const key = { repo: "acme/shop", number: 7 };
+        opened.value.track(key);
+        for (const event of [
+          { type: "intake.actionable" },
+          { type: "baseline.green" },
+          { type: "spec.ready", specHash: "f".repeat(64), needsApproval: false },
+          { type: "pr.opened" },
+        ] as const) {
+          const applied = opened.value.apply(key, event);
+          if (!applied.ok) throw new Error(applied.error);
+        }
+        opened.value.close();
+
+        const proxies = fakeProxies();
+        await writeHostConfig({ extra: MODELS + PROXIES });
+        const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { repoConfig: "version: 1\n" });
+        await runWatch({ ...world.deps, env: { ANTHROPIC_API_KEY: API_KEY }, startProxies: proxies.start, run: intakeSandbox().run }, OPTIONS);
+
+        expect(proxies.grants.map((grant) => grant.agent)).toEqual(["reviewer"]);
+        // The issue has no spec comment with that hash: the real reviewer refuses to review anything else.
+        expect(world.writes.at(-1)?.body).toContain(`the review agent failed: the approved spec ${"f".repeat(12)} is not in the spec comment any more`);
+      });
+    });
+
     describe("with the real intake agent (Section 5.1)", () => {
       it("reads the issue, asks from the intake sandbox with the run's token, and remembers the questions for its author", async () => {
         const proxies = fakeProxies();
