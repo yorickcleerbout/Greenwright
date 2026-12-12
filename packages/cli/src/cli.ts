@@ -17,6 +17,11 @@ export type CliDeps = InitDeps &
     readonly run?: RunProcess;
   };
 
+/** The deps every command gets. */
+export function commandDeps(deps: CliDeps): CliDeps {
+  return deps;
+}
+
 const USAGE = [
   "Usage:",
   "  greenwright init --user <your-github-login>   create your own Greenwright App",
