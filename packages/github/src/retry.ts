@@ -40,8 +40,10 @@ export function withGitHubRetries(fetchImpl: typeof fetch, options: GitHubRetryO
     if (!url.startsWith(API)) return fetchImpl(input, init);
     const method = (init?.method ?? "GET").toUpperCase();
     const repeatable = REPEATABLE.has(method);
-    // The path only: a query never says more about what failed.
-    const what = `${method} ${new URL(url).pathname}`;
+    // The path only: a query never says more about what failed. The one
+    // secret a path can hold, an App manifest's one-time code (greenwright
+    // init), is left out.
+    const what = `${method} ${new URL(url).pathname.replace(/^\/app-manifests\/[^/]+\//, "/app-manifests/…/")}`;
 
     for (let retry = 1; ; retry += 1) {
       // The first attempt keeps the caller's own time limit; every retry gets

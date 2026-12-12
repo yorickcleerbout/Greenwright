@@ -103,9 +103,13 @@ function statusOfState(state: IssueState): Status {
     case "merged":
       return { headline: "Merged", detail: "The pull request was merged. This run is finished." };
     case "failed":
+      // The reason is Greenwright's own words, but it can quote what others
+      // wrote: a test's name and failure from a model-written test, a
+      // verifier problem naming a file. Plain text, so none of it mentions
+      // anyone, links anywhere or fakes a marker.
       return {
         headline: `Failed during ${state.from.kind}`,
-        detail: `${state.reason}\n\nComment \`/wright retry\` to resume where it stopped, or \`/wright cancel\` to stop.`,
+        detail: `${plainMarkdown(state.reason)}\n\nComment \`/wright retry\` to resume where it stopped, or \`/wright cancel\` to stop.`,
       };
     case "cancelled":
       return { headline: "Cancelled", detail: "This run was cancelled. Remove and re-add the label to start a new one." };

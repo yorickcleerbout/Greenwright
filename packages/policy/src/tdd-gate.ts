@@ -138,6 +138,7 @@ export interface PhaseVerdict {
  *   words are a model's description, not a pattern.
  * - green and refactor: every test passes, and for green, the tests the red
  *   commit made fail are still there and pass.
+ * - every phase: each test that passed before still runs, and is not skipped.
  *
  * Without a report (tdd.report: exit-code), only "fails" or "passes" can be
  * checked, and the note says so.
@@ -156,6 +157,12 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
     }
     return { problems, notes, failing: [] };
   }
+
+  // In every phase: a test that passed before still runs. A commit cannot
+  // change a test file outside red, but it can change what decides which
+  // tests run (a test config, the test script in package.json); a run that
+  // passes because tests no longer run proves nothing.
+  problems.push(...stoppedTests(tests, context.before));
 
   if (phase !== "red") {
     for (const test of tests) {
@@ -213,6 +220,19 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
     if (note !== undefined) notes.push(note);
   }
   return { problems, notes, failing: failing.map((test) => test.name) };
+}
+
+/** The tests that passed in `before` and are not in `tests` any more, or skipped now, as problems. */
+function stoppedTests(tests: readonly TddTest[], before: readonly TddTest[] | undefined): string[] {
+  const now = new Map(tests.map((test) => [test.name, test.outcome]));
+  return (before ?? [])
+    .filter((test) => test.outcome === "passed")
+    .flatMap((test) => {
+      const outcome = now.get(test.name);
+      if (outcome === undefined) return [`${test.name} passed before this commit and is not in the run any more: a commit may not stop a test from running`];
+      if (outcome === "skipped") return [`${test.name} passed before this commit and is skipped now: a commit may not stop a test from running`];
+      return [];
+    });
 }
 
 /**

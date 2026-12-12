@@ -1,6 +1,6 @@
 # Threat model
 
-> Status: draft v1, pre-implementation
+> Status: v1, reviewed for every change up to Step 25 (v0.25.0)
 > Scope: the `greenwright` host process, its sandboxes, its GitHub App, and the target repositories it operates on.
 > Related: [ARCHITECTURE.md](../ARCHITECTURE.md) Section 8 · [ADRs](adr/README.md)
 
@@ -85,6 +85,8 @@ This document lists what Greenwright protects, who might attack it, where the tr
 | T17 | Exposure of target-repo CI secrets through agent-written code in Greenwright PRs | `doctor` audits workflows for secrets on PR triggers and `pull_request_target`; setup guide requires environments with required reviewers for secret-bearing jobs | **Owned by the repo owner.** Greenwright cannot fully prevent this; it is the most important item in the setup guide |
 | T18 | Reviewer agents manipulated by injected content in the PR diff | Reviewers return a fixed schema; they never see builder reasoning; mechanical TDD check is independent; human approval required by default | A reviewer may be fooled; the default `human` gate is the backstop, which is why `auto` requires host opt-in |
 | T19 | Acting on fork PRs | Greenwright never checks out fork PRs and ignores commands on them | None known |
+| T25 | A commit makes the suite pass by stopping tests from running: a green or refactor commit cannot change a test file, but can change what decides which tests run (a test config, the test script in `package.json`) | In every phase, a test that passed before the commit must still run and not be skipped, or the commit is refused, naming the test (verifier, Step 25) | A test that never ran before cannot be missed; a weakened assertion inside a production helper used by tests |
+| T26 | Text a model or the repository wrote reaches GitHub as Markdown through a failure reason (a test's name or failure, quoted by the verifier): mentions, links, a fake Greenwright marker | Failure reasons are written as plain text in the status comment (status text, Step 25); markers are only read from comments by the App's own bot | None known |
 
 ### Cost, availability and supply chain
 
@@ -92,6 +94,9 @@ This document lists what Greenwright protects, who might attack it, where the tr
 |---|---|---|---|
 | T20 | Runaway cost or issue spam | Token, cost and runtime budgets per issue; iteration limits; concurrency limits; runs per issue per day; kill switch (proxy, orchestrator) | Spend up to the configured limits |
 | T21 | GitHub API rate-limit exhaustion | Conditional requests, backoff, cursors (event source) | Degraded latency |
+| T27 | A temporary failure (a busy provider, a GitHub 5xx, a container runtime that could not start) fails a run, or a retry does something twice | The model proxy retries busy or unreachable providers within two minutes and counts only answers; GitHub calls are retried only when that cannot repeat an action (rate limits for any method; 5xx, network failures and timeouts for GET, HEAD, PUT and DELETE; never a failed POST or PATCH); a sandbox is started again only on the runtime's own exit code 125, when its program never ran ([ADR-0020](adr/0020-retrying-temporary-failures.md)) | An attempt a provider processed before its connection broke may be paid for without being counted |
+| T28 | A crashed or stopped watch leaves an issue held, or two processes work on one issue | Leases are renewed while an agent works; a lease left by a Greenwright process on this machine that no longer runs is taken over at once; another machine's lease runs out after ten minutes (orchestrator, watch) | The usage of a run interrupted by a crash is lost with the model proxy |
+| T29 | Agent instructions changed by what a run reads | Agent definitions are Greenwright's own files in its package, read once at start, never from a target repository or the host config; a broken file stops Greenwright ([ADR-0019](adr/0019-agents-defined-in-markdown-files.md)) | Someone who can change Greenwright's installed files can change its agents |
 | T22 | Theft of the App private key from the host | `0600` file or OS keychain; key never leaves the orchestrator; documented key rotation | Full host compromise exposes the key; rotate and revoke via GitHub |
 | T23 | Supply-chain compromise of Greenwright itself | Trusted publishing with provenance, cosign-signed images by digest, SBOMs, pinned Actions, Scorecard, CodeQL, minimal dependencies in critical packages | Compromise of an upstream dependency before detection |
 | T24 | Confidential code sent to an unapproved provider | `allowed_providers` per repo in host config; proxy enforces it; documentation on data flows | Provider-side data handling is governed by the provider's terms |
