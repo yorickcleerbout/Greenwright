@@ -17,7 +17,8 @@
 // the build goes on from the next step. Any other branch on the issue's name
 // is deleted, and the build starts from the base.
 import { join } from "node:path";
-import { oneLine, plainMarkdown, type BuildPhase, type PlannedTest } from "@greenwright/agents";
+import { oneLine, plainMarkdown, type BuildFinding, type BuildPhase, type PlannedTest } from "@greenwright/agents";
+import { DEFAULT_MAX_FIX_ROUNDS } from "@greenwright/config";
 import type { AgentIssue, Agents } from "@greenwright/core";
 import type { CheckRunText, CommittedFile, IssueBranch, PublishedFinding } from "@greenwright/github";
 import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, type Manifest, type TddTest } from "@greenwright/policy";
@@ -27,7 +28,7 @@ import { readConfig } from "./baseline-agent.js";
 import { buildPhase } from "./builder.js";
 import { installDependencies } from "./install.js";
 import { detectNodeProject } from "./node-project.js";
-import { lastPushedStep, type PushedStep } from "./resume.js";
+import { lastPushedStep, pushedFixRounds, type PushedStep } from "./resume.js";
 import { tddCheckRun } from "./review-publication.js";
 import { printable } from "./terminal.js";
 import { runSuite, testPlan } from "./tests.js";
@@ -81,7 +82,7 @@ export interface BuildAgentDeps {
   /** Pushes one accepted commit to the issue's branch (pushCommit). */
   readonly push: (commit: CommitToPush) => Promise<Result<{ readonly sha: string }>>;
   /** The blocking findings of the review check runs on a commit (readReviewFindings). */
-  readonly readFindings?: (headSha: string) => Promise<Result<readonly PublishedFinding[]>>;
+  readonly readFindings: (headSha: string) => Promise<Result<readonly PublishedFinding[]>>;
   /** Publishes a check run (the build's "greenwright / tdd"). */
   readonly publishCheck: (check: CheckRunText) => Promise<Result<unknown>>;
   /** Opens the pull request from the issue's branch, or updates the open one. */
@@ -134,7 +135,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
       if (branch !== undefined && last !== undefined) {
         await writeBranchFiles(deps.readFiles, workspace.workspace, branch);
         say(`carrying on from ${branch.head.slice(0, 7)}, after cycle ${last.cycle} (${last.phase}), which an earlier attempt pushed`);
-        resumed = { head: branch.head, last };
+        resumed = { head: branch.head, last, rounds: pushedFixRounds(branch.commits.map((commit) => commit.message), run) };
       }
       const pull = await build(issue, access, specHash, run, files, tests, base, workspace, say, resumed);
       say(`pull request #${pull.number} opened: ${pull.url}`);
@@ -187,29 +188,50 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
 
     let parent = resumed?.head ?? base;
     const notes: string[] = resumed === undefined ? [] : [`Cycles 1 to ${resumed.last.cycle} were pushed by an earlier attempt, and carried on from`];
-    for (const [index, test] of tests.entries()) {
-      const cycle = index + 1;
-      if (cycle < from.cycle) {
-        continue;
-      }
-      let cycleTests: readonly string[] = cycle === from.cycle ? from.cycleTests : [];
+
+    /**
+     * One red-green cycle: the red phase (unless carrying on from its green),
+     * then the green one unless the red test passed already or the builder
+     * found it already there. Each phase gets up to maxAttempts tries; each
+     * accepted commit is pushed. `label` names the cycle in messages, `step`
+     * gives each phase's trailer step.
+     */
+    async function runCycle(cycle: {
+      readonly number: number;
+      readonly test: PlannedTest;
+      readonly finding?: BuildFinding;
+      readonly label: string;
+      /** The label with how many there are, for the line that starts each phase. */
+      readonly heading: string;
+      readonly step: (phase: BuildPhase) => string;
+      readonly skipRed: boolean;
+      readonly cycleTests: readonly string[];
+    }): Promise<void> {
+      let cycleTests = cycle.cycleTests;
       let covered = false;
       let unchanged = false;
       for (const phase of PHASES) {
-        // Carrying on with a green phase: its red commit was pushed before.
-        if (cycle === from.cycle && phase === "red" && from.phase === "green") {
+        if (phase === "red" && cycle.skipRed) {
           continue;
         }
         // The red commit's test passed with no production change: the behaviour is already there.
         if (phase === "green" && covered) {
-          if (!unchanged) say(`cycle ${cycle} needs no green commit: its test passes already`);
+          if (!unchanged) say(`${cycle.label} needs no green commit: its test passes already`);
           continue;
         }
-        say(`cycle ${cycle} of ${tests.length}, ${phase}: ${printable(test.name)}`);
+        say(`${cycle.heading}, ${phase}: ${printable(cycle.test.name)}`);
         let feedback: string | undefined;
         let accepted = false;
         for (let attempt = 1; attempt <= maxAttempts && !accepted; attempt += 1) {
-          const step = { spec: files.spec, plan: files.plan, cycle, test, phase, ...(feedback === undefined ? {} : { feedback }) };
+          const step = {
+            spec: files.spec,
+            plan: files.plan,
+            cycle: cycle.number,
+            test: cycle.test,
+            phase,
+            ...(feedback === undefined ? {} : { feedback }),
+            ...(cycle.finding === undefined ? {} : { finding: cycle.finding }),
+          };
           const built = await buildPhase(sandbox, workspace.workspace, access, step, deps.model, policy);
           if (!built.ok) {
             feedback = [`The builder's ${phase} commit cannot be used:`, `- ${built.error}`, ...(built.problems ?? []).map((problem) => `- ${problem}`)].join("\n");
@@ -218,37 +240,87 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           }
           if (built.value.manifest === undefined) {
             // Only a red phase gets here (green must change something; refactor is not run):
-            // the builder found the cycle's test already in the repository. Nothing to verify
-            // or push; the cycle needs no green commit, and the reviewers are told.
-            say(`cycle ${cycle} needs no commit: the builder found its test already there`);
-            notes.push(`Cycle ${cycle}: the builder changed nothing, finding the test already in the repository`);
+            // the builder found the test already in the repository. Nothing to verify or push;
+            // the cycle needs no green commit, and the reviewers are told.
+            say(`${cycle.label} needs no commit: the builder found its test already there`);
+            notes.push(`${capitalised(cycle.label)}: the builder changed nothing, finding the test already in the repository`);
             covered = true;
             unchanged = true;
             accepted = true;
             continue;
           }
-          const context = phase === "red" ? { ...(before === undefined ? {} : { before }), expectedFailure: test.failure } : { ...(before === undefined ? {} : { before }), cycleTests };
-          const verdict = await verifyPhase(sandbox, { phase, manifest: built.value.manifest, folders: folders(`outputs-${cycle}-${phase}-${attempt}`), plan: suite, rules, context });
+          const context =
+            phase === "red" ? { ...(before === undefined ? {} : { before }), expectedFailure: cycle.test.failure } : { ...(before === undefined ? {} : { before }), cycleTests };
+          const verdict = await verifyPhase(sandbox, { phase, manifest: built.value.manifest, folders: folders(`outputs-${cycle.step(phase)}-${attempt}`), plan: suite, rules, context });
           if (!verdict.accepted) {
             feedback = verdict.feedback;
             say(`attempt ${attempt} refused by the verifier: ${printable(verdict.problems[0] ?? "")}`);
             continue;
           }
-          const pushed = valueOf(await deps.push({ issue: issue.number, run, step: `cycle${cycle}.${phase}`, base, parent, manifest: built.value.manifest }));
+          const pushed = valueOf(await deps.push({ issue: issue.number, run, step: cycle.step(phase), base, parent, manifest: built.value.manifest }));
           parent = pushed.sha;
           before = verdict.tests ?? before;
           if (phase === "red") {
             cycleTests = verdict.failing;
             covered = (verdict.covered?.length ?? 0) > 0;
           }
-          notes.push(...verdict.notes.map((note) => `Cycle ${cycle} (${phase}): ${note}`));
+          notes.push(...verdict.notes.map((note) => `${capitalised(cycle.label)} (${phase}): ${note}`));
           say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(built.value.manifest.message.split("\n")[0] ?? "")}`);
           accepted = true;
         }
         if (!accepted) {
           const reason = (feedback ?? "").split("\n")[1]?.replace(/^- /, "") ?? "";
-          throw new Error(`cycle ${cycle} (${phase}) was refused ${maxAttempts} times: ${reason}`);
+          throw new Error(`${cycle.label} (${phase}) was refused ${maxAttempts} times: ${reason}`);
         }
+      }
+    }
+
+    // The plan's cycles, from where the build starts. A branch with review
+    // fixes on it has done them all.
+    if ((resumed?.rounds ?? 0) === 0) {
+      for (const [index, test] of tests.entries()) {
+        const number = index + 1;
+        if (number < from.cycle) {
+          continue;
+        }
+        await runCycle({
+          number,
+          test,
+          label: `cycle ${number}`,
+          heading: `cycle ${number} of ${tests.length}`,
+          step: (phase) => `cycle${number}.${phase}`,
+          skipRed: number === from.cycle && from.phase === "green",
+          cycleTests: number === from.cycle ? from.cycleTests : [],
+        });
+      }
+    }
+
+    // A round of review fixes (Section 7.3), when the reviewers asked for
+    // changes on the branch: each blocking finding, as their check runs hold
+    // it, gets a red-green cycle. The rounds are counted on the branch.
+    if (resumed !== undefined) {
+      const findings = valueOf(await deps.readFindings(resumed.head)).slice(0, MAX_FIXES_PER_ROUND);
+      if (findings.length > 0) {
+        const maxRounds = config?.review?.max_fix_rounds ?? DEFAULT_MAX_FIX_ROUNDS;
+        if (resumed.rounds >= maxRounds) {
+          throw new Error(`review still asks for changes after ${resumed.rounds} rounds of fixes, as many as review.max_fix_rounds allows`);
+        }
+        const round = resumed.rounds + 1;
+        for (const [index, finding] of findings.entries()) {
+          const number = index + 1;
+          await runCycle({
+            number,
+            // The finding as the cycle's test: its title names it, its detail is the failure to reproduce.
+            test: { name: finding.title, criterion: "review", failure: finding.detail },
+            finding,
+            label: `review round ${round}, fix ${number}`,
+            heading: `review round ${round}, fix ${number} of ${findings.length}`,
+            step: (phase) => `fix${round}.${number}.${phase}`,
+            skipRed: false,
+            cycleTests: [],
+          });
+        }
+        notes.push(`Review round ${round}: ${findings.length} blocking ${findings.length === 1 ? "finding" : "findings"}, each fixed test first`);
       }
     }
 
@@ -267,6 +339,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
 interface Resumed {
   readonly head: string;
   readonly last: PushedStep;
+  /** How many rounds of review fixes it pushed. */
+  readonly rounds: number;
 }
 
 /**
@@ -288,6 +362,14 @@ function startOf(
   }
   const failing = report.filter((test) => test.outcome === "failed").map((test) => test.name);
   return failing.length === 0 ? undefined : { cycle: last.cycle, phase: "green", cycleTests: failing };
+}
+
+/** At most this many findings are fixed in one round; any more come back in the next review. */
+const MAX_FIXES_PER_ROUND = 20;
+
+/** `text` with its first letter in upper case, for a note that starts with a label. */
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The pull request's title: SPEC.md's title, on one line. */
