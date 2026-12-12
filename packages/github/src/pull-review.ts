@@ -3,6 +3,8 @@
 // as inline comments. The App never approves or requests changes as a
 // review: the check runs carry the verdicts, and it authored the pull
 // request, which GitHub would not let it approve anyway.
+import { z } from "zod";
+import { callGitHub } from "./api.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -21,6 +23,33 @@ export interface PullReviewText {
   readonly comments: readonly ReviewComment[];
 }
 
+const Posted = z.object({ id: z.number().int().positive() });
+
+/**
+ * Posts `review` on pull request `review.pull`, at the commit it reviewed.
+ * The token needs pull_requests: write. Never throws.
+ */
 export async function postPullReview(token: string, repo: RepoRef, review: PullReviewText, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly id: number }>> {
-  return { ok: false, error: "not implemented" };
+  if ([review.body, ...review.comments.map((comment) => comment.body)].some((text) => /<!--|-->/.test(text))) {
+    return { ok: false, error: "a review Greenwright writes may not contain HTML comments" };
+  }
+  const posted = await callGitHub(fetchImpl, {
+    method: "POST",
+    path: `/repos/${repo.owner}/${repo.name}/pulls/${review.pull}/reviews`,
+    token,
+    body: {
+      commit_id: review.commitId,
+      event: "COMMENT",
+      body: review.body,
+      comments: review.comments.map((comment) => ({ path: comment.path, line: comment.line, side: "RIGHT", body: comment.body })),
+    },
+  });
+  if (!posted.ok) {
+    return posted;
+  }
+  const answer = posted.value.status === 200 ? Posted.safeParse(posted.value.body) : undefined;
+  if (answer === undefined || !answer.success) {
+    return { ok: false, error: `GitHub refused the review of pull request #${review.pull} (HTTP ${posted.value.status})` };
+  }
+  return { ok: true, value: { id: answer.data.id } };
 }
