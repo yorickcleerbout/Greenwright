@@ -1,7 +1,7 @@
 // Public entry point of @greenwright/agents: the AI agents (Section 5), starting with intake.
 export { INTAKE_MAX_BODY, INTAKE_MAX_COMMENT, INTAKE_MAX_COMMENTS, INTAKE_MAX_TITLE, INTAKE_MAX_TOKENS, INTAKE_SYSTEM, intakeRequest } from "./intake-request.js";
 export type { IntakeIssue, MessagesRequest } from "./intake-request.js";
-export { AGENT_LOOP } from "./agent-loop.js";
+export { AGENT_LOOP, AGENT_LOOP_ANSWER_TIMEOUT_MS } from "./agent-loop.js";
 export { SPEC_MAX_TOKENS, SPEC_SYSTEM, specRequest } from "./spec-request.js";
 export { parseSpecAnswer } from "./spec-answer.js";
 export { renderSpec } from "./spec-markdown.js";

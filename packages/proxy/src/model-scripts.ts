@@ -13,7 +13,7 @@ export const MODEL_ADMIN_PORT = 8081;
 export type ScriptsOutcome = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 /** The source files the proxy is made of, next to this file. */
-const SOURCES = ["run-tokens", "budget", "model-proxy", "admin"] as const;
+const SOURCES = ["run-tokens", "budget", "retry", "model-proxy", "admin"] as const;
 
 /**
  * The entry point. It reads the key, the admin secret and the prices from its

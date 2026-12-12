@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runCli, type CliDeps } from "../src/cli.js";
+import { commandDeps, runCli, type CliDeps } from "../src/cli.js";
 
 /** Deps for commands that must fail before touching anything: every call is recorded. */
 function recordingDeps() {
@@ -149,6 +149,25 @@ describe("runCli", () => {
       const noRuntime = async (command: string) => ({ ok: false as const, error: `could not start ${command}` });
       expect(await runCli(["sandbox", "test", "--image", `docker.io/library/alpine@sha256:${"d".repeat(64)}`], { ...deps, run: noRuntime })).toBe(1);
       expect(printed.join("\n")).toContain("install Podman");
+    });
+  });
+
+  describe("commandDeps", () => {
+    it("gives every command a fetch that retries GitHub, waiting with the command's sleep and saying so", async () => {
+      const { deps, printed } = recordingDeps();
+      const answers = [new Response("{}", { status: 503 }), new Response('{"ok":true}', { status: 200 })];
+      const waits: number[] = [];
+      const given: CliDeps = {
+        ...deps,
+        fetch: async () => answers.shift()!,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      };
+      const answer = await commandDeps(given).fetch("https://api.github.com/repos/o/r", { method: "GET" });
+      expect(answer.status).toBe(200);
+      expect(waits).toHaveLength(1);
+      expect(printed).toEqual([expect.stringMatching(/^↻ GitHub answered HTTP 503 to GET \/repos\/o\/r: trying again in [\d.]+ s \(retry 1 of 4\)$/)]);
     });
   });
 });

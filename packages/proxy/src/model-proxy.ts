@@ -6,6 +6,7 @@
 // it runs in a stock Node.js image, like the egress proxy.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { NO_USAGE, admit, chargeFor, type ModelPrice, type Usage, type ResponseUsage } from "./budget.js";
+import { PROVIDER_RETRIES, retryDelay } from "./retry.js";
 import type { RunTokens } from "./run-tokens.js";
 
 /** One decision of the proxy, for its log. Never contains a key, a token or a message's text. */
@@ -32,6 +33,10 @@ export interface ModelProxyOptions {
   readonly log?: (decision: ModelDecision) => void;
   /** The largest request body accepted. */
   readonly maxBodyBytes?: number;
+  /** Waits between retries, the jitter, and the clock; tests pass their own. */
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly random?: () => number;
+  readonly now?: () => number;
 }
 
 /** The running proxy's server, and what each run has used so far. */
@@ -89,6 +94,13 @@ const DEFAULT_UPSTREAM = "https://api.anthropic.com";
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
 /** A model's answer can take minutes; nothing waits longer than this. */
 const UPSTREAM_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * The longest the proxy can take to answer one request, retries included:
+ * no retry starts after the retry window, and each attempt ends within
+ * UPSTREAM_TIMEOUT_MS. Every sandbox waits longer than this.
+ */
+export const LONGEST_ANSWER_MS = PROVIDER_RETRIES.windowMs + UPSTREAM_TIMEOUT_MS;
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
 /**
@@ -101,6 +113,9 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
   const fetchImpl = options.fetch ?? fetch;
   const log = options.log ?? (() => {});
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const random = options.random ?? Math.random;
+  const now = options.now ?? Date.now;
   const used = new Map<string, Usage>();
   // One request at a time per run, so two requests can never both fit a
   // budget that only one of them fits.
@@ -153,9 +168,8 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
       // Only what the provider needs goes out: the real key, the API version
       // the agent asked for (if it is one), and the request body as it came.
       const version = request.headers["anthropic-version"];
-      let upstreamResponse: Response;
-      try {
-        upstreamResponse = await fetchImpl(`${upstream}/v1/messages`, {
+      const send = () =>
+        fetchImpl(`${upstream}/v1/messages`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -165,7 +179,31 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
           body,
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
-      } catch {
+
+      // A busy, failing or unreachable provider is tried again (retry.ts),
+      // inside this run's one request in flight, so the run waits instead of
+      // failing. Nothing is counted for a failed attempt: only an answer is.
+      const firstAttempt = now();
+      let upstreamResponse: Response | undefined;
+      for (let retry = 1; ; retry += 1) {
+        try {
+          upstreamResponse = await send();
+        } catch {
+          upstreamResponse = undefined;
+        }
+        const failure =
+          upstreamResponse === undefined
+            ? {}
+            : { status: upstreamResponse.status, retryAfter: upstreamResponse.headers.get("retry-after"), shouldRetry: upstreamResponse.headers.get("x-should-retry") };
+        const delay = upstreamResponse?.ok ? undefined : retryDelay(failure, retry, now() - firstAttempt, random());
+        if (delay === undefined) break;
+        const what = upstreamResponse === undefined ? "the provider could not be reached" : `the provider answered HTTP ${upstreamResponse.status}`;
+        log({ status: upstreamResponse?.status ?? 502, reason: `${what}: trying again in ${delay / 1000} s (retry ${retry} of ${PROVIDER_RETRIES.maxRetries})`, ...who, model });
+        // The failed answer is not needed; reading it to the end frees its connection.
+        await upstreamResponse?.arrayBuffer().catch(() => undefined);
+        await sleep(delay);
+      }
+      if (upstreamResponse === undefined) {
         refuse(response, 502, "the provider could not be reached", { ...who, model });
         return;
       }

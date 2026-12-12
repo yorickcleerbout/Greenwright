@@ -53,3 +53,5 @@ export { CHECK_PERMISSIONS, publishCheckRun, readReviewFindings } from "./check-
 export type { CheckAnnotation, CheckRunText, PublishedFinding } from "./check-run.js";
 export { postPullReview } from "./pull-review.js";
 export type { PullReviewText, ReviewComment } from "./pull-review.js";
+export { GITHUB_RETRIES, withGitHubRetries } from "./retry.js";
+export type { GitHubRetryOptions } from "./retry.js";

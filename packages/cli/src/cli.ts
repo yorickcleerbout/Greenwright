@@ -1,4 +1,5 @@
 // The `greenwright` command: reads the command line and runs the right command.
+import { withGitHubRetries } from "@greenwright/github";
 import { runProcess, type RunProcess } from "@greenwright/sandbox";
 import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseSandboxArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
@@ -16,6 +17,20 @@ export type CliDeps = InitDeps &
     /** Runs programs such as the container runtime; the real one unless given (tests give a fake). */
     readonly run?: RunProcess;
   };
+
+/**
+ * The deps every command gets: the same, but with a fetch that retries
+ * GitHub when that is safe and may help (withGitHubRetries), so a moment of
+ * 502s or a rate limit no longer fails a run. The waits use the command's
+ * sleep, which Ctrl+C in watch cuts short; each retry prints one line.
+ */
+export function commandDeps(deps: CliDeps): CliDeps {
+  const fetch = withGitHubRetries(deps.fetch, {
+    sleep: (ms) => deps.sleep(ms, deps.signal),
+    onRetry: (note) => deps.print(`↻ ${note}`),
+  });
+  return { ...deps, fetch };
+}
 
 const USAGE = [
   "Usage:",
@@ -41,7 +56,8 @@ const USAGE = [
  * Runs the command line `args` and returns the process exit code:
  * 0 for success, 1 when a command failed, 2 when the command line was wrong.
  */
-export async function runCli(args: readonly string[], deps: CliDeps): Promise<number> {
+export async function runCli(args: readonly string[], given: CliDeps): Promise<number> {
+  const deps = commandDeps(given);
   const [command, ...rest] = args;
 
   if (command === "init") {

@@ -662,8 +662,12 @@ const DEFAULT_READ_BUDGET = 400_000;
 const MAX_READ_BUDGET = 600_000;
 /** The most tool calls one turn may hold; the rest are refused. */
 const MAX_CALLS_PER_TURN = 10;
-/** How long one answer from the model may take. */
-const ANSWER_TIMEOUT_MS = 240_000;
+/**
+ * How long one answer from the model may take: longer than the model proxy
+ * can take (twelve minutes: a long answer, or retries of a busy provider),
+ * so a slow answer is never mistaken for an unreachable proxy.
+ */
+const ANSWER_TIMEOUT_MS = 15 * 60_000;
 
 /** What the model is told when its final answer holds more than the JSON object: fixed text. */
 const ANSWER_AGAIN = "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object.";
