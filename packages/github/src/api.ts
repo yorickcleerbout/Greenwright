@@ -29,7 +29,7 @@ export interface GitHubResponse {
 const API = "https://api.github.com";
 
 /** How long to wait for GitHub before giving up. */
-const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 /**
  * An API path: "/" followed by path segments of safe characters. No "//",
