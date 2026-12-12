@@ -697,6 +697,16 @@ function isJsonAnswer(content) {
 }
 
 /**
+ * The request to send for one turn, with prompt-cache breakpoints.
+ *
+ * @param {{ system?: unknown; tools: readonly unknown[]; messages: readonly unknown[] }} parts
+ * @returns {{ system?: unknown; tools: unknown[]; messages: unknown[] }}
+ */
+export function withCacheBreakpoints({ system, tools, messages }) {
+  return { ...(system === undefined ? {} : { system }), tools: [...tools], messages: [...messages] };
+}
+
+/**
  * The loop: asks the model, runs the tools it asks for, and asks again, until
  * it answers or the turns run out. On the last turn the tools are taken away
  * (tool_choice none), so the model must answer. A finished answer that holds
