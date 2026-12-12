@@ -696,14 +696,51 @@ function isJsonAnswer(content) {
   }
 }
 
+/** Anthropic's prompt-cache marker: the request up to and including this block may be cached for five minutes. */
+const CACHE = { type: "ephemeral" };
+
 /**
- * The request to send for one turn, with prompt-cache breakpoints.
+ * The request to send for one turn, with prompt-cache breakpoints. Every
+ * turn of a run resends the tools, the instructions and the whole
+ * conversation so far, so without caching a 40-turn build pays for its
+ * opening many times over. The API caches a request's prefix up to a marked
+ * block (tools first, then the instructions, then the messages) and reads
+ * it back at a tenth of the input price. Four markers, the most it allows:
+ * - the last tool and the instructions, which never change within a run;
+ * - the end of the last user turn, so the next turn finds all of this one;
+ * - the end of the user turn before it, which this turn wrote to the cache,
+ *   so it is found again however many blocks the last turn added.
+ * The markers go on copies: the loop's own conversation stays unmarked, so
+ * old markers never pile up. A prompt shorter than the model's minimum is
+ * simply not cached; nothing fails.
  *
  * @param {{ system?: unknown; tools: readonly unknown[]; messages: readonly unknown[] }} parts
  * @returns {{ system?: unknown; tools: unknown[]; messages: unknown[] }}
  */
 export function withCacheBreakpoints({ system, tools, messages }) {
-  return { ...(system === undefined ? {} : { system }), tools: [...tools], messages: [...messages] };
+  const marked = [...messages];
+  const users = marked.flatMap((message, index) => (/** @type {{ role?: unknown }} */ (message)?.role === "user" ? [index] : []));
+  for (const index of users.slice(-2)) {
+    const message = /** @type {{ content: unknown }} */ (marked[index]);
+    marked[index] = { ...message, content: markLast(message.content) };
+  }
+  return {
+    ...(system === undefined ? {} : { system: markLast(system) }),
+    tools: tools.map((tool, index) => (index === tools.length - 1 ? { .../** @type {object} */ (tool), cache_control: CACHE } : tool)),
+    messages: marked,
+  };
+}
+
+/**
+ * Content as blocks, the last one marked: a string becomes one text block.
+ *
+ * @param {unknown} content
+ * @returns {unknown}
+ */
+function markLast(content) {
+  if (typeof content === "string") return [{ type: "text", text: content, cache_control: CACHE }];
+  if (!Array.isArray(content) || content.length === 0) return content;
+  return content.map((block, index) => (index === content.length - 1 ? { ...block, cache_control: CACHE } : block));
 }
 
 /**
