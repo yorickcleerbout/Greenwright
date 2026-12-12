@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRepoConfig } from "../src/index.js";
+import { DEFAULT_MAX_FIX_ROUNDS, DEFAULT_REVIEWERS, parseRepoConfig } from "../src/index.js";
 
 describe("parseRepoConfig", () => {
   it("rejects an empty file", () => {
@@ -64,6 +64,28 @@ describe("parseRepoConfig", () => {
     });
   });
 
+  it("accepts the reviewers (a name and a focus each) and how many rounds of fixes review may ask for, with defaults when it names none", () => {
+    const yaml = "version: 1\nreview:\n  reviewers:\n    - { name: correctness, focus: [correctness, security] }\n    - { name: docs, focus: [documentation] }\n  max_fix_rounds: 2";
+    expect(parseRepoConfig(yaml)).toEqual({
+      ok: true,
+      value: {
+        version: 1,
+        review: {
+          reviewers: [
+            { name: "correctness", focus: ["correctness", "security"] },
+            { name: "docs", focus: ["documentation"] },
+          ],
+          max_fix_rounds: 2,
+        },
+      },
+    });
+    expect(DEFAULT_REVIEWERS).toEqual([
+      { name: "correctness", focus: ["correctness", "security"] },
+      { name: "tests", focus: ["tests", "maintainability"] },
+    ]);
+    expect(DEFAULT_MAX_FIX_ROUNDS).toBe(3);
+  });
+
   describe("reports each problem with the path of the offending key", () => {
     it.each([
       ["a budget that is not a number", "budgets:\n  max_cost_usd_per_issue: forty", "budgets.max_cost_usd_per_issue"],
@@ -84,6 +106,11 @@ describe("parseRepoConfig", () => {
       ["an empty test path", 'tdd:\n  test_paths: [""]', "tdd.test_paths.0"],
       ["a negative number of stub lines", "tdd:\n  max_stub_lines: -1", "tdd.max_stub_lines"],
       ["a fractional number of stub lines", "tdd:\n  max_stub_lines: 2.5", "tdd.max_stub_lines"],
+      ["a reviewer name that is not a plain word", "review:\n  reviewers: [{ name: 'Review: all', focus: [x] }]", "review.reviewers.0.name"],
+      ["two reviewers with one name", "review:\n  reviewers: [{ name: a, focus: [x] }, { name: a, focus: [y] }]", "review.reviewers"],
+      ["a reviewer without a focus", "review:\n  reviewers: [{ name: a, focus: [] }]", "review.reviewers.0.focus"],
+      ["more than four reviewers", "review:\n  reviewers: [{ name: a, focus: [x] }, { name: b, focus: [x] }, { name: c, focus: [x] }, { name: d, focus: [x] }, { name: e, focus: [x] }]", "review.reviewers"],
+      ["no rounds of fixes", "review:\n  max_fix_rounds: 0", "review.max_fix_rounds"],
     ])("%s", (_description, settings, path) => {
       expect(parseRepoConfig(`version: 1\n${settings}`)).toMatchObject({ ok: false, errors: [{ path }] });
     });

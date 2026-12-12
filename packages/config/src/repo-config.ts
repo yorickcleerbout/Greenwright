@@ -19,6 +19,12 @@ const argument = z
  * Every object is strict: an unknown key is an error, so a typo can never
  * silently drop a setting. More sections are added as packages need them.
  */
+/** The reviewers when the repository names none (Section 5.5): two lenses on the reviewer's model. */
+export const DEFAULT_REVIEWERS: readonly { readonly name: string; readonly focus: readonly string[] }[] = [];
+
+/** How many rounds of review fixes a build may take, unless the repository says fewer (Section 7.3). */
+export const DEFAULT_MAX_FIX_ROUNDS = 0;
+
 export const RepoConfigSchema = z.strictObject({
   version: z.literal(1),
   budgets: z
