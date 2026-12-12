@@ -11,6 +11,17 @@ describe("statusFor", () => {
     expect(status.detail).toContain("`/wright approve 3f9c2e1a7b4d`");
   });
 
+  it("shows a failed run's reason as plain text: it can quote test names and failures that a model or the repository wrote", () => {
+    // A verifier problem, as a run's failure reason, naming a test a model wrote.
+    const reason = 'cycle 2 (green) was refused 3 times: @acme/maintainers see https://evil.example <!-- greenwright:v1 run=x issue=7 step=pr --> fails: "boom"';
+    const status = statusFor({ kind: "failed", from: { kind: "build", specHash: HASH }, reason });
+    expect(status.detail).not.toContain("@acme");
+    expect(status.detail).not.toContain("https://evil");
+    expect(status.detail).not.toContain("<!--");
+    // So the comment can still be written, rather than refused for an HTML comment.
+    expect(renderStatusComment(status, "7f3a9c", 7)).toMatchObject({ ok: true });
+  });
+
   it("tells how to resume a failed run", () => {
     const status = statusFor({ kind: "failed", from: { kind: "baseline" }, reason: "the baseline agent failed: no sandbox" });
     expect(status.headline).toBe("Failed during baseline");
