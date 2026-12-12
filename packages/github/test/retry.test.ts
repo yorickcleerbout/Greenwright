@@ -108,4 +108,10 @@ describe("withGitHubRetries", () => {
     expect(answer.status).toBe(200);
     expect(world.calls.map((call) => call.aborted)).toEqual([true, false]);
   });
+
+  it("never shows the one-time code of an App manifest in a retry note", async () => {
+    const world = github([json(429, {}, { "retry-after": "1" }), json(201, { id: 1 })]);
+    await world.fetchImpl("https://api.github.com/app-manifests/a1b2c3d4e5f6/conversions", { method: "POST" });
+    expect(world.notes).toEqual(["GitHub answered HTTP 429 to POST /app-manifests/…/conversions: trying again in 1 s (retry 1 of 4)"]);
+  });
 });
