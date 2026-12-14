@@ -2,7 +2,7 @@
 // https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest
 
 /** The project's homepage, shown on the App's GitHub page. */
-export const GREENWRIGHT_HOMEPAGE = "https://github.com/GreenWright/greenwright";
+export const GREENWRIGHT_HOMEPAGE = "https://github.com/yorickcleerbout/Greenwright";
 
 /**
  * The permissions from Section 9.2 of the architecture. Deliberately absent:
