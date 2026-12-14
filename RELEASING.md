@@ -49,7 +49,7 @@ Then:
 ### npm
 
 1. **The package name.** Sign in to [npmjs.com](https://www.npmjs.com) with an account that has two-factor authentication. If npm does not let you set up trusted publishing for a package that does not exist yet, publish a placeholder once by hand: a folder with only a `package.json` of `{ "name": "greenwright", "version": "0.0.0-reserved", "description": "Reserved for Greenwright", "license": "Apache-2.0" }`, published with `npm publish --access public --tag reserved`.
-2. **Trusted publishing.** On the package's settings page, under *Trusted publishing*, add GitHub Actions with owner `yorickcleerbout`, repository `Greenwright`, workflow `release.yml` and environment `npm`.
+2. **Trusted publishing.** On the package's settings page, under *Trusted publishing*, add GitHub Actions with owner `yorickcleerbout`, repository `Greenwright`, workflow `release.yml` and environment `npm`. Under **Allowed actions**, tick **npm publish**: a trusted publisher made since September 2026 allows only staged publishing (`npm stage publish`) unless told otherwise, and the workflow's `npm publish` is then refused with `403 … OIDC permission denied for this action`. A new entry expires if nothing is published with it within two days.
 3. **No tokens.** In the same settings, choose *Require two-factor authentication and disallow tokens*. Publishing then works only from the workflow, or by hand with your second factor.
 
 ### GitHub
@@ -86,8 +86,12 @@ A version with a prerelease part (`v1.0.0-rc.1`) is published under npm's `next`
 ### If a release fails
 
 - **Before publishing** (the tag check, a test, the build): nothing was published. Fix the cause on main and release the next patch version. Do not move or reuse the tag.
-- **Publishing failed** (npm refused or was unreachable): re-run the failed jobs from the run's page. The package is the one that was built and checked; it is not built again.
+- **Publishing failed** (npm refused or was unreachable): re-run the failed jobs from the run's page. The package is the one that was built and checked; it is not built again. A `403 … OIDC permission denied for this action` means the trusted publisher does not match the run or does not allow **npm publish** (see *npm* above); fix it on npmjs.com, wait a few minutes for the change to apply, then re-run.
 - **After publishing** (the GitHub release): re-run that job. npm never accepts the same version twice, so the package itself cannot be published twice.
+
+### Right after a release
+
+For a few minutes after publishing, npm's CDN can still answer `404 Not Found` for the new package file, which it had cached before the file existed, so `npm install greenwright` fails or installs nothing. Wait five minutes and install again. npm's website also shows the new version as `latest` only once its own cache refreshes; `npm view greenwright dist-tags` reads the registry itself.
 
 ## Checking a release
 

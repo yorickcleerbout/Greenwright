@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <strong>Label an issue. Get a pull request, built test first, that a human approves.</strong>
+  <strong>From issue to tested pull request.</strong>
 </p>
 
 <p align="center">
