@@ -1,6 +1,7 @@
 // A tiny, short-lived web server on this machine for the browser half of the manifest flow.
 import { createServer, type ServerResponse } from "node:http";
 import { checkCallback } from "./callback.js";
+import { REGISTRATION_STYLE_HASH, registrationDonePage, registrationRefusedPage } from "./registration.js";
 import type { Result } from "./result.js";
 
 /** What startCallbackServer needs to know. */
@@ -24,13 +25,14 @@ export interface CallbackServer {
 }
 
 /**
- * Sent with every response. The page needs no scripts, styles or images, so
- * the Content-Security-Policy allows nothing at all, except posting its one
- * form to github.com. Even if something were injected into the page, the
- * browser would refuse to run it or to send data anywhere else.
+ * Sent with every response. The pages need no scripts and load nothing, so
+ * the Content-Security-Policy allows nothing at all, except their one
+ * stylesheet, named by its hash (never 'unsafe-inline'), and posting the one
+ * form to github.com. Even if something were injected into a page, the
+ * browser would refuse to run it, style with it, or send data anywhere else.
  */
 const SECURITY_HEADERS = {
-  "Content-Security-Policy": "default-src 'none'; form-action https://github.com; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": `default-src 'none'; style-src '${REGISTRATION_STYLE_HASH}'; form-action https://github.com; base-uri 'none'; frame-ancestors 'none'`,
   "Referrer-Policy": "no-referrer",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -44,9 +46,6 @@ const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
  * Starts the server on 127.0.0.1, on a port the operating system picks.
  * Only this machine can reach 127.0.0.1, never the network.
  */
-/** Shown in the browser once the App exists. */
-const DONE = "Your Greenwright GitHub App has been created. You can close this tab and return to the terminal.";
-
 export async function startCallbackServer(options: CallbackServerOptions): Promise<CallbackServer> {
   let port = 0;
 
@@ -103,10 +102,10 @@ export async function startCallbackServer(options: CallbackServerOptions): Promi
       if (!result.ok) {
         // Refuse, but keep waiting: a stray or forged request must not end the
         // flow, and it cannot complete it either without the right state.
-        send(response, 400, "text/plain; charset=utf-8", `Greenwright refused this callback: ${result.error}`);
+        send(response, 400, "text/html; charset=utf-8", registrationRefusedPage(result.error));
         return;
       }
-      send(response, 200, "text/plain; charset=utf-8", DONE);
+      send(response, 200, "text/html; charset=utf-8", registrationDonePage());
       finish(result);
       return;
     }
