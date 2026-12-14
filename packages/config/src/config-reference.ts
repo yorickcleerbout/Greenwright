@@ -138,7 +138,7 @@ export function configReference(): string {
   return [
     "# Configuration reference",
     "",
-    "Generated from the schemas by `pnpm docs:config`; do not edit it by hand. Greenwright reads two files: the repository's, which a maintainer merges, and the host's, on the machine that runs Greenwright. Both are YAML, and both are strict: a key that is not listed here is an error, so a typo never drops a setting quietly. The host config is the ceiling: a repository can make every limit stricter, never looser.",
+    "Generated from the schemas by `pnpm docs:config`; do not edit it by hand. Greenwright reads two files: the repository's, which a maintainer merges, and the host's, on the machine that runs Greenwright. Both are YAML, and both are strict: a key that is not listed here is an error, so a typo never drops a setting quietly. A key marked **Required** must be there whenever its section is. The host config is the ceiling: a repository can make every limit stricter, never looser.",
     "",
     "## Repository config: `.greenwright/config.yml`",
     "",
