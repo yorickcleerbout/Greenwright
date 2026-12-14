@@ -1,4 +1,4 @@
-import { AGENT_LOOP } from "@greenwright/agents";
+import { AGENT_LOOP_BOOT, agentLoopInput } from "@greenwright/agents";
 import { runtimePath, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { describe, expect, it } from "vitest";
 import { runAgent } from "../src/agent-runner.js";
@@ -33,10 +33,12 @@ describe("runAgent", () => {
     expect(args.join(" ")).toContain("--network greenwright-model");
     expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toEqual([`type=bind,source=${shared.ok ? shared.value : "?"},target=/workspace,readonly`]);
     expect(args.join(" ")).toContain("--env GREENWRIGHT_MODEL_URL=http://10.89.0.7:8080");
-    expect(args.join(" ")).toContain("--env GREENWRIGHT_AGENT_LOOP=run");
-    expect(args.slice(-4)).toEqual(["node", "--input-type=module", "-e", AGENT_LOOP]);
+    // The loop's code comes on stdin: as an argument it made the command line
+    // longer than the 32,767 characters Windows allows (ENAMETOOLONG).
+    expect(args.slice(-4)).toEqual(["node", "--input-type=module", "-e", AGENT_LOOP_BOOT]);
+    expect(args.join(" ").length).toBeLessThan(4000);
     expect(args.join(" ")).not.toContain(ACCESS.token);
-    expect(JSON.parse(calls[0]?.input ?? "{}")).toEqual({ token: ACCESS.token, request: REQUEST, limits: agent.limits });
+    expect(calls[0]?.input).toBe(agentLoopInput({ token: ACCESS.token, request: REQUEST, limits: agent.limits }));
   });
 
   it("answers with the model's final message and how many turns it took", async () => {
@@ -74,7 +76,7 @@ describe("runAgent", () => {
     expect(args.join(" ")).toContain("--name greenwright-builder-00000001");
     expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toHaveLength(1);
     expect(args.filter((_arg, index) => args[index - 1] === "--mount")[0]).toMatch(/,target=\/workspace,readonly$/);
-    expect(JSON.parse(calls[0]?.input ?? "{}")).toEqual({ token: ACCESS.token, request: REQUEST, limits: builder.limits, tools: "build" });
+    expect(calls[0]?.input).toBe(agentLoopInput({ token: ACCESS.token, request: REQUEST, limits: builder.limits, tools: "build" }));
   });
 
   it("reports a builder's run that came back without its changes", async () => {

@@ -3,13 +3,13 @@
 // read-only at /workspace. The loop asks the model, runs the tools it asks
 // for, and asks again until it answers. The builder also gets the writing
 // tools, whose changes stay in the loop's memory and come back with the
-// final message (ADR-0018). The run token, the request
+// final message (ADR-0018). The loop's code, the run token, the request
 // and the limits reach the sandbox on stdin only, never as arguments or
 // environment, which `podman inspect` would show. The host reads the final
 // message back; what it must say is checked by the agent that asked.
 import { randomBytes } from "node:crypto";
 import { describeModelFailure } from "./model-failure.js";
-import { AGENT_LOOP, type MessagesRequest } from "@greenwright/agents";
+import { AGENT_LOOP_BOOT, agentLoopInput, type MessagesRequest } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 
@@ -58,11 +58,12 @@ export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: 
       profile: agent.profile,
       name: `greenwright-${agent.profile}-${randomId()}`,
       image: deps.image,
-      command: ["node", "--input-type=module", "-e", AGENT_LOOP],
-      env: { GREENWRIGHT_MODEL_URL: access.modelUrl, GREENWRIGHT_AGENT_LOOP: "run" },
+      // A short boot program: the loop's code follows on stdin (agentLoopInput).
+      command: ["node", "--input-type=module", "-e", AGENT_LOOP_BOOT],
+      env: { GREENWRIGHT_MODEL_URL: access.modelUrl },
       workspace: agent.workspace,
       // The writing tools follow from the profile, never from anything the model says.
-      input: JSON.stringify({ token: access.token, request, limits: agent.limits, ...(agent.profile === "builder" ? { tools: "build" } : {}) }),
+      input: agentLoopInput({ token: access.token, request, limits: agent.limits, ...(agent.profile === "builder" ? { tools: "build" } : {}) }),
     },
     deps.run,
     { timeoutMs: AGENT_TIMEOUT_MS },
