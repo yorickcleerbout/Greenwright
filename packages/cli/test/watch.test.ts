@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AdminClient, Grant } from "@greenwright/proxy";
 import { describeRuntime, hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import type { ProxiesRequest, RunningProxies } from "../src/proxies.js";
-import { runWatch, type WatchDeps } from "../src/watch.js";
+import { CONFIG_CHECK_POLLS, runWatch, type WatchDeps } from "../src/watch.js";
 
 /** A fresh RSA key for this test run, in memory. */
 const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
@@ -75,7 +75,14 @@ async function writeHostConfig({ specApproval = true, listed = true, extra = "" 
  * One scripted answer to the issue list: a status, a body (null for 304), an
  * ETag, and comments that people write on issues just before this poll.
  */
-type Answer = { status: number; body: unknown; etag?: string; newComments?: Record<number, { author: string; body: string }[]> };
+type Answer = {
+  status: number;
+  body: unknown;
+  etag?: string;
+  newComments?: Record<number, { author: string; body: string }[]>;
+  /** The repository's .greenwright/config.yml from this poll on, as if a pull request changing it was merged. */
+  repoConfig?: string | null;
+};
 
 /** A comment as the fake GitHub keeps it. */
 type FakeComment = { id: number; body: string; user: { login: string }; created_at: string };
@@ -169,6 +176,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
           controller.abort();
           return reply(304, null);
         }
+        if (answer.repoConfig !== undefined) world.repoConfig = answer.repoConfig;
         for (const [number, written] of Object.entries(answer.newComments ?? {})) {
           for (const { author, body } of written) {
             addComment(Number(number), author, body);
@@ -301,6 +309,28 @@ describe("runWatch", () => {
     const other = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
     await runWatch({ ...other.deps, isRunning: (pid) => pid === 1 }, OPTIONS);
     expect(other.printed.some((line) => line.startsWith("✗ #7: acme/shop#7 is held by other-host:3900:busy"))).toBe(true);
+  });
+
+  describe("when the repository's config changes", () => {
+    const TIGHTER = `${DEFAULT_REPO_CONFIG}\nbudgets:\n  max_tokens_per_issue: 1000000\n`;
+    const unchanged = (count: number): Answer[] => Array.from({ length: count }, () => ({ status: 304, body: null }));
+
+    it("reads it again every fifth poll, and applies a change from then on, saying what changed", async () => {
+      expect(CONFIG_CHECK_POLLS).toBe(5);
+      const world = fakeWorld([{ status: 200, body: [], etag: '"e1"', repoConfig: TIGHTER }, ...unchanged(5)]);
+      expect(await runWatch(world.deps, OPTIONS)).toBe(0);
+      expect(world.printed.filter((line) => line.startsWith("↻ The repository's config"))).toEqual([
+        "↻ The repository's config changed, and applies from now on: max_tokens_per_issue: 3,000,000 → 1,000,000",
+      ]);
+    });
+
+    it("keeps the config in use when the new one cannot be used, and says so once", async () => {
+      const world = fakeWorld([{ status: 200, body: [], etag: '"e1"', repoConfig: "version: 1\nbudgets:\n  max_tokens_per_issue: lots\n" }, ...unchanged(10)]);
+      expect(await runWatch(world.deps, OPTIONS)).toBe(0);
+      expect(world.printed.filter((line) => line.startsWith("! The repository's config"))).toEqual([
+        expect.stringMatching(/^! The repository's config changed, but cannot be used: .*budgets\.max_tokens_per_issue.*; watch keeps the config it has$/),
+      ]);
+    });
   });
 
   it("sends each answer's ETag with the next poll, and waits the interval between polls", async () => {
@@ -685,13 +715,31 @@ agents:
     /** A watch over issue #7, with every agent given a model, the proxies' image, an API key, and the intake sandbox. */
     async function watchWithProxies(
       proxies: ReturnType<typeof fakeProxies>,
-      { extra = MODELS + PROXIES, env = { ANTHROPIC_API_KEY: API_KEY } as Record<string, string>, sandbox = intakeSandbox() } = {},
+      {
+        extra = MODELS + PROXIES,
+        env = { ANTHROPIC_API_KEY: API_KEY } as Record<string, string>,
+        sandbox = intakeSandbox(),
+        polls = [{ status: 200, body: [issue(7)], etag: '"e1"' }] as Answer[],
+      } = {},
     ) {
       await writeHostConfig({ extra });
-      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { bodies: { 7: "Clicking Login on /signin does nothing." } });
+      const world = fakeWorld(polls, { bodies: { 7: "Clicking Login on /signin does nothing." } });
       const code = await runWatch({ ...world.deps, env, startProxies: proxies.start, run: sandbox.run }, OPTIONS);
       return { code, world };
     }
+
+    it("uses a changed repository config for the issues it works on next, without restarting the proxies", async () => {
+      const proxies = fakeProxies();
+      const tighter = `${DEFAULT_REPO_CONFIG}\nbudgets:\n  max_tokens_per_issue: 1000000\n`;
+      const polls: Answer[] = [
+        { status: 200, body: [], etag: '"e1"', repoConfig: tighter },
+        ...Array.from({ length: 4 }, () => ({ status: 304, body: null })),
+        { status: 200, body: [issue(7)], etag: '"e2"' },
+      ];
+      const { world } = await watchWithProxies(proxies, { polls });
+      expect(world.writes.at(-1)?.body).toContain("of 1,000,000 tokens");
+      expect(proxies.requests).toHaveLength(1);
+    });
 
     it("starts the proxies with the image, the key and the prices from the host config, and stops them when watching ends", async () => {
       const proxies = fakeProxies();
