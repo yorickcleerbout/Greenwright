@@ -13,6 +13,24 @@ export const AGENT_LOOP = readFileSync(new URL("./sandbox/agent-loop.mjs", impor
  */
 export const AGENT_LOOP_ANSWER_TIMEOUT_MS = readAnswerTimeout(AGENT_LOOP);
 
+/**
+ * The sandbox's program: a few lines that read the agent loop's code and
+ * its input from stdin, and run the loop.
+ *
+ * Stub: does nothing.
+ */
+export const AGENT_LOOP_BOOT: string = "";
+
+/**
+ * What the sandbox gets on stdin: the loop's input (the run token, the
+ * request, the limits) as JSON, with the loop's code added to it.
+ *
+ * Stub: the input alone.
+ */
+export function agentLoopInput(input: Readonly<Record<string, unknown>>): string {
+  return JSON.stringify(input);
+}
+
 function readAnswerTimeout(program: string): number {
   const found = /^const ANSWER_TIMEOUT_MS = ([\d_]+(?: \* [\d_]+)?);$/m.exec(program);
   if (found === null) throw new Error("greenwright's agent loop has no ANSWER_TIMEOUT_MS");

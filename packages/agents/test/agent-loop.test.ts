@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AGENT_LOOP_BOOT, agentLoopInput } from "../src/agent-loop.js";
 import { agentLoop } from "../src/sandbox/agent-loop.mjs";
 
 const TOKEN = "gwr_test-only-run-token";
@@ -206,7 +207,7 @@ describe("the agent loop as a program in the sandbox", () => {
     server = undefined;
   });
 
-  it("reads the token and request from stdin, reads /workspace, and prints one line of JSON", async () => {
+  it("starts from a short command line, reads its code, the token and the request from stdin, reads /workspace, and prints one line of JSON", async () => {
     const answers = [ASKS, FINAL];
     const received: string[] = [];
     server = createServer((request, response) => {
@@ -221,13 +222,16 @@ describe("the agent loop as a program in the sandbox", () => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     await mkdir(join(root, "src"));
 
-    const program = await readFile(new URL("../src/sandbox/agent-loop.mjs", import.meta.url), "utf8");
-    const child = spawn(process.execPath, ["--input-type=module", "-e", program], {
-      env: { ...process.env, GREENWRIGHT_AGENT_LOOP: "run", GREENWRIGHT_MODEL_URL: url, GREENWRIGHT_WORKSPACE: root },
+    // Windows refuses a command line of more than 32,767 characters, and the
+    // loop's code alone is about that long: only a short boot is an argument.
+    expect(AGENT_LOOP_BOOT.length).toBeGreaterThan(0);
+    expect(AGENT_LOOP_BOOT.length).toBeLessThan(1000);
+    const child = spawn(process.execPath, ["--input-type=module", "-e", AGENT_LOOP_BOOT], {
+      env: { ...process.env, GREENWRIGHT_MODEL_URL: url, GREENWRIGHT_WORKSPACE: root },
     });
     let stdout = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
-    child.stdin.end(JSON.stringify({ token: TOKEN, request: REQUEST }));
+    child.stdin.end(agentLoopInput({ token: TOKEN, request: REQUEST }));
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
 
     expect(code).toBe(0);
