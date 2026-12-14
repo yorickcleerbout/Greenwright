@@ -51,6 +51,10 @@ When you change a config schema or its notes, run `pnpm docs:config` and commit 
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
 
+## Releases
+
+Maintainers release from signed tags on main; [RELEASING.md](RELEASING.md) has the setup and the steps. `pnpm release:build <tag>` builds the npm package locally, if you want to see what is published.
+
 ## Reporting problems
 
 Bugs and ideas go in [GitHub issues](https://github.com/GreenWright/Greenwright/issues). Security problems never do: see [SECURITY.md](SECURITY.md).

@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "pnpm -r --parallel typecheck",
     "greenwright": "tsx packages/cli/src/main.ts",
-    "docs:config": "tsx scripts/write-config-reference.ts"
+    "docs:config": "tsx scripts/write-config-reference.ts",
+    "release:build": "tsx scripts/build-package.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

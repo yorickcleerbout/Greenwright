@@ -1,0 +1,9 @@
+# The SSH keys that may sign a release tag (RELEASING.md). The release
+# workflow reads this file from main, never from the commit being released,
+# so a tag cannot bring its own key. One line per key, in the format of
+# ssh-keygen's ALLOWED SIGNERS section:
+#
+#   <email> namespaces="git" <key type> <public key>
+#
+# Changing this file is a change to who can release: it goes through a pull
+# request like any other.
