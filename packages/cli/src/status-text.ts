@@ -8,9 +8,6 @@ import { plainMarkdown } from "@greenwright/agents";
 /** How much of a spec hash is shown: enough to approve with (ADR-0005). */
 const SHOWN_HASH_LENGTH = 12;
 
-/** A reminder that the agents are stand-ins, until real ones exist. */
-const STAND_IN = "The agents are stand-ins for now: nothing is built yet.";
-
 /**
  * The status for `state`, ending with what the AI models have used for the
  * issue so far when `usage` is given (watch gives it when it runs the model
@@ -92,13 +89,23 @@ function statusOfState(state: IssueState): Status {
       };
     }
     case "build":
-      return { headline: "Building", detail: STAND_IN };
+      // What the builder does (Section 6.1), in the words of someone who
+      // reads the issue: a stranger should see work going on, not wonder.
+      return {
+        headline: "Building",
+        detail:
+          "Greenwright is building the change test first: for each planned test a failing test, then the code that makes it pass, then a refactor where the code can improve. Each commit is verified before it is pushed to the branch. Nothing is needed from you yet.",
+      };
     case "review":
-      return { headline: "Reviewing", detail: STAND_IN };
+      return {
+        headline: "Reviewing",
+        detail: "Greenwright's reviewers are reading the pull request; each reports a check run on it, and blocking findings go back to the builder. Nothing is needed from you yet.",
+      };
     case "awaiting-pr-approval":
+      // Greenwright never merges: the human approval is the last gate (Section 7.4).
       return {
         headline: "Waiting for pull request approval",
-        detail: `${STAND_IN} With real agents, the pull request would now be ready for a maintainer to review and merge.`,
+        detail: `The pull request is ready: built test first from spec \`${state.specHash.slice(0, SHOWN_HASH_LENGTH)}\` and passed by Greenwright's reviewers. A maintainer can now review and merge it; Greenwright never merges on its own.`,
       };
     case "merged":
       return { headline: "Merged", detail: "The pull request was merged. This run is finished." };
