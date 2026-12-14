@@ -4,3 +4,5 @@ export { releaseVersion } from "./version.js";
 export type { VersionResult } from "./version.js";
 export { rewriteWorkspaceImports } from "./imports.js";
 export type { RewriteResult } from "./imports.js";
+export { releaseManifest } from "./manifest.js";
+export type { ManifestResult, ReleaseManifest, WorkspacePackage } from "./manifest.js";
