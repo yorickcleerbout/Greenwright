@@ -45,9 +45,12 @@ const SOUND = ["key=absent", "wrong-token=401", "answer=200", "direct=blocked"];
 function fakeWorld(probe: readonly string[], { usedTokens = 27, env = { ANTHROPIC_API_KEY: KEY } as Record<string, string | undefined> } = {}) {
   const printed: string[] = [];
   const calls: string[] = [];
+  /** What each call wrote to the runtime's standard input. */
+  const inputs: Record<string, string> = {};
   const reply = (exitCode: number, stdout = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout, stderr: "", timedOut: false, truncated: false } });
-  const run: RunProcess = async (command, args) => {
+  const run: RunProcess = async (command, args, options) => {
     calls.push(args.join(" "));
+    if (options.input !== undefined) inputs[args.join(" ")] = options.input;
     if (command !== "podman") return { ok: false, error: `could not start ${command}` };
     if (args[0] === "info") return reply(0, "true\n");
     if (args[0] === "network" && args[1] === "inspect") return reply(0, "true false\n");
@@ -65,7 +68,7 @@ function fakeWorld(probe: readonly string[], { usedTokens = 27, env = { ANTHROPI
     if (call.endsWith("/usage")) return new Response(JSON.stringify({ tokens: usedTokens, costUsd: usedTokens * 0.000002 }), { status: 200 });
     return new Response(null, { status: 204 });
   };
-  return { deps: { print: (line: string) => printed.push(line), run, env, fetch: fakeFetch, home }, printed, calls, adminCalls };
+  return { deps: { print: (line: string) => printed.push(line), run, env, fetch: fakeFetch, home }, printed, calls, adminCalls, inputs };
 }
 
 describe("runModelTest", () => {
@@ -114,7 +117,7 @@ describe("runModelTest", () => {
     const world = fakeWorld(SOUND);
     await runModelTest(world.deps, OPTIONS);
     expect(world.adminCalls.at(-1) ?? "").toMatch(/^DELETE http:\/\/127\.0\.0\.1:41234\/runs\/selftest-[0-9a-f]{8}$/);
-    expect(world.calls.at(-1)).toBe("rm --force greenwright-model-proxy");
+    expect(world.calls.slice(-3)).toEqual(["rm --force greenwright-model-proxy", "secret rm greenwright-anthropic-key", "secret rm greenwright-admin-secret"]);
   });
 
   it("starts nothing without an API key", async () => {
@@ -131,7 +134,8 @@ describe("runModelTest", () => {
 
       expect(await runModelTest(world.deps, { image: NODE })).toBe(0);
       const proxy = world.calls.find((call) => call.startsWith("run --detach")) ?? "";
-      expect(proxy).toContain("--env GREENWRIGHT_ANTHROPIC_KEY=sk-ant-from-the-key-file-0123456789 ");
+      expect(world.inputs["secret create greenwright-anthropic-key -"]).toBe("sk-ant-from-the-key-file-0123456789");
+      expect(proxy).not.toContain("sk-ant-from-the-key-file");
       expect(proxy).toContain('"claude-haiku-5-5":{"inputPerMillion":0.1,"outputPerMillion":0.5,"cacheWritePerMillion":0.2,"cacheReadPerMillion":0.01,"longContext"');
       expect(world.calls.find((call) => call.startsWith("run --rm"))).toContain("--env GREENWRIGHT_TEST_MODEL=claude-haiku-5-5");
     });
