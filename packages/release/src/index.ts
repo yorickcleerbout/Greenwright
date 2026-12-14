@@ -2,3 +2,5 @@
 // greenwright, from the workspace (ADR-0021). Never shipped itself.
 export { releaseVersion } from "./version.js";
 export type { VersionResult } from "./version.js";
+export { rewriteWorkspaceImports } from "./imports.js";
+export type { RewriteResult } from "./imports.js";
