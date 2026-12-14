@@ -3,6 +3,7 @@
 // Anyone else's label, however it got there, is ignored.
 import { z } from "zod";
 import { callGitHub } from "./api.js";
+import { readPages } from "./pages.js";
 import { isGitHubLogin } from "./registration.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
@@ -14,9 +15,6 @@ const IssueEvent = z.object({
   actor: z.object({ login: z.string() }).nullable(),
   label: z.object({ name: z.string() }).optional(),
 });
-
-/** One page of issue events; a full page means there may be more. */
-const EVENTS_PER_PAGE = 100;
 
 /**
  * The person who most recently added `label` to the issue: the one whose
@@ -30,11 +28,11 @@ export async function findLabelActor(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Result<string>> {
   const where = `${repo.owner}/${repo.name}#${issue}`;
-  const response = await callGitHub(fetchImpl, {
+  // Every page: events come oldest first, so the newest label event may be past the first 100.
+  const response = await readPages(fetchImpl, {
     method: "GET",
     path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/events`,
     token,
-    query: { per_page: String(EVENTS_PER_PAGE) },
   });
   if (!response.ok) {
     return response;
@@ -42,15 +40,9 @@ export async function findLabelActor(
   if (response.value.status !== 200) {
     return { ok: false, error: `GitHub answered the event list for ${where} with HTTP ${response.value.status}` };
   }
-  const parsed = z.array(IssueEvent).safeParse(response.value.body);
+  const parsed = z.array(IssueEvent).safeParse(response.value.items);
   if (!parsed.success) {
     return { ok: false, error: `GitHub's answer for ${where} was not a list of events` };
-  }
-
-  // Events come oldest first, so a full page may not hold the newest ones.
-  // Rather than guess who added the label, refuse: a person can re-add it.
-  if (parsed.data.length >= EVENTS_PER_PAGE) {
-    return { ok: false, error: `${where} has too many events to tell who added the label; remove and re-add it` };
   }
 
   // GitHub treats label names without regard to case.
