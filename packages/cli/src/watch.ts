@@ -117,6 +117,9 @@ export interface WatchOptions {
 const FIRST_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
 
+/** How often watch reads the repository's config again: every this many polls. */
+export const CONFIG_CHECK_POLLS = 0;
+
 /** How long this process holds an issue while it writes the issue's status. */
 const LEASE_MS = 5 * 60_000;
 
