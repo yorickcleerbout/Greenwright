@@ -1,5 +1,4 @@
-// A shop cart's total. The issue in ISSUE.md asks Greenwright to add
-// discount codes; until then a code is not accepted at all.
+// A shop cart's total.
 
 /**
  * The total of `cart`, the sum of its lines' prices.
