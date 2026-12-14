@@ -7,7 +7,7 @@ Thank you for helping. This page covers the setup on each system, how a change i
 You need Node.js 24 or later, pnpm and git. Podman (rootless) is only needed for the `greenwright sandbox` self-tests; the test suite runs without it.
 
 ```sh
-git clone https://github.com/GreenWright/Greenwright.git
+git clone https://github.com/yorickcleerbout/Greenwright.git
 cd Greenwright
 pnpm install
 pnpm test        # every package's tests
@@ -57,4 +57,4 @@ Maintainers release from signed tags on main; [RELEASING.md](RELEASING.md) has t
 
 ## Reporting problems
 
-Bugs and ideas go in [GitHub issues](https://github.com/GreenWright/Greenwright/issues). Security problems never do: see [SECURITY.md](SECURITY.md).
+Bugs and ideas go in [GitHub issues](https://github.com/yorickcleerbout/Greenwright/issues). Security problems never do: see [SECURITY.md](SECURITY.md).

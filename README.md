@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GreenWright/Greenwright/actions/workflows/ci.yml"><img src="https://github.com/GreenWright/Greenwright/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/yorickcleerbout/Greenwright/actions/workflows/ci.yml"><img src="https://github.com/yorickcleerbout/Greenwright/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0B4D33" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2024-0B4D33" alt="Node.js 24 or later">
 </p>
@@ -97,7 +97,7 @@ If anything goes wrong on the way (the existing tests fail, the budget runs out,
 [docs/setup.md](docs/setup.md) takes you from nothing to that first pull request, in about half an hour. In short:
 
 ```sh
-git clone https://github.com/GreenWright/Greenwright.git && cd Greenwright
+git clone https://github.com/yorickcleerbout/Greenwright.git && cd Greenwright
 pnpm install
 pnpm greenwright init --user <your-github-login>   # creates your own GitHub App
 pnpm greenwright repo add <owner/name>             # proposes .greenwright/config.yml in a PR
