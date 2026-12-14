@@ -2,7 +2,15 @@
 export { APP_EVENTS, APP_PERMISSIONS, GREENWRIGHT_HOMEPAGE, buildManifest, appName } from "./manifest.js";
 export type { GitHubAppManifest } from "./manifest.js";
 export type { Result } from "./result.js";
-export { isGitHubLogin, registrationPage, registrationUrl } from "./registration.js";
+export {
+  REGISTRATION_STYLE,
+  REGISTRATION_STYLE_HASH,
+  isGitHubLogin,
+  registrationDonePage,
+  registrationPage,
+  registrationRefusedPage,
+  registrationUrl,
+} from "./registration.js";
 export type { AppOwner } from "./registration.js";
 export { checkCallback, createState } from "./callback.js";
 export { startCallbackServer } from "./callback-server.js";
