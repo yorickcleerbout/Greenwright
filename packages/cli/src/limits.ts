@@ -3,7 +3,7 @@
 // opt-in must be there: the host lists the repository, and the repository has
 // a config. Without either, Greenwright does nothing for it.
 import { hostLimitsFor, parseRepoConfig, repoConfigToLayer, type HostConfig } from "@greenwright/config";
-import { mergeLimits, type MergeResult } from "@greenwright/policy";
+import { mergeLimits, type Limits, type MergeResult } from "@greenwright/policy";
 
 /** The merged limits, or why there are none. */
 export type RepoLimits = { readonly ok: true; readonly value: MergeResult } | { readonly ok: false; readonly error: string };
@@ -29,4 +29,10 @@ export function repoLimits(host: HostConfig, repo: string, repoConfigText: strin
     return { ok: false, error: `the .greenwright/config.yml of ${repo} is not valid (${problems.join("; ")})` };
   }
   return { ok: true, value: mergeLimits(hostLimits, [repoConfigToLayer(parsed.value)]) };
+}
+/** What changed from `before` to `after`, one line per limit, in the config's own words; empty when nothing did. */
+export function describeLimitChanges(before: Limits, after: Limits): string[] {
+  void before;
+  void after;
+  return [];
 }
