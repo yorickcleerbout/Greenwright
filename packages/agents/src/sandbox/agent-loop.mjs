@@ -15,9 +15,12 @@
 // to become one commit manifest on the host.
 //
 // Plain JavaScript with Node.js built-ins only, so a stock Node.js image runs
-// it with `node --input-type=module -e`; the types are checked through JSDoc.
-// The run token and the request arrive on stdin, never as arguments or
-// environment, which `podman inspect` would show.
+// it as it is; the types are checked through JSDoc. It reaches the sandbox on
+// stdin, with the run token and the request, and a short boot program
+// (AGENT_LOOP_BOOT) imports it from there: as an argument, its text alone
+// came close to the 32,767 characters Windows allows a whole command line.
+// Nothing secret is ever an argument or in the environment, which
+// `podman inspect` would show.
 
 import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -827,20 +830,17 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
   return { error: "turns" };
 }
 
-/** Run as the sandbox's program: stdin in, one line of JSON out. Never while imported for tests. */
-if (process.env.GREENWRIGHT_AGENT_LOOP === "run") {
-  let text = "";
-  process.stdin.setEncoding("utf8");
-  for await (const chunk of process.stdin) text += chunk;
-  let output;
-  try {
-    output = await agentLoop({
-      input: JSON.parse(text),
-      modelUrl: process.env.GREENWRIGHT_MODEL_URL ?? "",
-      root: process.env.GREENWRIGHT_WORKSPACE ?? "/workspace",
-    });
-  } catch {
-    output = { error: "input" };
-  }
-  process.stdout.write(JSON.stringify(output));
+/**
+ * Runs the loop as the sandbox's program does, on `input` as read from stdin
+ * (the boot program takes the loop's own code out of it first), with the
+ * model proxy's address and the workspace from `env`.
+ * @param {unknown} input
+ * @param {Record<string, string | undefined>} env
+ */
+export async function runAgentLoop(input, env) {
+  return agentLoop({
+    input,
+    modelUrl: env.GREENWRIGHT_MODEL_URL ?? "",
+    root: env.GREENWRIGHT_WORKSPACE ?? "/workspace",
+  });
 }
