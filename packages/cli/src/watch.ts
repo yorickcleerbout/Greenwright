@@ -67,7 +67,7 @@ import {
   type Reaction,
   type RepoRef,
 } from "@greenwright/github";
-import type { Limits } from "@greenwright/policy";
+import type { Limits, MergeResult } from "@greenwright/policy";
 import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
@@ -77,7 +77,7 @@ import { createReviewAgent } from "./review-agent.js";
 import { createIntakeAgent } from "./intake-agent.js";
 import { createSpecAgent } from "./spec-agent.js";
 import type { CheckDeps } from "./check.js";
-import { repoLimits } from "./limits.js";
+import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import { startProxies, type ProxiesOutcome, type ProxiesRequest, type RunningProxies } from "./proxies.js";
 import { createProxyBroker } from "./run-broker.js";
@@ -118,7 +118,7 @@ const FIRST_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
 
 /** How often watch reads the repository's config again: every this many polls. */
-export const CONFIG_CHECK_POLLS = 0;
+export const CONFIG_CHECK_POLLS = 5;
 
 /** How long this process holds an issue while it writes the issue's status. */
 const LEASE_MS = 5 * 60_000;
@@ -182,8 +182,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     const tokens = createTokenStore(createAppMinter({ appId, privateKey: key.value }, deps.fetch));
 
     // The limits for this repository: the host's, tightened by the
-    // repository's config. Read once, when watching starts.
-    const limits = await loadLimits();
+    // repository's config. Read when watching starts, and again every
+    // CONFIG_CHECK_POLLS polls (reloadConfig), so a merged change to the
+    // config applies without a restart.
+    let limits = await loadLimits();
     if (limits === undefined) {
       return 1;
     }
@@ -191,7 +193,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     if (runs === "stop") {
       return 1;
     }
-    const stepOptions: StepOptions = { holder, specApproval: limits.specApproval, ...(runs === undefined ? {} : { runs }) };
+    let stepOptions: StepOptions = { holder, specApproval: limits.specApproval, ...(runs === undefined ? {} : { runs }) };
+    // The last reason a changed config could not be used, so it is said once.
+    let configProblem: string | undefined;
 
     print(`Watching ${fullName} for issues labelled "${printable(label)}" (Ctrl+C to stop)`);
 
@@ -204,7 +208,11 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     // The last note printed about an issue that is not tracked, so it is not repeated on every change.
     const notes = new Map<number, string>();
 
-    while (!signal.aborted) {
+    for (let polls = 0; !signal.aborted; polls += 1) {
+      // Between polls no agent is working, so the limits can change here.
+      if (polls > 0 && polls % CONFIG_CHECK_POLLS === 0) {
+        await reloadConfig();
+      }
       const problem = await poll();
       if (problem === undefined) {
         failures = 0;
@@ -238,21 +246,25 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         print(`✗ Every agent has a model, so watch runs the proxies, but proxies.image is not set in ${DEFAULT_HOST_CONFIG_PATH} (see the example there)`);
         return "stop";
       }
-      const apiKey = await readAnthropicKey(deps.env, { home: deps.home });
-      if (!apiKey.ok) {
-        for (const error of apiKey.errors) {
-          print(`✗ Anthropic API key: ${error.message}`);
+      // The proxies depend on the host config only: started once, and kept
+      // when the repository's config changes.
+      if (proxies === undefined) {
+        const apiKey = await readAnthropicKey(deps.env, { home: deps.home });
+        if (!apiKey.ok) {
+          for (const error of apiKey.errors) {
+            print(`✗ Anthropic API key: ${error.message}`);
+          }
+          return "stop";
         }
-        return "stop";
+        const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
+        const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig) });
+        if (!started.ok) {
+          print(`✗ Proxies: ${started.error}`);
+          return "stop";
+        }
+        proxies = started.value;
+        print(`✓ Model proxy and egress proxy running (${describeRuntime(proxies.runtime)})`);
       }
-      const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
-      const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig) });
-      if (!started.ok) {
-        print(`✗ Proxies: ${started.error}`);
-        return "stop";
-      }
-      proxies = started.value;
-      print(`✓ Model proxy and egress proxy running (${describeRuntime(proxies.runtime)})`);
 
       const broker = createProxyBroker({
         admin: proxies.admin,
@@ -451,32 +463,81 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
     /**
      * Reads the repository's config from its default branch and merges it
-     * with the host's limits. Returns undefined after printing why Greenwright
-     * cannot work on the repository.
+     * with the host's limits. A failure says whether GitHub could not be read
+     * (worth trying again) or the config cannot be used.
      */
-    async function loadLimits(): Promise<Limits | undefined> {
+    async function readLimits(): Promise<
+      | { readonly ok: true; readonly value: MergeResult }
+      | { readonly ok: false; readonly error: string; readonly unreadable: boolean }
+    > {
       const reader = await tokens.get(repo, { contents: "read" });
       if (!reader.ok) {
-        print(`✗ ${reader.error}`);
-        return undefined;
+        return { ...reader, unreadable: true };
       }
       const branch = await getDefaultBranch(reader.value.token, repo, deps.fetch);
       const file = branch.ok ? await readRepoFile(reader.value.token, repo, ".greenwright/config.yml", branch.value, deps.fetch) : branch;
       if (!file.ok) {
-        print(`✗ ${file.error}`);
-        return undefined;
+        return { ...file, unreadable: true };
       }
       const merged = repoLimits(hostConfig, fullName, file.value);
-      if (!merged.ok) {
-        print(`✗ ${merged.error}`);
-        return undefined;
-      }
-      for (const request of merged.value.ignored) {
+      return merged.ok ? merged : { ...merged, unreadable: false };
+    }
+
+    /** Says which of the config's requests were not applied because they would loosen a host limit. */
+    function printIgnored(merged: MergeResult): void {
+      for (const request of merged.ignored) {
         print(
           `! The repository's config asks for ${request.key}: ${String(request.ignored)}, which would loosen the host's limit; ${String(request.value)} applies`,
         );
       }
+    }
+
+    /**
+     * The limits when watching starts. Returns undefined after printing why
+     * Greenwright cannot work on the repository.
+     */
+    async function loadLimits(): Promise<Limits | undefined> {
+      const merged = await readLimits();
+      if (!merged.ok) {
+        print(`✗ ${merged.error}`);
+        return undefined;
+      }
+      printIgnored(merged.value);
       return merged.value.limits;
+    }
+
+    /**
+     * Reads the repository's config again and, when its limits changed,
+     * applies them to the issues worked on from now on: the gates, the
+     * budgets, the time limit, the providers and the protected paths. The
+     * proxies keep running; the agents and the run broker are made again. A
+     * config that cannot be used leaves the one in use in place, and is
+     * reported once; GitHub not answering is simply tried again next time.
+     */
+    async function reloadConfig(): Promise<void> {
+      const current = limits;
+      if (current === undefined) return;
+      const merged = await readLimits();
+      if (!merged.ok) {
+        if (!merged.unreadable && merged.error !== configProblem) {
+          print(`! The repository's config changed, but cannot be used: ${merged.error}; watch keeps the config it has`);
+        }
+        configProblem = merged.unreadable ? configProblem : merged.error;
+        return;
+      }
+      configProblem = undefined;
+      const changes = describeLimitChanges(current, merged.value.limits);
+      if (changes.length === 0) return;
+      const next = merged.value.limits;
+      const runs = await startRuns(next);
+      if (runs === "stop") {
+        print("! The repository's changed config cannot be used (see above); watch keeps the config it has");
+        return;
+      }
+      printIgnored(merged.value);
+      limits = next;
+      stepOptions = { holder, specApproval: next.specApproval, ...(runs === undefined ? {} : { runs }) };
+      print(`↻ The repository's config changed, and applies from now on: ${changes.join("; ")}`);
     }
 
     /** One poll: returns a problem to report, or undefined when all went well. */
