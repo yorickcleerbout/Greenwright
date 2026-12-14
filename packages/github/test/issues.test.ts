@@ -40,6 +40,18 @@ describe("listLabelledIssues", () => {
     });
   });
 
+  it("lists every labelled issue, past the first 100, with the first page's ETag", async () => {
+    const issue = (number: number) => ({ ...ISSUE, number, html_url: `https://github.com/acme/shop/issues/${number}` });
+    const fetchImpl: typeof fetch = async (input) => {
+      const second = new URL(String(input)).searchParams.get("page") === "2";
+      const body = second ? [issue(101), issue(102)] : Array.from({ length: 100 }, (_, index) => issue(index + 1));
+      return new Response(JSON.stringify(body), { status: 200, headers: { etag: second ? '"etag-2"' : '"etag-1"' } });
+    };
+    const listed = await listLabelledIssues("token-for-tests", SHOP, "wright", undefined, fetchImpl);
+    expect(listed.ok && listed.value.changed && listed.value.issues.map((found) => found.number)).toEqual(Array.from({ length: 102 }, (_, index) => index + 1));
+    expect(listed.ok && listed.value.changed && listed.value.etag).toBe('"etag-1"');
+  });
+
   it("sends the previous ETag, and reports 'unchanged' on 304", async () => {
     const { fetchImpl, calls } = fakeFetch(304, null, { etag: '"etag-1"' });
     expect(await listLabelledIssues("token-for-tests", SHOP, "wright", '"etag-1"', fetchImpl)).toEqual({

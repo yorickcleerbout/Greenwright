@@ -2,9 +2,19 @@
 // sandbox. It starts on the runtime's ordinary network (its way out, to the
 // provider, and to real DNS), with its admin port published only to this
 // machine's loopback interface, and is then connected to the internal
-// greenwright-model network, where sandboxes reach it by address. The API key
-// and the admin secret go into the proxy's environment and nowhere else.
+// greenwright-model network, where sandboxes reach it by address.
+//
+// The API key and the admin secret reach the proxy's environment without ever
+// being an argument of the runtime's command line, where ps (for every user of
+// the machine, while the command runs) and podman inspect would show them.
+// With Podman they are secrets, created from the runtime's standard input and
+// handed to the proxy as environment variables. Docker has secrets only in
+// swarm mode, so there they come from an env file that only this user can
+// read, and that exists only while the proxy starts.
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MODEL_ADMIN_PORT, MODEL_PROXY_PORT, type ModelPrice } from "@greenwright/proxy";
 import { NETWORKS, hardeningArgs, isMountSource, isPinnedImage, type ContainerArgs } from "./container-args.js";
 import type { RunProcess } from "./process.js";
@@ -13,6 +23,12 @@ import type { Runtime } from "./runtime.js";
 
 /** The proxy container's name. */
 export const MODEL_PROXY_NAME = "greenwright-model-proxy";
+
+/** The Podman secrets the proxy reads its key and admin secret from, and the variables they become. */
+const SECRETS = [
+  { name: "greenwright-anthropic-key", variable: "GREENWRIGHT_ANTHROPIC_KEY", value: (request: ModelProxyRequest) => request.anthropicKey },
+  { name: "greenwright-admin-secret", variable: "GREENWRIGHT_ADMIN_SECRET", value: (request: ModelProxyRequest) => request.adminSecret },
+] as const;
 
 /** What the proxy container is made of. */
 export interface ModelProxyRequest {
@@ -59,7 +75,7 @@ const START_TIMEOUT_MS = 60_000;
  * on the ordinary network, with the admin port published to 127.0.0.1 only
  * (on a free port the runtime picks). Refuses anything unusual. Never throws.
  */
-export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest): ContainerArgs {
+export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest, envFile?: string): ContainerArgs {
   if (!isPinnedImage(request.image)) {
     return { ok: false, error: `"${request.image}" is not an image pinned by digest (name@sha256:...)` };
   }
@@ -75,6 +91,14 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest): Co
   if (Object.keys(request.prices).length === 0) {
     return { ok: false, error: "the model proxy needs the price of at least one model" };
   }
+  if (runtime.command === "docker" && envFile === undefined) {
+    return { ok: false, error: "with Docker, the model proxy needs an env file for its key" };
+  }
+  // Where the key and the admin secret come from: never their values.
+  const secrets =
+    runtime.command === "podman"
+      ? SECRETS.flatMap((secret) => ["--secret", `${secret.name},type=env,target=${secret.variable}`])
+      : ["--env-file", envFile ?? ""];
   return {
     ok: true,
     value: [
@@ -86,10 +110,7 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest): Co
       OUTBOUND_NETWORK[runtime.command],
       "--publish",
       `127.0.0.1::${MODEL_ADMIN_PORT}`,
-      "--env",
-      `GREENWRIGHT_ANTHROPIC_KEY=${request.anthropicKey}`,
-      "--env",
-      `GREENWRIGHT_ADMIN_SECRET=${request.adminSecret}`,
+      ...secrets,
       "--env",
       `GREENWRIGHT_MODEL_PRICES=${JSON.stringify(request.prices)}`,
       "--mount",
@@ -113,18 +134,44 @@ export async function startModelProxy(runtime: Runtime, run: RunProcess, request
   if (!scripts.ok) {
     return { ok: false, error: scripts.error };
   }
-  const args = modelProxyArgs(runtime, { ...request, scripts: scripts.value });
-  if (!args.ok) {
-    return args;
-  }
-  const exec = (commandArgs: readonly string[]) => run(runtime.command, commandArgs, { timeoutMs: START_TIMEOUT_MS });
+  const exec = (commandArgs: readonly string[], input?: string) =>
+    run(runtime.command, commandArgs, { timeoutMs: START_TIMEOUT_MS, ...(input === undefined ? {} : { input }) });
   const fail = async (error: string): Promise<ModelStartOutcome> => {
-    await exec(["rm", "--force", MODEL_PROXY_NAME]);
+    await stopModelProxy(runtime, run);
     return { ok: false, error };
   };
 
   await exec(["rm", "--force", MODEL_PROXY_NAME]);
-  const started = await exec(["run", ...args.value]);
+  let started;
+  if (runtime.command === "podman") {
+    // Replaced on every start, so a changed key takes effect; the value goes on stdin.
+    for (const secret of SECRETS) {
+      await exec(["secret", "rm", secret.name]);
+      const created = await exec(["secret", "create", secret.name, "-"], secret.value(request));
+      if (!created.ok || created.value.exitCode !== 0) {
+        return fail(`could not give the model proxy its ${secret.name}`);
+      }
+    }
+    const args = modelProxyArgs(runtime, { ...request, scripts: scripts.value });
+    if (!args.ok) {
+      return fail(args.error);
+    }
+    started = await exec(["run", ...args.value]);
+  } else {
+    // Docker: a private folder and file, removed as soon as the proxy has read them.
+    const folder = await mkdtemp(join(tmpdir(), "greenwright-env-"));
+    try {
+      const envFile = join(folder, "model-proxy.env");
+      await writeFile(envFile, SECRETS.map((secret) => `${secret.variable}=${secret.value(request)}\n`).join(""), { mode: 0o600 });
+      const args = modelProxyArgs(runtime, { ...request, scripts: scripts.value }, envFile);
+      if (!args.ok) {
+        return fail(args.error);
+      }
+      started = await exec(["run", ...args.value]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  }
   if (!started.ok || started.value.exitCode !== 0) {
     // The runtime's own message is not shown: it could repeat the arguments,
     // and with them the key.
@@ -150,7 +197,12 @@ export async function startModelProxy(runtime: Runtime, run: RunProcess, request
   return { ok: true, value: { address, adminUrl: `http://127.0.0.1:${match[1]}` } };
 }
 
-/** Stops and removes the proxy container. */
+/** Stops and removes the proxy container, and with Podman its secrets. */
 export async function stopModelProxy(runtime: Runtime, run: RunProcess): Promise<void> {
   await run(runtime.command, ["rm", "--force", MODEL_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
+  if (runtime.command === "podman") {
+    for (const secret of SECRETS) {
+      await run(runtime.command, ["secret", "rm", secret.name], { timeoutMs: START_TIMEOUT_MS });
+    }
+  }
 }

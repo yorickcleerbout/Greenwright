@@ -17,8 +17,11 @@ const REQUEST = { image: NODE, anthropicKey: KEY, prices: PRICES };
 function fakeWorld(options: { adminDownFor?: number; failRun?: string; rootless?: boolean } = {}) {
   const calls: string[] = [];
   const reply = (exitCode: number, stdout = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout, stderr: "", timedOut: false, truncated: false } });
-  const run: RunProcess = async (command, args) => {
+  /** What each call wrote to the runtime's standard input. */
+  const inputs: Record<string, string> = {};
+  const run: RunProcess = async (command, args, processOptions) => {
     calls.push(args.join(" "));
+    if (processOptions.input !== undefined) inputs[args.join(" ")] = processOptions.input;
     if (command !== "podman") return { ok: false, error: `could not start ${command}` };
     if (args[0] === "info") return reply(0, options.rootless === false ? "false\n" : "true\n");
     if (args[0] === "network" && args[1] === "inspect") return reply(0, "true false\n");
@@ -41,7 +44,7 @@ function fakeWorld(options: { adminDownFor?: number; failRun?: string; rootless?
     calls
       .filter((call) => call.startsWith("run "))
       .flatMap((call) => [...call.matchAll(/source=([^,]+)/g)].map((match) => hostPathFrom(match[1] ?? "", process.platform)));
-  return { deps, calls, admin, mounted };
+  return { deps, calls, admin, mounted, inputs };
 }
 
 describe("startProxies", () => {
@@ -62,9 +65,9 @@ describe("startProxies", () => {
     const world = fakeWorld();
     const started = await startProxies(world.deps, REQUEST);
 
-    const [egress, model] = world.calls.filter((call) => call.startsWith("run "));
-    expect(model).toContain(`GREENWRIGHT_ANTHROPIC_KEY=${KEY}`);
-    expect(egress).not.toContain(KEY);
+    // As a Podman secret, written on the runtime's standard input: never in an argument.
+    expect(world.inputs["secret create greenwright-anthropic-key -"]).toBe(KEY);
+    expect(world.calls.join("\n")).not.toContain(KEY);
     if (started.ok) await started.value.stop();
   });
 
@@ -79,6 +82,7 @@ describe("startProxies", () => {
     await started.value.stop();
     await started.value.stop();
     expect(world.calls.filter((call) => call.startsWith("rm --force")).slice(-2)).toEqual(["rm --force greenwright-model-proxy", "rm --force greenwright-egress-proxy"]);
+    expect(world.calls.filter((call) => call.startsWith("secret rm")).slice(-2)).toEqual(["secret rm greenwright-anthropic-key", "secret rm greenwright-admin-secret"]);
     // Once before starting (a leftover from a crash), once when stopped; stopping again removes nothing.
     expect(world.calls.filter((call) => call === "rm --force greenwright-model-proxy")).toHaveLength(2);
     expect(folders.filter((folder) => existsSync(folder))).toEqual([]);
@@ -96,7 +100,12 @@ describe("startProxies", () => {
     const world = fakeWorld({ adminDownFor: Number.POSITIVE_INFINITY });
 
     expect(await startProxies(world.deps, REQUEST)).toEqual({ ok: false, error: "the model proxy's admin server did not answer" });
-    expect(world.calls.slice(-2)).toEqual(["rm --force greenwright-model-proxy", "rm --force greenwright-egress-proxy"]);
+    expect(world.calls.slice(-4)).toEqual([
+      "rm --force greenwright-model-proxy",
+      "secret rm greenwright-anthropic-key",
+      "secret rm greenwright-admin-secret",
+      "rm --force greenwright-egress-proxy",
+    ]);
   });
 
   it("starts nothing without a runtime it may use", async () => {

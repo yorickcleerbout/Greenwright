@@ -149,13 +149,13 @@ export async function createInstallationToken(
     repositories.length !== 1 ||
     repositories[0]?.name.toLowerCase() !== repo.name.toLowerCase()
   ) {
-    return { ok: false, error: "GitHub granted a token for other repositories than asked; refusing to use it" };
+    return refuseAndRevoke(answer.token, "GitHub granted a token for other repositories than asked; refusing to use it", fetchImpl);
   }
   for (const [name, level] of Object.entries(answer.permissions)) {
     // GitHub adds metadata: read to every token; it only describes the repository.
     const asked = name === "metadata" && level === "read" ? "read" : permissions[name as AppPermission];
     if (asked === undefined || RANK[level] > RANK[asked]) {
-      return { ok: false, error: `GitHub granted ${name}: ${level}, which was not asked for; refusing to use the token` };
+      return refuseAndRevoke(answer.token, `GitHub granted ${name}: ${level}, which was not asked for; refusing to use the token`, fetchImpl);
     }
   }
 
@@ -170,4 +170,15 @@ export async function createInstallationToken(
       repository: repo.name,
     },
   };
+}
+
+/**
+ * Refuses a token broader than asked for, and revokes it at once with itself
+ * (DELETE /installation/token): an unused token would otherwise stay valid
+ * for its hour. The refusal stands whatever the revocation's answer; it never
+ * names the token.
+ */
+async function refuseAndRevoke<T>(token: string, error: string, fetchImpl: typeof fetch): Promise<Result<T>> {
+  await callGitHub(fetchImpl, { method: "DELETE", path: "/installation/token", token });
+  return { ok: false, error };
 }

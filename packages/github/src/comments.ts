@@ -2,7 +2,7 @@
 // Commands are only ever taken from new comments (Section 4.2), so an old
 // comment that someone edits later can never turn into a command.
 import { z } from "zod";
-import { callGitHub } from "./api.js";
+import { readPages } from "./pages.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -31,9 +31,6 @@ const ListedComment = z.object({
   created_at: z.iso.datetime(),
 });
 
-/** One page of comments; a full page means there may be more. */
-const COMMENTS_PER_PAGE = 100;
-
 /**
  * The comments on the issue that are new since `cursor`, oldest first.
  * GitHub's `since` only narrows the list to comments *updated* since then,
@@ -48,11 +45,12 @@ export async function listNewComments(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Result<readonly NewComment[]>> {
   const where = `${repo.owner}/${repo.name}#${issue}`;
-  const response = await callGitHub(fetchImpl, {
+  // Every page: a full first page may leave a command on the next one.
+  const response = await readPages(fetchImpl, {
     method: "GET",
     path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/comments`,
     token,
-    query: { since: cursor.since, per_page: String(COMMENTS_PER_PAGE) },
+    query: { since: cursor.since },
   });
   if (!response.ok) {
     return response;
@@ -60,14 +58,9 @@ export async function listNewComments(
   if (response.value.status !== 200) {
     return { ok: false, error: `GitHub answered the comment list for ${where} with HTTP ${response.value.status}` };
   }
-  const parsed = z.array(ListedComment).safeParse(response.value.body);
+  const parsed = z.array(ListedComment).safeParse(response.value.items);
   if (!parsed.success) {
     return { ok: false, error: `GitHub's answer for ${where} was not a list of comments` };
-  }
-  // A full page may leave new comments on the next one; skipping them could
-  // skip a command. Refuse instead, and try again later.
-  if (parsed.data.length >= COMMENTS_PER_PAGE) {
-    return { ok: false, error: `${where} has too many recent comments to read them all at once` };
   }
 
   const since = Date.parse(cursor.since);

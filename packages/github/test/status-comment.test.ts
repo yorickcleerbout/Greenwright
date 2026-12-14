@@ -61,10 +61,13 @@ describe("findStatusComment", () => {
     expect(await findStatusComment(TARGET, github.fetchImpl)).toEqual({ ok: true, value: undefined });
   });
 
-  it("refuses to say 'none' when the page is full and it may be on the next", async () => {
+  it("finds it past the first 100 comments, rather than post a second one", async () => {
     const full = Array.from({ length: 100 }, (_, index) => comment(index + 1, "dana", "Hello"));
-    const github = fakeGitHub({ [`GET ${COMMENTS}`]: { status: 200, body: full } });
-    expect(await findStatusComment(TARGET, github.fetchImpl)).toMatchObject({ ok: false });
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: { status: 200, body: full },
+      [`GET ${COMMENTS}&page=2`]: { status: 200, body: [comment(140, "greenwright-yorick[bot]", BODY)] },
+    });
+    expect(await findStatusComment(TARGET, github.fetchImpl)).toEqual({ ok: true, value: 140 });
   });
 });
 

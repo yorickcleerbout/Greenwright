@@ -1,3 +1,4 @@
+import { readFile, stat } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { modelProxyArgs, modelProxyUrl, startModelProxy, stopModelProxy, type ProcessOutcome, type RunProcess } from "../src/index.js";
 
@@ -11,11 +12,14 @@ const REQUEST = { image: NODE, scripts: "/tmp/greenwright-model/scripts", anthro
 const valueOf = (args: readonly string[], flag: string) => args[args.indexOf(flag) + 1];
 
 /** A fake runtime command line; `failing` makes calls starting with those words fail. */
-function fakeRuntime(failing: readonly string[] = []) {
+function fakeRuntime(failing: readonly string[] = [], onRun?: (args: readonly string[]) => Promise<void>) {
   const calls: string[] = [];
-  const run: RunProcess = async (_command, args) => {
+  const inputs: Record<string, string> = {};
+  const run: RunProcess = async (_command, args, options) => {
     const call = args.join(" ");
     calls.push(call);
+    if (options.input !== undefined) inputs[call] = options.input;
+    if (args[0] === "run") await onRun?.(args);
     const fails = failing.some((start) => call.startsWith(start));
     const stdout = args[0] === "inspect" ? "10.89.0.7\n" : args[0] === "port" ? "127.0.0.1:41234\n" : "";
     return {
@@ -23,7 +27,7 @@ function fakeRuntime(failing: readonly string[] = []) {
       value: { exitCode: fails ? 125 : 0, stdout, stderr: fails ? `Error: failed with ${KEY}\n` : "", timedOut: false, truncated: false },
     } satisfies ProcessOutcome;
   };
-  return { run, calls };
+  return { run, calls, inputs };
 }
 
 describe("modelProxyArgs", () => {
@@ -35,11 +39,15 @@ describe("modelProxyArgs", () => {
     expect(args).toContain("--read-only");
     expect(valueOf(args, "--network")).toBe("podman");
     expect(valueOf(args, "--publish")).toBe("127.0.0.1::8081");
-    expect(args.filter((_arg, index) => args[index - 1] === "--env").map((env) => env.split("=")[0])).toEqual([
-      "GREENWRIGHT_ANTHROPIC_KEY",
-      "GREENWRIGHT_ADMIN_SECRET",
-      "GREENWRIGHT_MODEL_PRICES",
+    // The key and the admin secret are Podman secrets, given to the proxy as its environment:
+    // never in the arguments, where ps and podman inspect would show them.
+    expect(args.filter((_arg, index) => args[index - 1] === "--env").map((env) => env.split("=")[0])).toEqual(["GREENWRIGHT_MODEL_PRICES"]);
+    expect(args.filter((_arg, index) => args[index - 1] === "--secret")).toEqual([
+      "greenwright-anthropic-key,type=env,target=GREENWRIGHT_ANTHROPIC_KEY",
+      "greenwright-admin-secret,type=env,target=GREENWRIGHT_ADMIN_SECRET",
     ]);
+    expect(args.join(" ")).not.toContain(KEY);
+    expect(args.join(" ")).not.toContain(SECRET);
     expect(args.slice(-3)).toEqual([NODE, "node", "/proxy/main.mjs"]);
   });
 
@@ -60,27 +68,53 @@ describe("startModelProxy", () => {
     expect(calls.find((call) => call.startsWith("run "))).toContain("type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-model,target=/proxy,readonly");
   });
   
-  it("replaces any earlier proxy, connects it to greenwright-model, and finds both of its endpoints", async () => {
-    const { run, calls } = fakeRuntime();
+  it("replaces any earlier proxy and its secrets, connects it to greenwright-model, and finds both of its endpoints", async () => {
+    const { run, calls, inputs } = fakeRuntime();
     expect(await startModelProxy({ command: "podman" }, run, REQUEST)).toEqual({
       ok: true,
       value: { address: "10.89.0.7", adminUrl: "http://127.0.0.1:41234" },
     });
-    expect(calls.map((call) => call.split(" ").slice(0, 2).join(" "))).toEqual(["rm --force", "run --detach", "network connect", "inspect --format", "port greenwright-model-proxy"]);
-    expect(calls[2]).toBe("network connect greenwright-model greenwright-model-proxy");
+    expect(calls).toEqual([
+      "rm --force greenwright-model-proxy",
+      "secret rm greenwright-anthropic-key",
+      "secret create greenwright-anthropic-key -",
+      "secret rm greenwright-admin-secret",
+      "secret create greenwright-admin-secret -",
+      expect.stringMatching(/^run --detach /),
+      "network connect greenwright-model greenwright-model-proxy",
+      expect.stringMatching(/^inspect --format /),
+      "port greenwright-model-proxy 8081/tcp",
+    ]);
+    // The values go to the runtime on its standard input only.
+    expect(inputs).toEqual({ "secret create greenwright-anthropic-key -": KEY, "secret create greenwright-admin-secret -": SECRET });
   });
 
   it("removes a proxy it could not connect, and never repeats the runtime's message, which may hold the key", async () => {
     const { run, calls } = fakeRuntime(["network connect"]);
     const result = await startModelProxy({ command: "podman" }, run, REQUEST);
     expect(result).toEqual({ ok: false, error: "could not connect the model proxy to greenwright-model" });
-    expect(calls.at(-1)).toBe("rm --force greenwright-model-proxy");
+    expect(calls.slice(-3)).toEqual(["rm --force greenwright-model-proxy", "secret rm greenwright-anthropic-key", "secret rm greenwright-admin-secret"]);
   });
 
-  it("stops and removes the proxy", async () => {
+  it("stops and removes the proxy, and its secrets", async () => {
     const { run, calls } = fakeRuntime();
     await stopModelProxy({ command: "podman" }, run);
-    expect(calls).toEqual(["rm --force greenwright-model-proxy"]);
+    expect(calls).toEqual(["rm --force greenwright-model-proxy", "secret rm greenwright-anthropic-key", "secret rm greenwright-admin-secret"]);
+  });
+
+  it("with Docker, which has secrets only in swarm mode, gives them in a private env file that exists only while the proxy starts", async () => {
+    let seen: { mode: number; text: string; path: string } | undefined;
+    const { run, calls } = fakeRuntime([], async (args) => {
+      if (!args.includes("--env-file")) return;
+      const path = valueOf(args, "--env-file") ?? "";
+      seen = { mode: (await stat(path)).mode & 0o777, text: await readFile(path, "utf8"), path };
+    });
+    expect(await startModelProxy({ command: "docker" }, run, REQUEST)).toMatchObject({ ok: true });
+    expect(seen).toBeDefined();
+    expect(seen?.text).toBe(`GREENWRIGHT_ANTHROPIC_KEY=${KEY}\nGREENWRIGHT_ADMIN_SECRET=${SECRET}\n`);
+    if (process.platform !== "win32") expect(seen?.mode).toBe(0o600);
+    if (seen !== undefined) await expect(stat(seen.path)).rejects.toThrow();
+    expect(calls.join("\n")).not.toContain(KEY);
   });
 });
 

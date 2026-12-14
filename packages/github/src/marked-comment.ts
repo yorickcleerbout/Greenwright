@@ -5,6 +5,7 @@
 // marker, and edits it in place instead of adding another one.
 import { z } from "zod";
 import { callGitHub } from "./api.js";
+import { readPages } from "./pages.js";
 import { findOwnMarker, renderMarker } from "./marker.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
@@ -25,9 +26,6 @@ const IssueComment = z.object({
   user: z.object({ login: z.string() }).nullable(),
 });
 
-/** One page of comments; a full page means there may be more. */
-const COMMENTS_PER_PAGE = 100;
-
 /**
  * The issue's comment for `step`, with its text, or undefined if there is
  * none yet. Only the App's own comments count (findOwnMarker), and only a
@@ -40,11 +38,12 @@ export async function findMarkedComment(
 ): Promise<Result<{ readonly id: number; readonly body: string } | undefined>> {
   const { repo, issue } = target;
   const where = `${repo.owner}/${repo.name}#${issue}`;
-  const response = await callGitHub(fetchImpl, {
+  // Every page: on a long discussion, Greenwright's comment may be past the
+  // first 100, and missing it would post a second one.
+  const response = await readPages(fetchImpl, {
     method: "GET",
     path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/comments`,
     token: target.token,
-    query: { per_page: String(COMMENTS_PER_PAGE) },
   });
   if (!response.ok) {
     return response;
@@ -52,7 +51,7 @@ export async function findMarkedComment(
   if (response.value.status !== 200) {
     return { ok: false, error: `GitHub answered the comment list for ${where} with HTTP ${response.value.status}` };
   }
-  const parsed = z.array(IssueComment).safeParse(response.value.body);
+  const parsed = z.array(IssueComment).safeParse(response.value.items);
   if (!parsed.success) {
     return { ok: false, error: `GitHub's answer for ${where} was not a list of comments` };
   }
@@ -61,15 +60,7 @@ export async function findMarkedComment(
     const marker = findOwnMarker({ body: comment.body ?? "", author: comment.user?.login ?? "" }, target.appSlug);
     return marker !== undefined && marker.issue === issue && marker.step === step;
   });
-  if (ours !== undefined) {
-    return { ok: true, value: { id: ours.id, body: ours.body ?? "" } };
-  }
-  // Not on a full page: it may be on the next one. Refuse rather than post a
-  // second comment for the same step.
-  if (parsed.data.length >= COMMENTS_PER_PAGE) {
-    return { ok: false, error: `${where} has too many comments to be sure there is no ${step} comment yet` };
-  }
-  return { ok: true, value: undefined };
+  return { ok: true, value: ours === undefined ? undefined : { id: ours.id, body: ours.body ?? "" } };
 }
 
 const CreatedComment = z.object({ id: z.number().int().positive() });

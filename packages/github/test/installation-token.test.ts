@@ -77,10 +77,14 @@ describe("createInstallationToken", () => {
       ["an extra permission", { ...GRANTED, permissions: { metadata: "read", issues: "write", contents: "write" } }],
       ["a higher level", { ...GRANTED, permissions: { metadata: "read", issues: "admin" } }],
     ])("%s", async (_description, answer) => {
-      const { fetchImpl } = fakeFetch(201, answer);
+      const { fetchImpl, calls } = fakeFetch(201, answer);
       const result = await createInstallationToken("jwt-for-tests", INSTALLATION, SHOP, { issues: "write" }, fetchImpl);
       expect(result).toMatchObject({ ok: false });
       expect(JSON.stringify(result)).not.toContain(GRANTED.token);
+      // And revoked at once, with itself, rather than left alive for its hour.
+      expect(calls.slice(1).map((call) => [call.init?.method, call.url, new Headers(call.init?.headers).get("authorization")])).toEqual([
+        ["DELETE", "https://api.github.com/installation/token", `Bearer ${GRANTED.token}`],
+      ]);
     });
   });
 

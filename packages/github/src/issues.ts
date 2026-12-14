@@ -2,7 +2,7 @@
 // label, fetched with a conditional request so that an unchanged repository
 // costs nothing against GitHub's rate limit.
 import { z } from "zod";
-import { callGitHub } from "./api.js";
+import { readPages } from "./pages.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -47,7 +47,7 @@ export function isLabelName(label: string): boolean {
  * Lists the open issues labelled `label` in `repo`, oldest first. With the
  * ETag from the previous call, GitHub answers "unchanged" when nothing
  * changed, and that answer does not count against the rate limit.
- * Reads the first 100 issues; more than that is out of scope for now.
+ * Reads every page (readPages), up to 1,000 issues.
  */
 export async function listLabelledIssues(
   token: string,
@@ -61,18 +61,18 @@ export async function listLabelledIssues(
     return { ok: false, error: `"${label}" cannot be used as a label name` };
   }
 
-  const response = await callGitHub(fetchImpl, {
+  const response = await readPages(fetchImpl, {
     method: "GET",
     path: `/repos/${repo.owner}/${repo.name}/issues`,
     token,
-    query: { labels: label, state: "open", sort: "created", direction: "asc", per_page: "100" },
+    query: { labels: label, state: "open", sort: "created", direction: "asc" },
     ...(etag === undefined ? {} : { ifNoneMatch: etag }),
   });
   if (!response.ok) {
     return response;
   }
 
-  const { status, body } = response.value;
+  const { status, items: body } = response.value;
   if (status === 304) {
     return { ok: true, value: { changed: false } };
   }

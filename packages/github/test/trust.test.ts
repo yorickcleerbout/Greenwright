@@ -44,6 +44,14 @@ describe("findLabelActor", () => {
     expect(github.asked).toEqual([EVENTS]);
   });
 
+  it("reads every page of events, so the newest label event counts on an issue with more than 100", async () => {
+    const github = fakeGitHub({
+      [EVENTS]: { status: 200, body: Array.from({ length: 100 }, () => labelEvent("labeled", "dana")) },
+      [`${EVENTS}&page=2`]: { status: 200, body: [labelEvent("unlabeled", "dana"), labelEvent("labeled", "eli")] },
+    });
+    expect(await findLabelActor("token", SHOP, 7, "wright", github.fetchImpl)).toEqual({ ok: true, value: "eli" });
+  });
+
   it("matches the label name in any case, as GitHub does", async () => {
     const github = fakeGitHub({ [EVENTS]: { status: 200, body: [labelEvent("labeled", "dana", "Wright")] } });
     expect(await findLabelActor("token", SHOP, 7, "wright", github.fetchImpl)).toEqual({ ok: true, value: "dana" });
@@ -52,7 +60,6 @@ describe("findLabelActor", () => {
   it.each([
     ["nobody added the label", [labelEvent("labeled", "dana", "bug")]],
     ["the account that added it was deleted", [labelEvent("labeled", null)]],
-    ["a full page of events, so the newest ones may be missing", Array.from({ length: 100 }, () => labelEvent("labeled", "dana"))],
   ])("refuses to name anyone when %s", async (_description, events) => {
     const github = fakeGitHub({ [EVENTS]: { status: 200, body: events } });
     expect(await findLabelActor("token", SHOP, 7, "wright", github.fetchImpl)).toMatchObject({ ok: false });
