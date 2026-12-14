@@ -5,3 +5,4 @@
 # Files that are never text.
 *.png binary
 *.db binary
+*.ico binary
