@@ -1,6 +1,6 @@
 import { request } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { startCallbackServer, type CallbackServer } from "../src/index.js";
+import { REGISTRATION_STYLE_HASH, registrationDonePage, registrationRefusedPage, startCallbackServer, type CallbackServer } from "../src/index.js";
 
 /** What a test sees of a response; status 0 means nothing answered at all. */
 interface Reply {
@@ -64,6 +64,9 @@ describe("startCallbackServer", () => {
 
     expect(reply.headers["content-security-policy"]).toContain("default-src 'none'");
     expect(reply.headers["content-security-policy"]).toContain("form-action https://github.com");
+    // The pages' one stylesheet, by its hash, and no other style: never 'unsafe-inline'.
+    expect(reply.headers["content-security-policy"]).toContain(`style-src '${REGISTRATION_STYLE_HASH}'`);
+    expect(reply.headers["content-security-policy"]).not.toContain("unsafe-inline");
   });
 
   
@@ -72,6 +75,8 @@ describe("startCallbackServer", () => {
     const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`);
 
     expect(reply.status).toBe(200);
+    expect(reply.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(reply.body).toBe(registrationDonePage());
     expect(await server.code).toEqual({ ok: true, value: "abc123" });
     expect((await get(server.port, "/")).status).toBe(0);
   });
@@ -79,7 +84,10 @@ describe("startCallbackServer", () => {
   it("refuses a callback with the wrong state, and keeps waiting for the real one", async () => {
     server = await startCallbackServer({ state: STATE, page: () => "" });
 
-    expect((await get(server.port, "/callback?code=abc123&state=forged")).status).toBe(400);
+    const refused = await get(server.port, "/callback?code=abc123&state=forged");
+    expect(refused.status).toBe(400);
+    expect(refused.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(refused.body).toBe(registrationRefusedPage("the state does not match this run of greenwright init"));
     expect(await settledOrPending(server.code)).toBe("pending");
 
     await get(server.port, `/callback?code=def456&state=${STATE}`);
