@@ -42,10 +42,18 @@ describe("listNewComments", () => {
     expect(urls).toEqual([URL_FOR_CURSOR]);
   });
 
-  it("refuses a full page, which may hide newer comments on the next one", async () => {
+  it("reads past a full page, so a command on the next one is not missed", async () => {
     const full = Array.from({ length: 100 }, (_, index) => comment(200 + index, "2026-11-14T12:30:00Z"));
-    const { fetchImpl } = fakeFetch(200, full);
-    expect(await listNewComments("token", SHOP, 7, CURSOR, fetchImpl)).toMatchObject({ ok: false });
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      urls.push(String(input));
+      const second = new URL(String(input)).searchParams.get("page") === "2";
+      return new Response(JSON.stringify(second ? [comment(300, "2026-11-14T12:40:00Z", "/wright stop")] : full), { status: 200 });
+    };
+    const listed = await listNewComments("token", SHOP, 7, CURSOR, fetchImpl);
+    expect(listed.ok && listed.value.at(-1)).toEqual({ id: 300, author: "dana", body: "/wright stop", createdAt: "2026-11-14T12:40:00Z" });
+    expect(listed.ok && listed.value).toHaveLength(101);
+    expect(urls).toEqual([URL_FOR_CURSOR, `${URL_FOR_CURSOR}&page=2`]);
   });
 
   it.each([
