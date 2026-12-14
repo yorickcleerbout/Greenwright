@@ -6,3 +6,5 @@ export { rewriteWorkspaceImports } from "./imports.js";
 export type { RewriteResult } from "./imports.js";
 export { releaseManifest } from "./manifest.js";
 export type { ManifestResult, ReleaseManifest, WorkspacePackage } from "./manifest.js";
+export { buildPackage } from "./build.js";
+export type { BuildOptions, BuildResult } from "./build.js";
