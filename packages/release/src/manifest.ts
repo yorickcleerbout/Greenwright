@@ -27,14 +27,55 @@ export interface ReleaseManifest {
 /** The manifest, or why there cannot be one. */
 export type ManifestResult = { readonly ok: true; readonly manifest: ReleaseManifest } | { readonly ok: false; readonly error: string };
 
+/** One exact version: what pnpm's lockfile pins, written in package.json too. */
+const EXACT_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/;
+/** A dependency on another workspace package: part of the published package itself. */
+const WORKSPACE = "workspace:";
+const REPOSITORY = "https://github.com/GreenWright/Greenwright";
+
 /**
  * The package.json for `version`, with every third-party dependency of
- * `packages`. Never throws.
- *
- * Stub: refuses every workspace.
+ * `packages`. Each must be pinned to one exact version, the same in every
+ * package: the published package then installs what CI tested, and a new
+ * release of a dependency reaches users only through a release of
+ * Greenwright. Never throws.
  */
 export function releaseManifest(version: string, packages: readonly WorkspacePackage[]): ManifestResult {
-  void version;
-  void packages;
-  return { ok: false, error: "" };
+  // Each dependency's version, and the package that asked for it first (for the error).
+  const found = new Map<string, { readonly version: string; readonly by: string }>();
+  for (const workspacePackage of packages) {
+    for (const [name, wanted] of Object.entries(workspacePackage.dependencies ?? {})) {
+      if (wanted.startsWith(WORKSPACE)) continue;
+      if (!EXACT_VERSION.test(wanted)) {
+        return { ok: false, error: `${workspacePackage.name} depends on ${name} ${wanted}; a published dependency must be one exact version` };
+      }
+      const earlier = found.get(name);
+      if (earlier !== undefined && earlier.version !== wanted) {
+        return { ok: false, error: `${name} is ${earlier.version} in ${earlier.by} but ${wanted} in ${workspacePackage.name}; use one version everywhere` };
+      }
+      found.set(name, earlier ?? { version: wanted, by: workspacePackage.name });
+    }
+  }
+  // Sorted, as npm writes them, so the manifest is the same however the packages were listed.
+  const dependencies = Object.fromEntries([...found].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, { version: pinned }]) => [name, pinned]));
+
+  return {
+    ok: true,
+    manifest: {
+      name: "greenwright",
+      version,
+      description: "Turns labelled GitHub issues into reviewed, test-driven pull requests. Self-hosted; runs agents in rootless containers.",
+      license: "Apache-2.0",
+      type: "module",
+      bin: { greenwright: "bin/greenwright.mjs" },
+      engines: { node: ">=24" },
+      repository: { type: "git", url: `git+${REPOSITORY}.git` },
+      homepage: `${REPOSITORY}#readme`,
+      bugs: { url: `${REPOSITORY}/issues` },
+      keywords: ["github", "github-app", "ai", "agents", "tdd", "test-driven-development", "pull-requests", "automation"],
+      // npm adds README.md, LICENSE and package.json itself.
+      files: ["bin", "lib"],
+      dependencies,
+    },
+  };
 }
