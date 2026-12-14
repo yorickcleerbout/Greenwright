@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HostConfigSchema, RepoConfigSchema } from "../src/index.js";
-import { configFields } from "../src/config-reference.js";
+import { HOST_NOTES, REPO_NOTES } from "../src/config-notes.js";
+import { configFields, configReference } from "../src/config-reference.js";
 
 describe("configFields", () => {
   const repo = configFields(RepoConfigSchema);
@@ -36,5 +37,26 @@ describe("configFields", () => {
     expect(field(host, "repos.<owner/name>.allowed_providers")?.type).toBe("list of `anthropic`, `openai`, `gemini` or `openai-compatible`");
     expect(field(host, "agents.builder.model")).toEqual({ key: "agents.builder.model", type: "text", required: true });
     expect(field(host, "github.app_id")?.required).toBe(true);
+  });
+});
+
+describe("configReference", () => {
+  const keys = (schema: Parameters<typeof configFields>[0]) => configFields(schema).map((field) => field.key).sort();
+
+  it("has a note for every key, and none for a key the schema does not have, each fit for one table cell", () => {
+    expect(Object.keys(REPO_NOTES).sort()).toEqual(keys(RepoConfigSchema));
+    expect(Object.keys(HOST_NOTES).sort()).toEqual(keys(HostConfigSchema));
+    for (const note of [...Object.values(REPO_NOTES), ...Object.values(HOST_NOTES)]) {
+      expect(note).not.toMatch(/[|\n]/);
+    }
+  });
+
+  it("says it is generated, and renders one row per key with what it takes and its note", () => {
+    const reference = configReference();
+    expect(reference).toMatch(/^# Configuration reference\n/);
+    expect(reference).toContain("Generated from the schemas by `pnpm docs:config`; do not edit it by hand.");
+    expect(reference).toContain(`| \`tdd.enforce\` | \`off\`, \`advisory\` or \`strict\` | ${REPO_NOTES["tdd.enforce"]} |`);
+    expect(reference).toContain(`| \`github.app_id\` | whole number above 0 | **Required.** ${HOST_NOTES["github.app_id"]} |`);
+    expect(reference.indexOf("## Repository config")).toBeLessThan(reference.indexOf("## Host config"));
   });
 });

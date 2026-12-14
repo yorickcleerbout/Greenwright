@@ -125,3 +125,13 @@ function range(json: JsonSchema): string {
 function oneOf(values: readonly string[]): string {
   return values.length <= 1 ? (values[0] ?? "") : `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
 }
+
+/**
+ * docs/config-reference.md: both config files, one table row per key with
+ * what it takes and what it means.
+ *
+ * Stub: renders nothing.
+ */
+export function configReference(): string {
+  return "";
+}
