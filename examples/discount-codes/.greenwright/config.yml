@@ -1,0 +1,37 @@
+# Greenwright settings for this repository.
+# Settings here can only make Greenwright stricter than the limits on the
+# machine that runs it, never looser. Every key is in docs/config-reference.md
+# of the Greenwright repository.
+version: 1
+
+gates:
+  # A maintainer approves every spec before anything is built.
+  spec_approval: true
+
+tdd:
+  # Strict: a change is refused unless its test failed before it and
+  # passes after it.
+  enforce: strict
+
+# Node's own test runner, with a JUnit report in /outputs/junit.xml so
+# Greenwright can name each test that fails. No shell: one argument each.
+commands:
+  test:
+    - node
+    - --test
+    - --test-reporter=spec
+    - --test-reporter-destination=stdout
+    - --test-reporter=junit
+    - --test-reporter-destination=/outputs/junit.xml
+
+policy:
+  # Greenwright must never change its own settings, or CI.
+  protected_paths:
+    - .greenwright/
+    - .github/
+
+# A small issue needs a small budget: if it runs out, the issue stops
+# with the reason in its status comment.
+budgets:
+  max_tokens_per_issue: 1000000
+  max_cost_usd_per_issue: 5

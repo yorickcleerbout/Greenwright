@@ -48,6 +48,32 @@ describe("statusFor", () => {
   });
 });
 
+describe("statusFor while the change is built and reviewed", () => {
+  it("says the change is built test first, with each commit verified, and that nothing is needed yet", () => {
+    const status = statusFor({ kind: "build", specHash: HASH });
+    expect(status.headline).toBe("Building");
+    expect(status.detail).toContain("test first");
+    expect(status.detail).toContain("verified before it is pushed");
+    expect(status.detail).toContain("Nothing is needed from you yet.");
+    expect(status.detail).not.toContain("stand-ins");
+  });
+
+  it("says the reviewers are reading the pull request, each with its own check run", () => {
+    const status = statusFor({ kind: "review", specHash: HASH });
+    expect(status.headline).toBe("Reviewing");
+    expect(status.detail).toContain("check run");
+    expect(status.detail).not.toContain("stand-ins");
+  });
+
+  it("says the pull request is ready for a maintainer to review and merge, with the spec it was built from", () => {
+    const status = statusFor({ kind: "awaiting-pr-approval", specHash: HASH });
+    expect(status.headline).toBe("Waiting for pull request approval");
+    expect(status.detail).toContain("spec `3f9c2e1a7b4d`");
+    expect(status.detail).toContain("review and merge it");
+    expect(status.detail).not.toContain("stand-ins");
+  });
+});
+
 describe("statusFor with the cost so far", () => {
   const BUILD = { kind: "build" as const, specHash: HASH };
 

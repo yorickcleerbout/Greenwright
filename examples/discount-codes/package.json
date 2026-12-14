@@ -1,0 +1,13 @@
+{
+  "name": "discount-codes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A tiny shop cart for trying Greenwright: one issue, one test-first pull request.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
