@@ -31,7 +31,8 @@ export type ManifestResult = { readonly ok: true; readonly manifest: ReleaseMani
 const EXACT_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$/;
 /** A dependency on another workspace package: part of the published package itself. */
 const WORKSPACE = "workspace:";
-const REPOSITORY = "https://github.com/GreenWright/Greenwright";
+// npm provenance checks this against the repository that publishes: it must be the real one.
+const REPOSITORY = "https://github.com/yorickcleerbout/Greenwright";
 
 /**
  * The package.json for `version`, with every third-party dependency of

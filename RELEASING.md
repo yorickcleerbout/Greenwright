@@ -49,7 +49,7 @@ Then:
 ### npm
 
 1. **The package name.** Sign in to [npmjs.com](https://www.npmjs.com) with an account that has two-factor authentication. If npm does not let you set up trusted publishing for a package that does not exist yet, publish a placeholder once by hand: a folder with only a `package.json` of `{ "name": "greenwright", "version": "0.0.0-reserved", "description": "Reserved for Greenwright", "license": "Apache-2.0" }`, published with `npm publish --access public --tag reserved`.
-2. **Trusted publishing.** On the package's settings page, under *Trusted publishing*, add GitHub Actions with organization `GreenWright`, repository `Greenwright`, workflow `release.yml` and environment `npm`.
+2. **Trusted publishing.** On the package's settings page, under *Trusted publishing*, add GitHub Actions with owner `yorickcleerbout`, repository `Greenwright`, workflow `release.yml` and environment `npm`.
 3. **No tokens.** In the same settings, choose *Require two-factor authentication and disallow tokens*. Publishing then works only from the workflow, or by hand with your second factor.
 
 ### GitHub
@@ -99,8 +99,8 @@ npm install -g greenwright
 npm audit signatures
 
 # The files on the GitHub release were built by the workflow, and match their checksums.
-gh release download v0.26.0 --repo GreenWright/Greenwright
-gh attestation verify greenwright-0.26.0.tgz --repo GreenWright/Greenwright
+gh release download v0.26.0 --repo yorickcleerbout/Greenwright
+gh attestation verify greenwright-0.26.0.tgz --repo yorickcleerbout/Greenwright
 sha256sum --check SHA256SUMS
 ```
 

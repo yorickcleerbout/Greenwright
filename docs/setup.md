@@ -36,7 +36,7 @@ Docker in rootless mode also works on Linux and macOS. Greenwright refuses a con
 Greenwright is not on npm yet, so you run it from a clone:
 
 ```sh
-git clone https://github.com/GreenWright/Greenwright.git
+git clone https://github.com/yorickcleerbout/Greenwright.git
 cd Greenwright
 pnpm install
 pnpm greenwright
@@ -209,4 +209,4 @@ Open an issue (the example's [ISSUE.md](../examples/discount-codes/ISSUE.md) is 
 | `⚠ #7: 80% of this issue's budget is used: …` | An issue has used 80% of its budget | Nothing yet. If it needs more, raise `limits` in the host config, and the repository's `budgets` if it set any |
 | Nothing happens to a labelled issue | The label was added by someone without triage access, or the repository is not opted in | `watch` prints why; `greenwright doctor` checks the rest |
 
-Still stuck? Open a [discussion or issue](https://github.com/GreenWright/Greenwright/issues) with what `greenwright doctor` prints. Leave out your keys; Greenwright never prints them.
+Still stuck? Open a [discussion or issue](https://github.com/yorickcleerbout/Greenwright/issues) with what `greenwright doctor` prints. Leave out your keys; Greenwright never prints them.
