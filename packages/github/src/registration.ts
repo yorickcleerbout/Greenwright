@@ -51,6 +51,22 @@ export function registrationPage(manifest: GitHubAppManifest, actionUrl: string)
   ].join("\n");
 }
 
+/** The pages' one stylesheet, allowed by the Content-Security-Policy by its hash. */
+export const REGISTRATION_STYLE = "";
+/** The hash of REGISTRATION_STYLE as the Content-Security-Policy names it: "sha256-<base64>". */
+export const REGISTRATION_STYLE_HASH = "";
+
+/** The page shown once the App exists. */
+export function registrationDonePage(): string {
+  return "";
+}
+
+/** The page shown for a callback Greenwright refused, with the reason. */
+export function registrationRefusedPage(reason: string): string {
+  void reason;
+  return "";
+}
+
 /**
  * Makes text safe to place inside an HTML attribute value. Without it, a
  * quote in the text would end the attribute early, and whatever followed
