@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { HostConfigSchema, RepoConfigSchema } from "../src/index.js";
 import { HOST_NOTES, REPO_NOTES } from "../src/config-notes.js";
@@ -58,5 +60,14 @@ describe("configReference", () => {
     expect(reference).toContain(`| \`tdd.enforce\` | \`off\`, \`advisory\` or \`strict\` | ${REPO_NOTES["tdd.enforce"]} |`);
     expect(reference).toContain(`| \`github.app_id\` | whole number above 0 | **Required.** ${HOST_NOTES["github.app_id"]} |`);
     expect(reference.indexOf("## Repository config")).toBeLessThan(reference.indexOf("## Host config"));
+  });
+});
+
+describe("docs/config-reference.md", () => {
+  it("is the reference the schemas give today: run `pnpm docs:config` after changing a schema or a note", async () => {
+    const path = fileURLToPath(new URL("../../../docs/config-reference.md", import.meta.url));
+    // A missing file reads as empty, so the test fails on the comparison and says what to run.
+    const written = await readFile(path, "utf8").catch(() => "");
+    expect(written.replace(/\r\n/g, "\n")).toBe(configReference());
   });
 });
