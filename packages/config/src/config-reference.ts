@@ -2,6 +2,9 @@
 // schemas themselves, so the documentation can never list a key the parser
 // refuses or miss one it accepts.
 import { z } from "zod";
+import { HOST_NOTES, REPO_NOTES } from "./config-notes.js";
+import { HostConfigSchema } from "./host-config.js";
+import { RepoConfigSchema } from "./repo-config.js";
 
 /** One key of a config file, as the reference lists it. */
 export interface ConfigField {
@@ -128,10 +131,35 @@ function oneOf(values: readonly string[]): string {
 
 /**
  * docs/config-reference.md: both config files, one table row per key with
- * what it takes and what it means.
- *
- * Stub: renders nothing.
+ * what it takes and what it means. The repository's file comes first: it is
+ * the one most readers change.
  */
 export function configReference(): string {
-  return "";
+  return [
+    "# Configuration reference",
+    "",
+    "Generated from the schemas by `pnpm docs:config`; do not edit it by hand. Greenwright reads two files: the repository's, which a maintainer merges, and the host's, on the machine that runs Greenwright. Both are YAML, and both are strict: a key that is not listed here is an error, so a typo never drops a setting quietly. The host config is the ceiling: a repository can make every limit stricter, never looser.",
+    "",
+    "## Repository config: `.greenwright/config.yml`",
+    "",
+    "Read from the repository's default branch. Every key is optional except `version`; `greenwright repo add` proposes a commented one in a pull request.",
+    "",
+    ...table(configFields(RepoConfigSchema), REPO_NOTES),
+    "",
+    "## Host config: `~/.greenwright/config.yml`",
+    "",
+    "Written by `greenwright init`, readable by its owner only. Every section is required except `models`, `proxies` and `agents`. API keys are never in this file: the Anthropic key comes from `ANTHROPIC_API_KEY` or `~/.greenwright/anthropic.key`.",
+    "",
+    ...table(configFields(HostConfigSchema), HOST_NOTES),
+    "",
+  ].join("\n");
+}
+
+/** A Markdown table of `fields`, one row each, with its note. */
+function table(fields: readonly ConfigField[], notes: Readonly<Record<string, string>>): string[] {
+  return [
+    "| Key | Takes | Meaning |",
+    "|---|---|---|",
+    ...fields.map((field) => `| \`${field.key}\` | ${field.type} | ${field.required ? "**Required.** " : ""}${notes[field.key] ?? ""} |`),
+  ];
 }
