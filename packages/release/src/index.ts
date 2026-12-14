@@ -1,0 +1,4 @@
+// Public entry point of @greenwright/release: builds the one npm package,
+// greenwright, from the workspace (ADR-0021). Never shipped itself.
+export { releaseVersion } from "./version.js";
+export type { VersionResult } from "./version.js";
