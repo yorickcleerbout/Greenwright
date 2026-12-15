@@ -28,14 +28,14 @@ Configs are strict: a key Greenwright does not know is an error, never ignored. 
 - **The slash commands:** `/wright approve <spec-hash>`, `/wright revise <notes>`, `/wright retry`, `/wright cancel` and `/wright status`, and who may use each (the table in [the README](../README.md#commands)).
 - **The check runs:** `greenwright / tdd`, and `greenwright / review: <name>` for each reviewer, so rulesets that require them keep working.
 - **The branches:** `greenwright/issue-<number>` for a build, and `greenwright/onboarding` for the onboarding pull request.
-- **The markers Greenwright leaves:** the hidden `<!-- greenwright:v1 … -->` marker in its comments and pull request bodies, and the `Greenwright-Run: <run> step=<step>` trailer in its commits. A 1.x release reads every marker an earlier 1.x release wrote, so an issue started by one version can be finished by the next.
+- **The markers Greenwright leaves:** the hidden `<!-- greenwright:v1 … -->` marker in its comments and pull request bodies, the hidden `<!-- greenwright:record … -->` record in its status comment, and the `Greenwright-Run: <run> step=<step>` trailer in its commits. A 1.x release reads every marker and record an earlier 1.x release wrote, so an issue started by one version can be finished by the next.
 - **The App's permissions:** a 1.x release never asks for a permission the App does not already have. A new permission would come with 2.0.0, or as something you turn on yourself.
 
 ### The store
 
 `~/.greenwright/state.db` is upgraded automatically when a newer Greenwright first opens it. Before an upgrade, Greenwright keeps a private copy of the store as it was, next to it as `state.db.layout-<n>.backup`, so you can go back to the version you had with the store it used. An older Greenwright refuses a store that a newer one has upgraded, rather than misread it.
 
-The store holds nothing that GitHub does not: deleting it is always safe, and Greenwright rebuilds it from the issues it works on.
+The store holds nothing that GitHub does not: deleting it is always safe. Each issue's status comment keeps a record of where the issue is, its comment cursor and what it has spent, and Greenwright restores the issue from it, without running any agent again.
 
 ## Not covered
 

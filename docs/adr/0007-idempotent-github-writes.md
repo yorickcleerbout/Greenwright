@@ -18,6 +18,7 @@ Greenwright is a long-running local process on a machine that may sleep, crash o
 - On startup, and for any run missing from the store, the orchestrator **reconciles** state from markers, Greenwright labels, branches and check runs.
 - Issue processing uses **leases with heartbeats** rather than plain locks, so a crashed worker's lease expires.
 - Only markers on artifacts authored by the App are trusted; markers copied into comments by other users are ignored.
+- **As built (Step 27): the status comment carries a record.** Right before its marker, the sticky status comment keeps a hidden `<!-- greenwright:record … -->` line: base64url JSON (`v: 1`) of the issue's state, its comment cursor and what its runs have used (whole millionths of a dollar). It is rewritten whenever any of these changes, the cursor included, so it never lags the store by more than one write. When the store does not know a labelled issue, `watch` reads the record from the App's own status comment and restores the issue from it, instead of starting intake again: no agent runs twice, no comment is posted twice, the cost carries on, and commands handled before are not read again. A record that this version cannot read (a later format, or changed by hand) is ignored and the issue starts again, which is slower but safe: an approval is always given again, for the spec's hash. Reconciling from branches and check runs as well is no longer needed for this: an interrupted build already resumes from the commits on its branch.
 
 ## Consequences
 
