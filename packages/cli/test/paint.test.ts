@@ -28,4 +28,22 @@ describe("paint", () => {
     // An issue title with "#" or brackets in it is the title's: only "#" and digits, and a state in brackets at the end, are picked out.
     expect(paint("  #7 Fix C# [docs] page (by a) [intake]", show)).toBe("  <cyan+bold>#7</> Fix C# [docs] page (by a) <cyan>[intake]</>");
   });
+
+  it("dims the stage of an agent's line, and colours a cycle's phase, a pushed commit and a refused attempt", () => {
+    expect(paint("    #6 build: cycle 1 of 10, red: truncate(\"a\", 0) returns \"\"", show)).toBe(
+      '    <cyan+bold>#6</> <gray>build:</> cycle 1 of 10, <red+bold>● red</>: truncate("a", 0) returns ""',
+    );
+    expect(paint("    #6 build: cycle 1 of 10, green: x", show)).toBe("    <cyan+bold>#6</> <gray>build:</> cycle 1 of 10, <green+bold>● green</>: x");
+    expect(paint("    #6 build: cycle 1 of 10, refactor: x", show)).toBe("    <cyan+bold>#6</> <gray>build:</> cycle 1 of 10, <blue+bold>● refactor</>: x");
+    expect(paint("    #6 build: pushed d4d29bc: test(red): truncate(\"a\", 0)", show)).toBe(
+      '    <cyan+bold>#6</> <gray>build:</> <green>pushed</> <yellow>d4d29bc</>: test(red): truncate("a", 0)',
+    );
+    expect(paint("    #3 build: attempt 2 refused by the verifier: src/cart.test.js is a test file", show)).toBe(
+      "    <cyan+bold>#3</> <gray>build:</> <yellow>attempt 2 refused</> by the verifier: src/cart.test.js is a test file",
+    );
+    // The same words elsewhere, such as in an issue's title, are left alone.
+    expect(paint("  #8 pushed abcdef1: the cycle 1 of 2, red: case (by a) [intake]", show)).toBe(
+      "  <cyan+bold>#8</> pushed abcdef1: the cycle 1 of 2, red: case (by a) <cyan>[intake]</>",
+    );
+  });
 });
