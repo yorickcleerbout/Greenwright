@@ -62,6 +62,25 @@ describe("checkPhaseRun: red", () => {
     });
   });
 
+  it("refuses a test-only commit that makes, or lets, a test it must keep failing pass, skip, or stop running", () => {
+    const changed: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 40" };
+    const context = { before: [...BEFORE, NEW_FAILING], testOnly: true, keepFailing: [NEW_FAILING.name] };
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, { ...NEW_FAILING, outcome: "passed" }] }, context).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off passes after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+    ]);
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, { ...NEW_FAILING, outcome: "skipped" }] }, context).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off is skipped after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+    ]);
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed] }, context).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off is not in the run after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+    ]);
+    // Still failing: accepted, with both as the tests green must make pass.
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, NEW_FAILING] }, context)).toMatchObject({
+      problems: [],
+      failing: ["cart › totals the prices", "discount › SAVE10 takes 10% off"],
+    });
+  });
+
   it("notes a failure that does not look like the expected one, without refusing it", () => {
     const other = { ...NEW_FAILING, message: "AssertionError: expected 50 to be 40" };
     expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, other] }, { before: BEFORE, expectedFailure: EXPECTED })).toEqual({
