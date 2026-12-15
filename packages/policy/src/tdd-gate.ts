@@ -165,8 +165,22 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
   // In every phase: a test that passed before still runs. A commit cannot
   // change a test file outside red, but it can change what decides which
   // tests run (a test config, the test script in package.json); a run that
-  // passes because tests no longer run proves nothing.
-  problems.push(...stoppedTests(tests, context.before));
+  // passes because tests no longer run proves nothing. A red commit that
+  // changes only tests is the exception for a test that is gone: changing
+  // nothing but tests, it can only have renamed or removed it, which is how a
+  // spec that changes behaviour often replaces an old test (one called "…
+  // throws RangeError" now says "… takes 20% off"). Skipping one is never
+  // needed for that, and stays refused.
+  const renamable = phase === "red" && context.testOnly === true;
+  for (const stopped of stoppedTests(tests, context.before)) {
+    if (renamable && stopped.gone) {
+      notes.push(
+        `${stopped.name} passed before this commit and is not in the run any more: the commit changes only tests, so it renamed or removed that test, which the approved spec must call for`,
+      );
+    } else {
+      problems.push(stopped.problem);
+    }
+  }
 
   if (phase !== "red") {
     for (const test of tests) {
@@ -247,15 +261,19 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
   return { problems, notes, failing: failing.map((test) => test.name) };
 }
 
-/** The tests that passed in `before` and are not in `tests` any more, or skipped now, as problems. */
-function stoppedTests(tests: readonly TddTest[], before: readonly TddTest[] | undefined): string[] {
+/** The tests that passed in `before` and are not in `tests` any more (`gone`), or skipped now, each with the problem it is. */
+function stoppedTests(tests: readonly TddTest[], before: readonly TddTest[] | undefined): { readonly name: string; readonly gone: boolean; readonly problem: string }[] {
   const now = new Map(tests.map((test) => [test.name, test.outcome]));
   return (before ?? [])
     .filter((test) => test.outcome === "passed")
-    .flatMap((test) => {
+    .flatMap((test): { readonly name: string; readonly gone: boolean; readonly problem: string }[] => {
       const outcome = now.get(test.name);
-      if (outcome === undefined) return [`${test.name} passed before this commit and is not in the run any more: a commit may not stop a test from running`];
-      if (outcome === "skipped") return [`${test.name} passed before this commit and is skipped now: a commit may not stop a test from running`];
+      if (outcome === undefined) {
+        return [{ name: test.name, gone: true, problem: `${test.name} passed before this commit and is not in the run any more: a commit may not stop a test from running` }];
+      }
+      if (outcome === "skipped") {
+        return [{ name: test.name, gone: false, problem: `${test.name} passed before this commit and is skipped now: a commit may not stop a test from running` }];
+      }
       return [];
     });
 }
