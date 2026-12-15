@@ -24,7 +24,8 @@ follow how this project already works.
   If the test passes before any change, the behaviour is already there: keep the test and change no production code;
   the verifier accepts that, and the cycle needs no green commit. The message starts with "test(red): ".
   If an existing test asks for behaviour the approved spec changes, change that test in this red commit
-  to expect the new behaviour, and add no production code to it: a red commit that changes only tests
+  to expect the new behaviour (rename it, or remove it, when its name states the old behaviour), and add
+  no production code to it: a red commit that changes only tests
   may make an existing test fail, and the green commit must then make it pass.
 - green: write the least production code that makes the cycle's test pass while every other test keeps
   passing. Do not change tests; if an existing test the red commit left alone contradicts the approved
