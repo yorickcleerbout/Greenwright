@@ -9,6 +9,7 @@ import { EGRESS_PROXY_PORT } from "./egress-scripts.js";
 import { sharedPath } from "./host-paths.js";
 import type { RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
+import { PROXY_INSTANCE, proxyName } from "./model-container.js";
 
 /** The proxy container's name. */
 export const EGRESS_PROXY_NAME = "greenwright-egress-proxy";
@@ -48,6 +49,9 @@ export function egressProxyArgs(request: EgressProxyRequest): ContainerArgs {
   if (!isPinnedImage(request.image)) {
     return { ok: false, error: `"${request.image}" is not an image pinned by digest (name@sha256:...)` };
   }
+  if (request.instance !== undefined && !PROXY_INSTANCE.test(request.instance)) {
+    return { ok: false, error: "a proxy's instance is 1 to 16 lower-case letters and digits" };
+  }
   if (!isMountSource(request.scripts)) {
     return { ok: false, error: "the proxy's scripts need an absolute path without commas, \"=\" or \".\" segments" };
   }
@@ -60,7 +64,7 @@ export function egressProxyArgs(request: EgressProxyRequest): ContainerArgs {
     value: [
       "--detach",
       "--name",
-      EGRESS_PROXY_NAME,
+      proxyName(EGRESS_PROXY_NAME, request.instance),
       ...hardeningArgs(PROXY_LIMITS),
       "--network",
       NETWORKS["egress-proxy"],
@@ -92,10 +96,13 @@ export async function startEgressProxy(runtime: Runtime, run: RunProcess, reques
   if (!scripts.ok) {
     return { ok: false, error: scripts.error };
   }
+  // Checked here too (egressProxyArgs refuses it as well): the name goes
+  // into every command below.
   const args = egressProxyArgs({ ...request, scripts: scripts.value });
   if (!args.ok) {
     return args;
   }
+  const name = proxyName(EGRESS_PROXY_NAME, request.instance);
   const step = async (what: string, commandArgs: readonly string[]): Promise<string | undefined> => {
     const result = await run(runtime.command, commandArgs, { timeoutMs: START_TIMEOUT_MS });
     if (!result.ok) {
@@ -104,33 +111,33 @@ export async function startEgressProxy(runtime: Runtime, run: RunProcess, reques
     return result.value.exitCode === 0 ? undefined : `could not ${what}: ${result.value.stderr.trim().split("\n")[0] ?? ""}`;
   };
 
-  await run(runtime.command, ["rm", "--force", EGRESS_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
+  await run(runtime.command, ["rm", "--force", name], { timeoutMs: START_TIMEOUT_MS });
   const started = await step("start the egress proxy", ["run", ...args.value]);
   if (started !== undefined) {
     return { ok: false, error: started };
   }
-  const connected = await step("connect the egress proxy to the outside", ["network", "connect", OUTBOUND_NETWORK[runtime.command], EGRESS_PROXY_NAME]);
-  const address = connected === undefined ? await addressOn(runtime, run, NETWORKS["egress-proxy"]) : undefined;
+  const connected = await step("connect the egress proxy to the outside", ["network", "connect", OUTBOUND_NETWORK[runtime.command], name]);
+  const address = connected === undefined ? await addressOn(runtime, run, NETWORKS["egress-proxy"], name) : undefined;
   if (connected !== undefined || address === undefined) {
     // A proxy without a way out, or that sandboxes cannot find, is useless and
     // must not stay around half-made.
-    await run(runtime.command, ["rm", "--force", EGRESS_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
+    await run(runtime.command, ["rm", "--force", name], { timeoutMs: START_TIMEOUT_MS });
     return { ok: false, error: connected ?? `could not find the egress proxy's address on ${NETWORKS["egress-proxy"]}` };
   }
   return { ok: true, value: { address } };
 }
 
-/** The proxy's IPv4 address on `network`, or undefined when there is none. */
-async function addressOn(runtime: Runtime, run: RunProcess, network: string): Promise<string | undefined> {
-  const inspected = await run(runtime.command, ["inspect", "--format", `{{(index .NetworkSettings.Networks "${network}").IPAddress}}`, EGRESS_PROXY_NAME], {
+/** The proxy `name`'s IPv4 address on `network`, or undefined when there is none. */
+async function addressOn(runtime: Runtime, run: RunProcess, network: string, name: string): Promise<string | undefined> {
+  const inspected = await run(runtime.command, ["inspect", "--format", `{{(index .NetworkSettings.Networks "${network}").IPAddress}}`, name], {
     timeoutMs: START_TIMEOUT_MS,
   });
   const address = inspected.ok && inspected.value.exitCode === 0 ? inspected.value.stdout.trim() : "";
   return isIP(address) === 4 ? address : undefined;
 }
 
-/** Stops and removes the proxy container. */
+/** Stops and removes the proxy container of `instance` (the self-tests' when absent). */
 export async function stopEgressProxy(runtime: Runtime, run: RunProcess, instance?: string): Promise<void> {
-  void instance;
-  await run(runtime.command, ["rm", "--force", EGRESS_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
+  if (instance !== undefined && !PROXY_INSTANCE.test(instance)) return;
+  await run(runtime.command, ["rm", "--force", proxyName(EGRESS_PROXY_NAME, instance)], { timeoutMs: START_TIMEOUT_MS });
 }

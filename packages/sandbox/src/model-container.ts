@@ -24,6 +24,18 @@ import type { Runtime } from "./runtime.js";
 /** The proxy container's name. */
 export const MODEL_PROXY_NAME = "greenwright-model-proxy";
 
+/**
+ * A watch process's own suffix for its proxies' names (proxyInstance):
+ * lower-case letters and digits only, so a name can never reach another
+ * container. Shared with the egress proxy.
+ */
+export const PROXY_INSTANCE = /^[a-z0-9]{1,16}$/;
+
+/** `base`, or `base-<instance>` for the proxies of one watch process. */
+export function proxyName(base: string, instance: string | undefined): string {
+  return instance === undefined ? base : `${base}-${instance}`;
+}
+
 /** The Podman secrets the proxy reads its key and admin secret from, and the variables they become. */
 const SECRETS = [
   { name: "greenwright-anthropic-key", variable: "GREENWRIGHT_ANTHROPIC_KEY", value: (request: ModelProxyRequest) => request.anthropicKey },
@@ -85,6 +97,9 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest, env
   if (!isPinnedImage(request.image)) {
     return { ok: false, error: `"${request.image}" is not an image pinned by digest (name@sha256:...)` };
   }
+  if (request.instance !== undefined && !PROXY_INSTANCE.test(request.instance)) {
+    return { ok: false, error: "a proxy's instance is 1 to 16 lower-case letters and digits" };
+  }
   if (!isMountSource(request.scripts)) {
     return { ok: false, error: "the proxy's scripts need an absolute path without commas, \"=\" or \".\" segments" };
   }
@@ -103,14 +118,14 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest, env
   // Where the key and the admin secret come from: never their values.
   const secrets =
     runtime.command === "podman"
-      ? SECRETS.flatMap((secret) => ["--secret", `${secret.name},type=env,target=${secret.variable}`])
+      ? SECRETS.flatMap((secret) => ["--secret", `${proxyName(secret.name, request.instance)},type=env,target=${secret.variable}`])
       : ["--env-file", envFile ?? ""];
   return {
     ok: true,
     value: [
       "--detach",
       "--name",
-      MODEL_PROXY_NAME,
+      proxyName(MODEL_PROXY_NAME, request.instance),
       ...hardeningArgs(PROXY_LIMITS),
       "--network",
       OUTBOUND_NETWORK[runtime.command],
@@ -140,22 +155,28 @@ export async function startModelProxy(runtime: Runtime, run: RunProcess, request
   if (!scripts.ok) {
     return { ok: false, error: scripts.error };
   }
+  // Checked before anything runs: the name goes into every command below.
+  if (request.instance !== undefined && !PROXY_INSTANCE.test(request.instance)) {
+    return { ok: false, error: "a proxy's instance is 1 to 16 lower-case letters and digits" };
+  }
+  const name = proxyName(MODEL_PROXY_NAME, request.instance);
   const exec = (commandArgs: readonly string[], input?: string) =>
     run(runtime.command, commandArgs, { timeoutMs: START_TIMEOUT_MS, ...(input === undefined ? {} : { input }) });
   const fail = async (error: string): Promise<ModelStartOutcome> => {
-    await stopModelProxy(runtime, run);
+    await stopModelProxy(runtime, run, request.instance);
     return { ok: false, error };
   };
 
-  await exec(["rm", "--force", MODEL_PROXY_NAME]);
+  await exec(["rm", "--force", name]);
   let started;
   if (runtime.command === "podman") {
     // Replaced on every start, so a changed key takes effect; the value goes on stdin.
     for (const secret of SECRETS) {
-      await exec(["secret", "rm", secret.name]);
-      const created = await exec(["secret", "create", secret.name, "-"], secret.value(request));
+      const secretName = proxyName(secret.name, request.instance);
+      await exec(["secret", "rm", secretName]);
+      const created = await exec(["secret", "create", secretName, "-"], secret.value(request));
       if (!created.ok || created.value.exitCode !== 0) {
-        return fail(`could not give the model proxy its ${secret.name}`);
+        return fail(`could not give the model proxy its ${secretName}`);
       }
     }
     const args = modelProxyArgs(runtime, { ...request, scripts: scripts.value });
@@ -183,19 +204,19 @@ export async function startModelProxy(runtime: Runtime, run: RunProcess, request
     // and with them the key.
     return fail("could not start the model proxy");
   }
-  const connected = await exec(["network", "connect", NETWORKS["model-proxy"], MODEL_PROXY_NAME]);
+  const connected = await exec(["network", "connect", NETWORKS["model-proxy"], name]);
   if (!connected.ok || connected.value.exitCode !== 0) {
     return fail(`could not connect the model proxy to ${NETWORKS["model-proxy"]}`);
   }
 
-  const inspected = await exec(["inspect", "--format", `{{(index .NetworkSettings.Networks "${NETWORKS["model-proxy"]}").IPAddress}}`, MODEL_PROXY_NAME]);
+  const inspected = await exec(["inspect", "--format", `{{(index .NetworkSettings.Networks "${NETWORKS["model-proxy"]}").IPAddress}}`, name]);
   const address = inspected.ok && inspected.value.exitCode === 0 ? inspected.value.stdout.trim() : "";
   if (isIP(address) !== 4) {
     return fail(`could not find the model proxy's address on ${NETWORKS["model-proxy"]}`);
   }
 
   // "podman port" prints where the admin port is published, e.g. 127.0.0.1:41234.
-  const published = await exec(["port", MODEL_PROXY_NAME, `${MODEL_ADMIN_PORT}/tcp`]);
+  const published = await exec(["port", name, `${MODEL_ADMIN_PORT}/tcp`]);
   const match = published.ok && published.value.exitCode === 0 ? /^127\.0\.0\.1:([0-9]{1,5})$/m.exec(published.value.stdout.trim()) : null;
   if (match === null) {
     return fail("could not find the model proxy's admin port on 127.0.0.1");
@@ -203,13 +224,13 @@ export async function startModelProxy(runtime: Runtime, run: RunProcess, request
   return { ok: true, value: { address, adminUrl: `http://127.0.0.1:${match[1]}` } };
 }
 
-/** Stops and removes the proxy container, and with Podman its secrets. */
+/** Stops and removes the proxy container of `instance` (the self-tests' when absent), and with Podman its secrets. */
 export async function stopModelProxy(runtime: Runtime, run: RunProcess, instance?: string): Promise<void> {
-  void instance;
-  await run(runtime.command, ["rm", "--force", MODEL_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
+  if (instance !== undefined && !PROXY_INSTANCE.test(instance)) return;
+  await run(runtime.command, ["rm", "--force", proxyName(MODEL_PROXY_NAME, instance)], { timeoutMs: START_TIMEOUT_MS });
   if (runtime.command === "podman") {
     for (const secret of SECRETS) {
-      await run(runtime.command, ["secret", "rm", secret.name], { timeoutMs: START_TIMEOUT_MS });
+      await run(runtime.command, ["secret", "rm", proxyName(secret.name, instance)], { timeoutMs: START_TIMEOUT_MS });
     }
   }
 }
