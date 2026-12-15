@@ -92,6 +92,9 @@ const TEST_ENV: Readonly<Record<string, string>> = {
 /** The longest a test run may take, for now; budgets.max_runtime_minutes bounds the whole issue. */
 const TEST_TIMEOUT_MINUTES = 20;
 
+/** Commands the test sandboxes do not have: Corepack would fetch them, and the sandboxes have no network. */
+const UNAVAILABLE_TOOLS: readonly string[] = ["pnpm", "pnpx", "corepack"];
+
 /** The most failing tests named; the rest are counted. */
 const MAX_NAMED = 20;
 /** The longest test name kept, after cleaning. */
@@ -107,6 +110,17 @@ export function testPlan(project: NodeProject, settings: TestSettings | undefine
   const report = settings?.tdd?.report ?? "junit";
   const configured = settings?.commands?.test;
   if (configured !== undefined && configured.length > 0) {
+    // The test sandboxes have Node.js, npm, npx and Yarn 1 (the Node.js
+    // image's own), and no network: a command that needs pnpm would only
+    // fail with "not found" when the tests run, which reads like broken
+    // tests. Said here instead, with what works.
+    const tool = configured[0] ?? "";
+    if (UNAVAILABLE_TOOLS.includes(tool)) {
+      return {
+        ok: false,
+        error: `commands.test in .greenwright/config.yml starts with "${tool}", which the test sandbox does not have and, without a network, cannot fetch: run the installed tools with npm or npx instead, such as [npx, vitest, run] or [npm, test]`,
+      };
+    }
     return { ok: true, value: { command: [...configured], report } };
   }
   if (!project.hasTestScript) {
