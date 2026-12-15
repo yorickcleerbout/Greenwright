@@ -35,6 +35,18 @@ describe("checkPhaseChanges: red", () => {
     ]);
   });
 
+  it("refuses a red commit whose new lines name a test file, as a test that reads the tests would; imports and unchanged lines stay allowed", () => {
+    const meta = write(
+      "src/cart.test.ts",
+      `${BEFORE["src/cart.test.ts"]}test('the old test is replaced', () => {\n  const source = readFileSync(new URL("./cart.test.ts", import.meta.url), "utf8");\n  assert.equal(source.includes("old"), false);\n});\n`,
+    );
+    expect(checkPhaseChanges("red", commit("test(red): x", meta), before, RULES)).toEqual([
+      'src/cart.test.ts: a test may not read test files ("./cart.test.ts"): when the spec replaces or removes an old test, change that test in this commit instead, and add no test that checks it',
+    ]);
+    const helper = write("src/discount.test.ts", 'import { cart } from "./fixtures.test.ts";\ntest(\'SAVE10\', () => expect(total(cart, "SAVE10")).toBe(45));\n');
+    expect(checkPhaseChanges("red", commit("test(red): x", helper), before, RULES)).toEqual([]);
+  });
+
   it("refuses production changes that change or remove lines, or delete a file: stubs only add", () => {
     const changed = write("src/cart.ts", "export function total(cart: Cart): number {\n  return cart.sum * 0.9;\n}\n");
     expect(checkPhaseChanges("red", commit("test(red): x", TEST, changed, { path: "src/old.ts", deleted: true }), before, RULES)).toEqual([
