@@ -121,7 +121,7 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
   if (values.log === undefined) {
     return { ok: true, value: options };
   }
-  // Absolute on any system ("/var/log/…", "C:\\Logs\\…", "\\\\server\\share\\…"), or in the home folder.
+  // Absolute on any system (/var/log/…, C:\Logs\…, \\server\share\…), or in the home folder.
   if (!(values.log.startsWith("~/") || isAbsolute(values.log) || win32.isAbsolute(values.log))) {
     return { ok: false, error: "--log takes an absolute path, or one starting with ~/ (a service's working folder is not yours to guess)" };
   }
