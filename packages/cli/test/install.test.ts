@@ -63,6 +63,9 @@ describe("installDependencies", () => {
     // program of their own, which /tmp (noexec) refuses to start. The folder stays outside node_modules,
     // the only part of /deps the tests see.
     expect(args).toContain("--env COREPACK_HOME=/deps/.corepack");
+    // Node.js's own fetch, which Corepack downloads pnpm with, ignores HTTPS_PROXY unless told to use it:
+    // without it, Corepack goes straight for the registry, which the sandbox's network cannot resolve.
+    expect(args).toContain("--env NODE_USE_ENV_PROXY=1");
   });
 
   it.each([
