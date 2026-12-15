@@ -460,6 +460,21 @@ describe("the build agent", () => {
     expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
   });
 
+  it("needs no green commit for a cycle whose red commit only removes an old test the spec replaces, and tells the reviewers", async () => {
+    // The cart's old test, removed: the run has no test left in that file, and nothing fails.
+    const REMOVED = { path: "src/cart.test.js", deleted: true };
+    const world = fakeWorld({
+      builder: [builderSays("test(red): remove the old total test the spec replaces", [REMOVED])],
+      reports: [junit(), "<testsuites><testsuite name=\"s\"></testsuite></testsuites>"],
+    });
+    await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+    expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red"]);
+    expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red"]);
+    expect(world.printed).toContain("    #7 build: cycle 1 needs no green commit: its test passes already");
+    expect(world.pulls[0]?.body).toContain("src/cart.test.js › total passed before this commit and is not in the run any more");
+  });
+
   describe("a green commit that changes tests", () => {
     /** The cart's old test, changed to what the spec now asks: SAVE10 off every total. */
     const CHANGED_TEST = { path: "src/cart.test.js", mode: "100644", content: "test('total', () => expect(total({ sum: 50 }, 'SAVE10')).toBe(45));\n" };
