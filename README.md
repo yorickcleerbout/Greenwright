@@ -27,7 +27,7 @@ It runs on your own machine, with your own API key, and is built so that a hosti
 
 The full design is in [ARCHITECTURE.md](ARCHITECTURE.md), the reasoning behind it in [docs/adr](docs/adr), and the threats it answers in [docs/threat-model.md](docs/threat-model.md).
 
-> **Status: pre-1.0.** Everything below works and is tested on Linux, macOS and Windows. Greenwright speaks to Anthropic's models and works on Node.js repositories today; other providers and ecosystems come after 1.0. From 1.0.0 on, [what stays stable](docs/compatibility.md) only changes in a major release.
+> **Status: 1.x.** Everything below works and is tested on Linux, macOS and Windows. Greenwright speaks to Anthropic's models and works on Node.js repositories today; other providers and ecosystems come later. [What stays stable](docs/compatibility.md) only changes in a major release.
 
 ## A full run
 
@@ -118,6 +118,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>] [--log <file>]` | Works on the issues that carry the label (default `wright`, every 60 seconds); `--log` also keeps every line, with its time, in a file |
 | `greenwright sandbox test`, `test-egress`, `test-model` | Proves on this machine that the sandbox, the egress proxy and the model proxy hold |
 | `greenwright --version` | Prints the version, for a bug report |
+| `--no-color` (with any command) | Prints without colours. Colours are only used in a terminal that shows them, never in a pipe, a file, a service's log or `--log`, and never with `NO_COLOR` set |
 
 On an issue or its pull request, people with the right access steer a run with comments:
 
