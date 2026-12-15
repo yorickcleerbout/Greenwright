@@ -63,7 +63,21 @@ export async function upsertStatusComment(
   run: string,
   status: Status,
   fetchImpl: typeof fetch = fetch,
+  record?: string,
 ): Promise<Result<{ readonly id: number; readonly created: boolean }>> {
+  void record;
   const text = statusText(status);
   return text.ok ? upsertMarkedComment(target, run, STATUS_STEP, text.value, fetchImpl) : text;
+}
+/**
+ * The record Greenwright keeps in the issue's status comment (see
+ * upsertStatusComment), or undefined when there is no status comment or it
+ * holds no record. Never throws.
+ *
+ * Stub: finds none.
+ */
+export async function findStatusRecord(target: StatusTarget, fetchImpl: typeof fetch = fetch): Promise<Result<string | undefined>> {
+  void target;
+  void fetchImpl;
+  return { ok: true, value: undefined };
 }

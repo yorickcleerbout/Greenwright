@@ -38,7 +38,7 @@ export { findMarker, findOwnMarker, renderMarker } from "./marker.js";
 export type { CommentLike, Marker } from "./marker.js";
 export { checkLabelTrust, findLabelActor, getRepoAccess } from "./trust.js";
 export type { LabelTrust, RepoAccess } from "./trust.js";
-export { findStatusComment, renderStatusComment, upsertStatusComment } from "./status-comment.js";
+export { findStatusComment, findStatusRecord, renderStatusComment, upsertStatusComment } from "./status-comment.js";
 export type { Status, StatusTarget } from "./status-comment.js";
 export { findMarkedComment, upsertMarkedComment } from "./marked-comment.js";
 export type { CommentTarget } from "./marked-comment.js";
