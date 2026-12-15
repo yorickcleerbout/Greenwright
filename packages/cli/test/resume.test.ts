@@ -56,3 +56,19 @@ describe("review fixes on the branch", () => {
     expect(lastPushedStep([...PLAN, commit("fix1.1.red"), commit("cycle3.red")], RUN, 3)).toBeUndefined();
   });
 });
+
+describe("adjust commits on the branch", () => {
+  it("follow their cycle's or fix's red commit, or another adjust, before its green; the build carries on with that green", () => {
+    const adjusted = [commit("cycle1.red"), commit("cycle1.adjust"), commit("cycle1.adjust"), commit("cycle1.green"), commit("cycle2.red"), commit("cycle2.adjust")];
+    expect(lastPushedStep(adjusted, RUN, 3)).toEqual({ cycle: 2, phase: "adjust" });
+    expect(lastPushedStep(adjusted.slice(0, 4), RUN, 3)).toEqual({ cycle: 1, phase: "green" });
+    expect(pushedFixRounds([...adjusted, commit("fix1.1.red"), commit("fix1.1.adjust"), commit("fix1.1.green")], RUN)).toBe(1);
+
+    // An adjust without its red, after its green, or of another cycle or fix:
+    expect(lastPushedStep([commit("cycle1.adjust")], RUN, 3)).toBeUndefined();
+    expect(lastPushedStep([commit("cycle1.red"), commit("cycle1.green"), commit("cycle1.adjust")], RUN, 3)).toBeUndefined();
+    expect(lastPushedStep([commit("cycle1.red"), commit("cycle2.adjust")], RUN, 3)).toBeUndefined();
+    expect(lastPushedStep([commit("cycle1.red"), commit("fix1.1.adjust")], RUN, 3)).toBeUndefined();
+    expect(lastPushedStep([commit("cycle1.red"), commit("fix1.1.red"), commit("fix1.2.adjust")], RUN, 3)).toBeUndefined();
+  });
+});

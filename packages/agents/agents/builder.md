@@ -23,8 +23,13 @@ follow how this project already works.
   Change no other production code. Never change production code to make a red test fail.
   If the test passes before any change, the behaviour is already there: keep the test and change no production code;
   the verifier accepts that, and the cycle needs no green commit. The message starts with "test(red): ".
+  If an existing test asks for behaviour the approved spec changes, change that test in this red commit
+  to expect the new behaviour, and add no production code to it: a red commit that changes only tests
+  may make an existing test fail, and the green commit must then make it pass.
 - green: write the least production code that makes the cycle's test pass while every other test keeps
-  passing. Do not change any test. The message starts with "feat(green): ", or "fix(green): " for a bug.
+  passing. Do not change tests; if an existing test the red commit left alone contradicts the approved
+  spec, change it to expect the spec's behaviour, and Greenwright commits that change first, on its own.
+  The message starts with "feat(green): ", or "fix(green): " for a bug.
 A review fix works the same way: its red test reproduces the problem the finding describes, failing on an
   assertion, and its green commit fixes it, so every bug a reviewer finds leaves a regression test behind.
   If the test passes before any change, the finding does not hold: keep the test, as for any red test.

@@ -362,6 +362,19 @@ describe("the build agent", () => {
       expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([["cycle1.green", HEAD]]);
     });
 
+    it("carries on with the green phase when the branch ends with an adjust commit, which green must make pass too", async () => {
+      const world = fakeWorld({
+        builder: [builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE])],
+        reports: [junit("fails"), junit("passes")],
+        branch: branch(SPEC_HASH, ["cycle1.red", "cycle1.adjust"], [RED_FILE.path]),
+        files: { [RED_FILE.path]: RED_FILE.content },
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["green"]);
+      expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([["cycle1.green", HEAD]]);
+    });
+
     const FINDING: PublishedFinding = { reviewer: "correctness", path: "src/cart.js", line: 1, title: "SAVE20 is ignored", detail: "Unknown codes must throw a RangeError." };
     const FIX_TEST = { path: "src/save20.test.js", mode: "100644", content: "test('SAVE20', () => expect(() => total({ sum: 50 }, 'SAVE20')).toThrow(RangeError));\n" };
     const FIX = { path: "src/cart.js", mode: "100644", content: "export const total = (cart, code) => { if (code !== 'SAVE10') throw new RangeError(code); return cart.sum * 0.9; };\n" };
@@ -445,6 +458,52 @@ describe("the build agent", () => {
     expect(world.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red", "red", "green"]);
     expect(String(dataOf(world.builderInputs[1]).feedback)).toMatch(/^The verifier refused the red commit:\n- a red commit must change a test file/);
     expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
+  });
+
+  describe("a green commit that changes tests", () => {
+    /** The cart's old test, changed to what the spec now asks: SAVE10 off every total. */
+    const CHANGED_TEST = { path: "src/cart.test.js", mode: "100644", content: "test('total', () => expect(total({ sum: 50 }, 'SAVE10')).toBe(45));\n" };
+    /** The run after the adjust commit: the cart's changed test fails, and so does SAVE10, still. */
+    const ADJUSTED = junit("fails").replace('<testcase classname="src/cart.test.js" name="total"/>', '<testcase classname="src/cart.test.js" name="total"><failure type="AssertionError" message="expected 50 to be 45"/></testcase>');
+
+    it("is pushed as an adjust commit with only its tests, verified to change what they expect, then as the green commit, and the reviewers are told", async () => {
+      const world = fakeWorld({
+        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE, CHANGED_TEST])],
+        reports: [junit(), junit("fails"), ADJUSTED, junit("passes")],
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(world.pushed.map((commit) => [commit.step, commit.manifest.message.split("\n")[0], commit.manifest.files.map((file) => file.path)])).toEqual([
+        ["cycle1.red", "test(red): SAVE10 takes 10% off", ["src/discount.test.js"]],
+        ["cycle1.adjust", "test(red): change the tests the approved spec contradicts", ["src/cart.test.js"]],
+        ["cycle1.green", "feat(green): SAVE10 takes 10% off", ["src/cart.js"]],
+      ]);
+      // The green commit ran on the workspace with the changed test, and made it pass.
+      expect(world.cartAtRuns.at(-1)).toBe(GREEN_FILE.content);
+      expect(world.printed).toContain("    #7 build: cycle 1's green commit changes tests (src/cart.test.js): pushing them first as an adjust commit");
+      expect(world.pulls[0]?.body).toContain(
+        "Cycle 1 \\(adjust\\): the green commit changed src/cart.test.js; those changes went first, in a commit that changes only tests, verified to keep the cycle's tests failing",
+      );
+      expect(world.pulls[0]?.body).toContain("Cycle 1 \\(adjust\\): src/cart.test.js › total passed before this commit and fails now");
+    });
+
+    it("is refused when its tests make the cycle's test pass, and the builder is told why", async () => {
+      const WEAKENED = { ...RED_FILE, content: "test('SAVE10', () => expect(true).toBe(true));\n" };
+      const world = fakeWorld({
+        builder: [
+          builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]),
+          builderSays("feat(green): SAVE10 takes 10% off", [WEAKENED]),
+          builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]),
+        ],
+        reports: [junit(), junit("fails"), junit("passes"), junit("passes")],
+      });
+      await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
+
+      expect(String(dataOf(world.builderInputs[2]).feedback)).toContain(
+        "the cycle's test src/discount.test.js › SAVE10 passes after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+      );
+      expect(world.pushed.map((commit) => commit.step)).toEqual(["cycle1.red", "cycle1.green"]);
+    });
   });
 
   it("fails the run when a phase is refused every time, and pushes nothing for it", async () => {

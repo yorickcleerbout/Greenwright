@@ -116,6 +116,8 @@ export interface PhaseRunContext {
   readonly cycleTests?: readonly string[];
   /** Red: whether the commit changes only tests (tdd.test_paths), and no production code. */
   readonly testOnly?: boolean;
+  /** Red, for a commit that changes a cycle's tests after its red one: the cycle's tests, which must still fail. */
+  readonly keepFailing?: readonly string[];
 }
 
 /** Problems refuse the commit; notes go to the builder and the reviewers. For red, `failing` names the cycle's new failing tests. */
@@ -132,7 +134,9 @@ export interface PhaseVerdict {
  *
  * - red: the cycle's test fails, on an assertion (a JUnit <failure>), not on
  *   an error such as a missing function; and every test that passed before
- *   still passes. A commit that changes only tests, whose new test passes,
+ *   still passes, unless the commit changes only tests: then an old test
+ *   that fails now expects something new, which green must make pass, and
+ *   the reviewers are told. A commit that changes only tests, whose new test passes,
  *   is accepted as `covered`: the behaviour is already there. Whether the failure looks like the plan's expected failure
  *   is a note for the builder and the reviewers, not a refusal: the plan's
  *   words are a model's description, not a pattern.
@@ -190,12 +194,33 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       const said = test.message === undefined ? "" : ` ("${test.message}")`;
       problems.push(`${test.name} ends in an error, not an assertion failure${said}: add a declaration-only stub so it fails on its assertion`);
     } else if (test.outcome === "failed") {
-      if (passedBefore.has(test.name)) {
-        problems.push(`${test.name} passed before this commit and fails now: a red commit may not break existing tests`);
+      if (passedBefore.has(test.name) && context.testOnly !== true) {
+        problems.push(
+          `${test.name} passed before this commit and fails now: a red commit may not break existing tests (when the approved spec changes what that test expects, change it in a commit that changes only tests)`,
+        );
       } else {
+        // A commit that changes only tests cannot have broken the code under
+        // test: what the old test expects changed. That is how a spec that
+        // changes existing behaviour is built test first (the old test now
+        // states the new behaviour, and green must make it pass), and it is
+        // what reviewers most need to see, so it is always noted.
+        if (passedBefore.has(test.name)) {
+          notes.push(
+            `${test.name} passed before this commit and fails now: the commit changes only tests, so what that test expects changed, which the approved spec must call for`,
+          );
+        }
         failing.push(test);
       }
     }
+  }
+  // A commit that changes a cycle's tests after its red one: those tests
+  // still fail. Changing a test is how a spec that changes behaviour is
+  // built, never how a test is made to pass.
+  for (const name of context.keepFailing ?? []) {
+    const outcome = tests.find((test) => test.name === name)?.outcome;
+    if (outcome === "failed" || outcome === "errored") continue;
+    const now = outcome === undefined ? "is not in the run" : outcome === "skipped" ? "is skipped" : "passes";
+    problems.push(`the cycle's test ${name} ${now} after this commit, which changes only tests: a test is made to pass by production code, not by changing it`);
   }
   // A new test that passes in a run that passes, in a commit that changes
   // only tests: the behaviour is already there (an earlier cycle's green

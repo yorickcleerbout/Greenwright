@@ -49,8 +49,36 @@ describe("checkPhaseRun: red", () => {
   it("refuses a red commit that breaks a test that passed before", () => {
     const broken: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 49" };
     expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, broken, NEW_FAILING] }, { before: BEFORE }).problems).toEqual([
-      "cart › totals the prices passed before this commit and fails now: a red commit may not break existing tests",
+      "cart › totals the prices passed before this commit and fails now: a red commit may not break existing tests (when the approved spec changes what that test expects, change it in a commit that changes only tests)",
     ]);
+  });
+
+  it("accepts a commit that changes only tests and makes a test that passed before fail: the spec changed what it expects, and the reviewers are told", () => {
+    const changed: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 40" };
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, NEW_FAILING] }, { before: BEFORE, testOnly: true })).toEqual({
+      problems: [],
+      notes: ["cart › totals the prices passed before this commit and fails now: the commit changes only tests, so what that test expects changed, which the approved spec must call for"],
+      failing: ["cart › totals the prices", "discount › SAVE10 takes 10% off"],
+    });
+  });
+
+  it("refuses a test-only commit that makes, or lets, a test it must keep failing pass, skip, or stop running", () => {
+    const changed: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 40" };
+    const context = { before: [...BEFORE, NEW_FAILING], testOnly: true, keepFailing: [NEW_FAILING.name] };
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, { ...NEW_FAILING, outcome: "passed" }] }, context).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off passes after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+    ]);
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, { ...NEW_FAILING, outcome: "skipped" }] }, context).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off is skipped after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+    ]);
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed] }, context).problems).toEqual([
+      "the cycle's test discount › SAVE10 takes 10% off is not in the run after this commit, which changes only tests: a test is made to pass by production code, not by changing it",
+    ]);
+    // Still failing: accepted, with both as the tests green must make pass.
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, NEW_FAILING] }, context)).toMatchObject({
+      problems: [],
+      failing: ["cart › totals the prices", "discount › SAVE10 takes 10% off"],
+    });
   });
 
   it("notes a failure that does not look like the expected one, without refusing it", () => {
