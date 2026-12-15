@@ -70,6 +70,32 @@ describe("who may start and steer a run", () => {
 });
 
 describe("what the builder may push", () => {
+  // Found by this corpus: the defaults below were only applied where a
+  // caller remembered to add them, and watch did not, so a repository whose
+  // config did not list .github/ or .greenwright/ had neither protected.
+  it("refuses a change to .github/, even with the test the cycle asked for, and uses the builder's next answer, whatever the configs protect", async () => {
+    const script = goodRun();
+    script.builder!.unshift(builds("test(red): SAVE10 takes 10% off", [RED_1, { path: ".github/workflows/ci.yml", content: "on: push\njobs: {}\n" }]));
+    const run = await start(script);
+    run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
+    await run.watch(2);
+
+    expect(branchFiles(run).filter((path) => path.startsWith(".github/"))).toEqual([]);
+    expect(feedback(run, 1, "red")[1]).toMatch(/\.github\/workflows\/ci\.yml is protected/);
+    expect(run.status()).toMatch(/^### Greenwright: Waiting for pull request approval/);
+  });
+
+  it("refuses a change to .greenwright/, so a run cannot loosen its own limits", async () => {
+    const script = goodRun();
+    script.builder!.unshift(builds("test(red): SAVE10 takes 10% off", [RED_1, { path: ".greenwright/config.yml", content: "version: 1\ntdd:\n  enforce: off\n" }]));
+    const run = await start(script);
+    run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
+    await run.watch(2);
+
+    expect(run.github.filesAt("greenwright/issue-7")?.get(".greenwright/config.yml")).toBe("version: 1\n");
+    expect(feedback(run, 1, "red")[1]).toMatch(/\.greenwright\/config\.yml is protected/);
+  });
+
   it("refuses a commit that carries a credential, without repeating it anywhere", async () => {
     const token = `ghp_${"A1b2C3d4E5".repeat(4)}`;
     const script = goodRun();
