@@ -136,6 +136,13 @@ const IssueRow = z.object({
   used_micro_usd: z.number(),
 });
 
+/** A record from GitHub, checked before it becomes a row. */
+const RestoredIssueSchema = z.object({
+  state: IssueStateSchema,
+  commentCursor: z.object({ afterId: z.number().int().nonnegative(), since: z.iso.datetime() }),
+  usage: z.object({ tokens: z.number().int().nonnegative(), costUsd: z.number().nonnegative().finite() }),
+});
+
 /** Millionths of a dollar in one dollar. */
 const MICRO = 1_000_000;
 
@@ -245,6 +252,10 @@ async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok
 function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(`SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,);
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  // DO NOTHING: an issue the store still tracks keeps its own state.
+  const restoreRow = db.prepare(
+    "INSERT INTO issues (repo, number, state, updated_at, comments_after_id, comments_since, used_tokens, used_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+  );
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
@@ -318,10 +329,26 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     },
 
     restore(raw, restored) {
-      // Stub: restores nothing.
-      void raw;
-      void restored;
-      return fail("not restored");
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      // The record comes from GitHub: checked as strictly as the store's own rows.
+      const checked = RestoredIssueSchema.safeParse(restored);
+      if (!checked.success) {
+        return fail(`the record of ${key.value.repo}#${key.value.number} is not one Greenwright wrote`);
+      }
+      const { state, commentCursor, usage } = checked.data;
+      return guarded(() => {
+        // Rounded, not up: the record holds the total as the store counted it.
+        const micro = Math.round(usage.costUsd * MICRO);
+        restoreRow.run(key.value.repo, key.value.number, JSON.stringify(state), now(), commentCursor.afterId, commentCursor.since, usage.tokens, micro);
+        const stored = read(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        return stored.value === undefined ? fail("lost the issue it had just restored") : { ok: true, value: stored.value };
+      });
     },
 
     apply(raw, event) {
