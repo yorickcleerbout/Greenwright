@@ -29,6 +29,18 @@ describe("runCli", () => {
     expect(printed.join("\n")).toContain("greenwright init --user");
   });
 
+  it.each([[["--version"]], [["-v"]], [["version"]]])("prints the version for %j, and nothing else", async (args) => {
+    const { deps, printed } = recordingDeps();
+    expect(await runCli(args, { ...deps, version: "greenwright 0.26.0" })).toBe(0);
+    expect(printed).toEqual(["greenwright 0.26.0"]);
+  });
+
+  it("lists --version in the usage", async () => {
+    const { deps, printed } = recordingDeps();
+    await runCli(["help"], deps);
+    expect(printed.join("\n")).toContain("greenwright --version");
+  });
+
   it("refuses an unknown command with exit code 2", async () => {
     const { deps, printed } = recordingDeps();
     expect(await runCli(["deploy"], deps)).toBe(2);

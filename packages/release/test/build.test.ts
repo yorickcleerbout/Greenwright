@@ -63,6 +63,14 @@ describe("buildPackage", () => {
     expect(run.code).toBe(2);
   });
 
+  it("prints the version it was built as", async () => {
+    expect(built).toMatchObject({ ok: true });
+    const stdout = await new Promise<string>((resolve) => {
+      execFile(process.execPath, [join(out, "bin", "greenwright.mjs"), "--version"], { cwd: scratch }, (_error, output) => resolve(output));
+    });
+    expect(stdout.trim()).toBe("greenwright 0.26.0");
+  });
+
   it("finds the agents' instructions and the proxies' scripts from their new places", async () => {
     expect(built).toMatchObject({ ok: true });
     const agents = await import(pathToFileURL(join(out, "lib", "agents", "src", "index.js")).href);
