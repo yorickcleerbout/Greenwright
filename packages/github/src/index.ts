@@ -65,3 +65,5 @@ export { GITHUB_RETRIES, withGitHubRetries } from "./retry.js";
 export type { GitHubRetryOptions } from "./retry.js";
 export { MAX_PAGES, PER_PAGE, readPages } from "./pages.js";
 export type { Pages } from "./pages.js";
+export { readBranchRules } from "./branch-rules.js";
+export type { BranchRules, RequiredCheck } from "./branch-rules.js";
