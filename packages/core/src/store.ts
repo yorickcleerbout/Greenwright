@@ -31,6 +31,13 @@ export interface StoredIssue {
   readonly usage: Usage;
 }
 
+/** What Greenwright's record of an issue on GitHub says, for Store.restore. */
+export interface RestoredIssue {
+  readonly state: IssueState;
+  readonly commentCursor: CommentCursor;
+  readonly usage: Usage;
+}
+
 /** Tokens and money used by AI models, as the model proxy counts them. */
 export interface Usage {
   readonly tokens: number;
@@ -59,6 +66,12 @@ export interface Store {
   get(key: IssueKey): StoreResult<StoredIssue | undefined>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
   track(key: IssueKey): StoreResult<StoredIssue>;
+  /**
+   * Tracks an issue the store has lost, where its record on GitHub says it
+   * was: its state, its comment cursor and what it has used. An issue that is
+   * already tracked is left as it is: the store's own state wins.
+   */
+  restore(key: IssueKey, restored: RestoredIssue): StoreResult<StoredIssue>;
   /** Applies an event through the state machine and saves the result, all or nothing. */
   apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
     /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
@@ -302,6 +315,13 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         }
         return stored.value === undefined ? fail("lost the issue it had just tracked") : { ok: true, value: stored.value };
       });
+    },
+
+    restore(raw, restored) {
+      // Stub: restores nothing.
+      void raw;
+      void restored;
+      return fail("not restored");
     },
 
     apply(raw, event) {

@@ -372,6 +372,41 @@ describe("openStore", () => {
     });
   });
 
+  describe("restore", () => {
+    const RESTORED = {
+      state: { kind: "awaiting-spec-approval", specHash: "3f9c2e1a7b4d" },
+      commentCursor: { afterId: 912, since: "2026-12-14T20:15:00.000Z" },
+      usage: { tokens: 87588, costUsd: 0.019 },
+    } as const;
+
+    it("tracks a lost issue where its record says it was, leaves a tracked one alone, and refuses a record that is not one", async () => {
+      const store = await mustOpen(":memory:");
+      expect(store.restore(SHOP_7, RESTORED)).toMatchObject({ ok: true, value: { repo: "acme/shop", number: 7, ...RESTORED } });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: RESTORED });
+      // Usage keeps adding up from there.
+      expect(store.addUsage(SHOP_7, { tokens: 12, costUsd: 0.001 })).toEqual({ ok: true, value: { tokens: 87600, costUsd: 0.02 } });
+
+      // An issue the store tracks keeps its own state: the store wins.
+      const SHOP_8 = { repo: "acme/shop", number: 8 };
+      store.track(SHOP_8);
+      store.restore(SHOP_8, RESTORED);
+      expect(store.get(SHOP_8)).toMatchObject({ ok: true, value: { state: { kind: "intake" }, usage: { tokens: 0 } } });
+
+      const SHOP_9 = { repo: "acme/shop", number: 9 };
+      for (const broken of [
+        { ...RESTORED, state: { kind: "deploying" } },
+        { ...RESTORED, usage: { tokens: -1, costUsd: 0 } },
+        { ...RESTORED, usage: { tokens: 1, costUsd: Number.NaN } },
+        { ...RESTORED, commentCursor: { afterId: -1, since: RESTORED.commentCursor.since } },
+        { ...RESTORED, commentCursor: { afterId: 1, since: "yesterday" } },
+      ]) {
+        expect(store.restore(SHOP_9, broken as never)).toMatchObject({ ok: false });
+        expect(store.get(SHOP_9)).toEqual({ ok: true, value: undefined });
+      }
+      store.close();
+    });
+  });
+
     describe("usage", () => {
     it("adds what each agent run used to the issue's total", async () => {
       const store = await mustOpen(":memory:");
