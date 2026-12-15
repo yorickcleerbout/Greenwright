@@ -68,8 +68,14 @@ export function parseCheckArgs(args: readonly string[]): Result<CheckOptions> {
 const MIN_INTERVAL_SECONDS = 10;
 const MAX_INTERVAL_SECONDS = 60 * 60;
 
+/** What `greenwright watch` was asked to do: watch's options, and where to keep a log. */
+export interface WatchCommand extends WatchOptions {
+  /** A file to append every line to, with its time: an absolute path, or one starting with `~/`. */
+  readonly log?: string;
+}
+
 /** Reads `greenwright watch --repo owner/name [--label wright] [--interval 60]`. Never throws. */
-export function parseWatchArgs(args: readonly string[]): Result<WatchOptions> {
+export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
   let values: { repo?: string | undefined; label?: string | undefined; interval?: string | undefined };
   try {
     ({ values } = parseArgs({
