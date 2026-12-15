@@ -172,7 +172,7 @@ Read the proposed config, change what you like (every key is in [the configurati
 
 **The label.** Create a label called `wright` in the repository (Issues, Labels, New label). Only people with triage access or more can add labels, and Greenwright checks who added it.
 
-**A ruleset (recommended).** In the repository's settings, add a ruleset for the default branch that requires a pull request with one approval and the status checks `greenwright / tdd`, `greenwright / review: correctness` and `greenwright / review: tests`, with the App as their source. Then nothing Greenwright builds can be merged without them, or without a human.
+**A ruleset (recommended).** In the repository's settings, add a ruleset for the default branch that requires a pull request with one approval and the status checks `greenwright / tdd`, `greenwright / review: correctness` and `greenwright / review: tests`, with the App as their source. Then nothing Greenwright builds can be merged without them, or without a human. `greenwright check --repo <owner/name>` then shows a `✓` line for each, and a `!` line with what to fix for any that is missing.
 
 ## 8. Your first run
 
