@@ -74,11 +74,11 @@ describe("buildPhase", () => {
     expect(await outcome).toMatchObject({ ok: false, error: expect.stringMatching(/^the builder's changes cannot be committed: files\.0\.path: /) });
   });
 
-  it("refuses an answer that cannot be used, such as a message for another phase", async () => {
-    const { outcome } = build(loopOutput("feat(green): SAVE10 takes 10% off", [TEST_FILE]));
-    expect(await outcome).toEqual({
-      ok: false,
-      error: 'the builder\'s answer cannot be used: the commit message of a red phase must start with "test(red): "',
+  it("refuses an answer that cannot be used, such as an empty message, and gives a message for another phase this phase's prefix", async () => {
+    expect(await build(loopOutput("", [TEST_FILE])).outcome).toEqual({ ok: false, error: expect.stringMatching(/^the builder's answer cannot be used: .*at message/) });
+    expect(await build(loopOutput("feat(green): SAVE10 takes 10% off", [TEST_FILE])).outcome).toMatchObject({
+      ok: true,
+      value: { manifest: { message: "test(red): SAVE10 takes 10% off" } },
     });
   });
 
