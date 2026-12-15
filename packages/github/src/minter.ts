@@ -6,7 +6,8 @@ import type { MintToken } from "./token-store.js";
 
 /** What identifies the App: its ID and its private key (PEM text). */
 export interface AppCredentials {
-  readonly appId: number;
+  /** The client ID ("Iv…"), or the App ID (appIssuer). */
+  readonly appId: number | string;
   readonly privateKey: string;
 }
 

@@ -101,7 +101,7 @@ export async function runInit(options: InitOptions, deps: InitDeps): Promise<num
 
   const config = await writeNewHostConfig(
     DEFAULT_HOST_CONFIG_PATH,
-    renderHostConfig({ appId: app.id, privateKeyPath: keyPath }),
+    renderHostConfig({ appId: app.id, clientId: app.client_id, privateKeyPath: keyPath }),
     { home: deps.home },
   );
   if (!config.ok) {

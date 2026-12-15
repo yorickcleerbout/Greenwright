@@ -1,6 +1,6 @@
 // `greenwright check`: is this machine set up correctly? Reads the host config
 // and the private key with all their checks, then asks GitHub "which App am I?".
-import { DEFAULT_HOST_CONFIG_PATH, privateKeyPathFrom, readHostConfig, readPrivateKey } from "@greenwright/config";
+import { DEFAULT_HOST_CONFIG_PATH, appIssuer, privateKeyPathFrom, readHostConfig, readPrivateKey } from "@greenwright/config";
 import { callGitHub, createAppJwt, createInstallationToken, getApp, getRepoInstallation, readBranchRules, type BranchRules } from "@greenwright/github";
 import type { InitDeps } from "./init.js";
 import type { CheckOptions } from "./args.js";
@@ -31,7 +31,7 @@ export async function runCheck(deps: CheckDeps, options: CheckOptions = {}): Pro
   }
   print(`✓ Private key ${keyPath} is readable by its owner only`);
 
-  const jwt = createAppJwt(config.value.github.app_id, key.value);
+  const jwt = createAppJwt(appIssuer(config.value.github), key.value);
   if (!jwt.ok) {
     print(`✗ Private key: ${jwt.error}`);
     return 1;

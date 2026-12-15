@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import {
+  appIssuer,
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_STORE_PATH,
   agentModel,
@@ -140,7 +141,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     return 1;
   }
   const hostConfig = config.value;
-  const appId = hostConfig.github.app_id;
+  // The client ID when the config has it (appIssuer), as GitHub recommends.
+  const appId = appIssuer(hostConfig.github);
   const keyPath = privateKeyPathFrom(deps.env, config.value.github.private_key_path);
   const key = await readPrivateKey(keyPath, { home: deps.home });
   if (!key.ok) {
