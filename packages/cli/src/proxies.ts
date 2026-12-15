@@ -2,6 +2,7 @@
 // install sandboxes reach package registries, and the model proxy, through
 // which agents reach their models with a run token instead of the API key.
 // Started once when watch starts, stopped when it ends.
+import type { RepoRef } from "@greenwright/github";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,6 +36,18 @@ export interface ProxiesRequest {
   readonly image: string;
   readonly anthropicKey: string;
   readonly prices: Readonly<Record<string, ModelPrice>>;
+  /** Which watch process the proxies belong to (proxyInstance), in their names. */
+  readonly instance?: string;
+}
+
+/**
+ * The suffix for the proxies of the watch process serving `repo`.
+ *
+ * Stub: none.
+ */
+export function proxyInstance(repo: RepoRef): string {
+  void repo;
+  return "";
 }
 
 /** Both proxies, running. */

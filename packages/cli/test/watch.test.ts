@@ -8,7 +8,7 @@ import { createStubAgents, openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AdminClient, Grant } from "@greenwright/proxy";
 import { describeRuntime, hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
-import type { ProxiesRequest, RunningProxies } from "../src/proxies.js";
+import { proxyInstance, type ProxiesRequest, type RunningProxies } from "../src/proxies.js";
 import { CONFIG_CHECK_POLLS, runWatch, type WatchDeps } from "../src/watch.js";
 
 /** A fresh RSA key for this test run, in memory. */
@@ -752,6 +752,8 @@ agents:
           image: NODE,
           anthropicKey: API_KEY,
           prices: { "claude-haiku-5-5": { inputPerMillion: 0.1, outputPerMillion: 0.5, cacheWritePerMillion: 0.2, cacheReadPerMillion: 0.01 } },
+          // Its own proxies: a watch process for another repository never replaces them.
+          instance: proxyInstance(OPTIONS.repo),
         },
       ]);
       expect(world.printed).toContain(`✓ Model proxy and egress proxy running (${describeRuntime({ command: "podman", platform: process.platform })})`);
