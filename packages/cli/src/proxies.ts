@@ -3,7 +3,7 @@
 // which agents reach their models with a run token instead of the API key.
 // Started once when watch starts, stopped when it ends.
 import type { RepoRef } from "@greenwright/github";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,13 +41,15 @@ export interface ProxiesRequest {
 }
 
 /**
- * The suffix for the proxies of the watch process serving `repo`.
- *
- * Stub: none.
+ * The suffix for the proxies of the watch process serving `repo`: ten hex
+ * characters of a hash of its name, in lower case as GitHub ignores case.
+ * One per repository, so watch processes for two repositories never replace
+ * each other's proxies (the second used to remove the first's, which then
+ * failed with "the model proxy's admin server could not be reached"), while
+ * a restarted process for the same repository still clears its own leftovers.
  */
 export function proxyInstance(repo: RepoRef): string {
-  void repo;
-  return "";
+  return createHash("sha256").update(`${repo.owner}/${repo.name}`.toLowerCase()).digest("hex").slice(0, 10);
 }
 
 /** Both proxies, running. */
@@ -98,8 +100,8 @@ export async function startProxies(deps: ProxiesDeps, request: ProxiesRequest): 
   let egressStarted = false;
   let modelStarted = false;
   const stopAll = async () => {
-    if (modelStarted) await stopModelProxy(runtime.value, run);
-    if (egressStarted) await stopEgressProxy(runtime.value, run);
+    if (modelStarted) await stopModelProxy(runtime.value, run, request.instance);
+    if (egressStarted) await stopEgressProxy(runtime.value, run, request.instance);
     modelStarted = false;
     egressStarted = false;
     await removeScratch();
@@ -115,7 +117,8 @@ export async function startProxies(deps: ProxiesDeps, request: ProxiesRequest): 
       return { ok: false, error: written.error };
     }
 
-    const egress = await startEgressProxy(runtime.value, run, { image: request.image, scripts: egressScripts, allowlist: DEFAULT_REGISTRIES });
+    const instance = request.instance === undefined ? {} : { instance: request.instance };
+    const egress = await startEgressProxy(runtime.value, run, { image: request.image, scripts: egressScripts, allowlist: DEFAULT_REGISTRIES, ...instance });
     if (!egress.ok) {
       await stopAll();
       return egress;
@@ -130,6 +133,7 @@ export async function startProxies(deps: ProxiesDeps, request: ProxiesRequest): 
       anthropicKey: request.anthropicKey,
       adminSecret,
       prices: request.prices,
+      ...instance,
     });
     if (!model.ok) {
       await stopAll();
