@@ -38,10 +38,11 @@ describe("runCli", () => {
     expect(printed).toEqual(["greenwright 0.26.0"]);
   });
 
-  it("lists --version in the usage", async () => {
+  it("lists --version, and --no-color for every command, in the usage", async () => {
     const { deps, printed } = recordingDeps();
     await runCli(["help"], deps);
     expect(printed.join("\n")).toContain("greenwright --version");
+    expect(printed.join("\n")).toContain("  --no-color (with any command)                 print without colours");
   });
 
   it("writes what watch prints to the log given with --log, as well as to the terminal", async () => {
