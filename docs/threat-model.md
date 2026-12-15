@@ -79,7 +79,7 @@ This document lists what Greenwright protects, who might attack it, where the tr
 
 | ID | Threat | Mitigations (enforced by) | Residual risk |
 |---|---|---|---|
-| T14 | Agent modifies workflows, Greenwright config, CODEOWNERS or other protected files | Diff policy protected paths (policy engine); App lacks Workflows permission (GitHub) | Repo-specific sensitive paths must be added to `policy.protected_paths` |
+| T14 | Agent modifies workflows, Greenwright config, CODEOWNERS or other protected files | Diff policy protected paths (policy engine), the defaults always added by `checkManifest` itself (Step 27: until then `watch` passed only the configs' lists, so a repository whose config listed none had none protected; found by the hostile-input replays); App lacks Workflows permission (GitHub) | Repo-specific sensitive paths must be added to `policy.protected_paths` |
 | T15 | Agent commits secrets | Secret scanning on all manifests before commit (policy engine) | Secrets that do not match any rule |
 | T16 | Config tampering via a PR or a preset to loosen limits | Config and skills read from the default branch only, pinned per run; presets must be SHA-pinned and from trusted sources; tighten-only merge (policy engine, ADR-0006) | A maintainer can loosen repo config within host maximums, by design |
 | T17 | Exposure of target-repo CI secrets through agent-written code in Greenwright PRs | `doctor` audits workflows for secrets on PR triggers and `pull_request_target`; setup guide requires environments with required reviewers for secret-bearing jobs | **Owned by the repo owner.** Greenwright cannot fully prevent this; it is the most important item in the setup guide |
@@ -112,6 +112,7 @@ This document lists what Greenwright protects, who might attack it, where the tr
 
 ## 6. Keeping this document current
 
-- Every new feature PR to Greenwright states which threats it affects and adds or updates eval cases in the adversarial corpus for injection-related threats.
+- Every new feature PR to Greenwright states which threats it affects and adds or updates cases in the hostile-input replays (`packages/cli/test/e2e/hostile.test.ts`) for the threats it touches.
+- The hostile-input replays (Step 27) run end to end in CI with scripted agents that do what a successful prompt injection would make them do, so they test the gates, not a model (T1, T2): a label or an approval from someone without the access (T3, T4), an approval for another spec's hash (T5), a forged status record (T32), changes to `.github/` and `.greenwright/` (T14), a credential in a commit (T15), a green commit that weakens its test or breaks an earlier one (T13), paths out of the repository or into `.git`, a file of more than a million characters, a marker in an agent's words, and the API key in any container's command line or input (T11).
 - Residual risks are reviewed before each minor release.
 - Security reports received through private vulnerability reporting are mapped to a threat ID, or a new one is added.
