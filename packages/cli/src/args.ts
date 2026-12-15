@@ -1,4 +1,5 @@
 // Reading the arguments of `greenwright init`.
+import { isAbsolute, win32 } from "node:path";
 import { parseArgs } from "node:util";
 import { isGitHubLogin, isLabelName, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
 import type { WatchOptions } from "./watch.js";
@@ -76,7 +77,7 @@ export interface WatchCommand extends WatchOptions {
 
 /** Reads `greenwright watch --repo owner/name [--label wright] [--interval 60]`. Never throws. */
 export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
-  let values: { repo?: string | undefined; label?: string | undefined; interval?: string | undefined };
+  let values: { repo?: string | undefined; label?: string | undefined; interval?: string | undefined; log?: string | undefined };
   try {
     ({ values } = parseArgs({
       args: [...args],
@@ -84,6 +85,7 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
         repo: { type: "string" },
         label: { type: "string", default: "wright" },
         interval: { type: "string", default: "60" },
+        log: { type: "string" },
       },
       strict: true,
       allowPositionals: false,
@@ -115,7 +117,15 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
     };
   }
 
-  return { ok: true, value: { repo: repo.value, label, intervalMs: seconds * 1000 } };
+  const options = { repo: repo.value, label, intervalMs: seconds * 1000 };
+  if (values.log === undefined) {
+    return { ok: true, value: options };
+  }
+  // Absolute on any system ("/var/log/…", "C:\\Logs\\…", "\\\\server\\share\\…"), or in the home folder.
+  if (!(values.log.startsWith("~/") || isAbsolute(values.log) || win32.isAbsolute(values.log))) {
+    return { ok: false, error: "--log takes an absolute path, or one starting with ~/ (a service's working folder is not yours to guess)" };
+  }
+  return { ok: true, value: { ...options, log: values.log } };
 }
 
 /** Reads `greenwright repo add <owner/name>` (the words after "repo"). Never throws. */
