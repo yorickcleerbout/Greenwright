@@ -104,7 +104,7 @@ greenwright doctor                            # checks the whole setup
 greenwright watch --repo <owner/name>         # works on labelled issues
 ```
 
-You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain.
+You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain. To keep it running for good, see [running as a service](docs/running-as-a-service.md) (systemd, launchd, Task Scheduler).
 
 ## Commands
 
@@ -114,7 +114,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright check [--repo <owner/name>]` | Checks the App on GitHub, and that it can act on a repository |
 | `greenwright repo add <owner/name>` | Checks a repository's config, or proposes one in a pull request, and lists the repository on this machine |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
-| `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>]` | Works on the issues that carry the label (default `wright`, every 60 seconds) |
+| `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>] [--log <file>]` | Works on the issues that carry the label (default `wright`, every 60 seconds); `--log` also keeps every line, with its time, in a file |
 | `greenwright sandbox test`, `test-egress`, `test-model` | Proves on this machine that the sandbox, the egress proxy and the model proxy hold |
 | `greenwright --version` | Prints the version, for a bug report |
 
