@@ -1,0 +1,21 @@
+name: Feature request
+description: Something Greenwright should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: An idea
+      description: How Greenwright could help. Rough is fine.
+  - type: textarea
+    id: safety
+    attributes:
+      label: Who could misuse it
+      description: Greenwright runs agents on text strangers can write. If this feature changed what an agent, an issue author or a commenter can do, how would you keep it safe?

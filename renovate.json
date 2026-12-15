@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates for Greenwright: exact versions, Actions pinned by digest, a week's wait before a new release is proposed, and a DCO sign-off on every commit, which CI requires.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":dependencyDashboard"],
+  "rangeStrategy": "pin",
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "schedule": ["before 6am on monday"],
+  "timezone": "Europe/Brussels",
+  "prConcurrentLimit": 5,
+  "commitMessagePrefix": "build(deps):",
+  "commitMessageAction": "update",
+  "commitBody": "Signed-off-by: {{{gitAuthor}}}",
+  "labels": ["dependencies"],
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on the first day of the month"] },
+  "packageRules": [
+    {
+      "description": "Minor and patch updates of npm packages and Actions together, in one pull request a week.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "minor and patch updates"
+    },
+    {
+      "description": "Node.js itself moves only with a decision, never by a bot: engines and .nvmrc stay as they are.",
+      "matchDepNames": ["node"],
+      "enabled": false
+    }
+  ]
+}
