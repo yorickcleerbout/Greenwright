@@ -52,7 +52,11 @@ const USAGE = [
   "  greenwright sandbox test-model --image <node-image@sha256:...>",
   "        [--model <name>] [--input-price <usd> --output-price <usd>]",
   "                                                check that the model proxy holds",
+  "  greenwright --version                         print the version, for a bug report",
 ].join("\n");
+
+/** What every spelling of the version request looks like; all three are common. */
+const VERSION_ARGS = new Set(["--version", "-v", "version"]);
 
 /**
  * Runs the command line `args` and returns the process exit code:
@@ -61,6 +65,12 @@ const USAGE = [
 export async function runCli(args: readonly string[], given: CliDeps): Promise<number> {
   const deps = commandDeps(given);
   const [command, ...rest] = args;
+
+  if (command !== undefined && VERSION_ARGS.has(command)) {
+    // Without a version (a test, or a caller that did not read it), say so.
+    deps.print(given.version ?? "greenwright (version unknown)");
+    return 0;
+  }
 
   if (command === "init") {
     const options = parseInitArgs(rest);
