@@ -40,6 +40,7 @@ Written by `greenwright init`, readable by its owner only. Every section is requ
 | `version` | `1` | **Required.** The version of this file's format. |
 | `github` | section | **Required.** The GitHub App this machine acts as. `greenwright init` writes this section. |
 | `github.app_id` | whole number above 0 | **Required.** The App's ID, from its settings page on GitHub. |
+| `github.client_id` | text | The App's client ID (`Iv…`), from its settings page on GitHub. It names the App when Greenwright signs in as it, as GitHub recommends; without it, the App ID does, which GitHub also accepts. `init` writes it. |
 | `github.private_key_path` | text | **Required.** The App's private key: an absolute path or one starting with `~/`, readable by its owner only. `GREENWRIGHT_PRIVATE_KEY_PATH` overrides it. |
 | `limits` | section | **Required.** The ceiling for every repository this machine serves. A repository's config can only lower these. |
 | `limits.max_tokens_per_issue` | whole number above 0 | **Required.** Tokens sent to and received from AI models for one issue, all runs together. `init` writes 3,000,000. |

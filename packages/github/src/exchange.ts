@@ -7,6 +7,7 @@ import { callGitHub } from "./api.js";
 /**
  * What Greenwright keeps from GitHub's answer. GitHub sends more (a client
  * secret, permissions, timestamps); zod drops every field not listed here.
+ * The client ID names the App in its JWTs, as GitHub recommends.
  */
 const CreatedAppSchema = z.object({
   id: z.number().int().positive(),
@@ -16,6 +17,7 @@ const CreatedAppSchema = z.object({
   owner: z.object({ login: z.string().min(1) }),
   pem: z.string().regex(/^-----BEGIN (RSA )?PRIVATE KEY-----$/m),
   webhook_secret: z.string().nullable(),
+  client_id: z.string().regex(/^Iv[A-Za-z0-9.-]{2,62}$/),
 });
 
 /** The new App, as Greenwright needs it. */

@@ -4,6 +4,7 @@
 // sandbox networks are checked, never created.
 import { lstat } from "node:fs/promises";
 import {
+  appIssuer,
   AGENTS,
   DEFAULT_ANTHROPIC_KEY_PATH,
   DEFAULT_GREENWRIGHT_DIRECTORY,
@@ -89,7 +90,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
       deps.print("  (GitHub is checked once the private key is fixed)");
     } else {
       good(`Private key ${keyPath} is readable by its owner only`);
-      const jwt = createAppJwt(config.value.github.app_id, key.value);
+      const jwt = createAppJwt(appIssuer(config.value.github), key.value);
       const app = jwt.ok ? await getApp(jwt.value, deps.fetch) : jwt;
       if (!app.ok) {
         bad(app.error);

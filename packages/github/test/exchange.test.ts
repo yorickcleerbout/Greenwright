@@ -52,6 +52,8 @@ describe("exchangeCode", () => {
         owner: { login: "acme" },
         pem: PEM,
         webhook_secret: "whsec-test-only",
+        // The client ID names the App in its JWTs; the client secret is never kept.
+        client_id: "Iv1.test-only",
       },
     });
   });

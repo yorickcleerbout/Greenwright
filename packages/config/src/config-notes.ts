@@ -58,6 +58,8 @@ export const HOST_NOTES: Readonly<Record<string, string>> = {
   version: "The version of this file's format.",
   github: "The GitHub App this machine acts as. `greenwright init` writes this section.",
   "github.app_id": "The App's ID, from its settings page on GitHub.",
+  "github.client_id":
+    "The App's client ID (`Iv…`), from its settings page on GitHub. It names the App when Greenwright signs in as it, as GitHub recommends; without it, the App ID does, which GitHub also accepts. `init` writes it.",
   "github.private_key_path":
     "The App's private key: an absolute path or one starting with `~/`, readable by its owner only. `GREENWRIGHT_PRIVATE_KEY_PATH` overrides it.",
   limits: "The ceiling for every repository this machine serves. A repository's config can only lower these.",

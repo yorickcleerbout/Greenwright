@@ -15,12 +15,20 @@ const BACKDATE_SECONDS = 60;
 const LIFETIME_SECONDS = 9 * 60;
 
 /**
- * A JWT that identifies the App to GitHub, signed with its private key.
- * `nowMs` is the current time in milliseconds; tests pass a fixed one.
+ * A GitHub App's client ID: "Iv" and up to 62 more letters, digits, "." or
+ * "-" ("Iv1.0123…" for older Apps, "Iv23li…" for newer ones). Nothing that
+ * could reach outside its JSON string.
  */
-export function createAppJwt(appId: number, privateKeyPem: string, nowMs: number = Date.now()): Result<string> {
-  if (!Number.isSafeInteger(appId) || appId <= 0) {
-    return { ok: false, error: "the App ID must be a positive whole number" };
+const CLIENT_ID = /^Iv[A-Za-z0-9.-]{2,62}$/;
+
+/**
+ * A JWT that identifies the App to GitHub, signed with its private key.
+ * `appId` is its client ID ("Iv…"), or its App ID. `nowMs` is the current
+ * time in milliseconds; tests pass a fixed one.
+ */
+export function createAppJwt(appId: number | string, privateKeyPem: string, nowMs: number = Date.now()): Result<string> {
+  if (typeof appId === "string" ? !CLIENT_ID.test(appId) : !Number.isSafeInteger(appId) || appId <= 0) {
+    return { ok: false, error: "the App is named by its client ID (Iv…) or its App ID (a positive whole number)" };
   }
 
   let key: KeyObject;
@@ -45,6 +53,7 @@ export function createAppJwt(appId: number, privateKeyPem: string, nowMs: number
       iat: now - BACKDATE_SECONDS,
       exp: now + LIFETIME_SECONDS,
       // The issuer: which App this is. GitHub uses it to find the public key.
+      // The client ID, as GitHub recommends, or the App ID, which it still accepts.
       iss: String(appId),
     }),
   );

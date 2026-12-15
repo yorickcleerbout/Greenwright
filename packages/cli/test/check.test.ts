@@ -24,6 +24,9 @@ const APP = {
   installations_count: 0,
 };
 
+/** The App's client ID, as GitHub gives it in the manifest exchange. */
+const CLIENT_ID = "Iv23liTestOnly0123";
+
 /** A temporary home with the files `greenwright init` would have written. */
 let home: string;
 beforeEach(async () => {
@@ -48,6 +51,8 @@ interface FakeOptions {
   appStatus?: number;
   /** Whether the App is installed on acme/shop. */
   installed?: boolean;
+  /** The rules GitHub lists for acme/shop's default branch, main. */
+  rules?: unknown[];
 }
 
 /**
@@ -56,10 +61,12 @@ interface FakeOptions {
  * answers the four requests Greenwright makes: the App, the installation, the
  * token, and the repository (which needs that token).
  */
-function fakeGitHub({ appStatus = 200, installed = true }: FakeOptions = {}) {
+function fakeGitHub({ appStatus = 200, installed = true, rules = [] }: FakeOptions = {}) {
   const printed: string[] = [];
   const requests: string[] = [];
   const tokenBodies: unknown[] = [];
+  /** Who each JWT said it was: GitHub accepts the App ID or its client ID. */
+  const issuers: unknown[] = [];
 
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
@@ -74,13 +81,18 @@ function fakeGitHub({ appStatus = 200, installed = true }: FakeOptions = {}) {
 
       // The repository itself is read with the installation token, not the JWT.
       if (url === "https://api.github.com/repos/acme/shop") {
-        return bearer === TOKEN ? reply(200, { full_name: "acme/shop" }) : reply(401, { message: "Bad credentials" });
+        return bearer === TOKEN ? reply(200, { full_name: "acme/shop", default_branch: "main" }) : reply(401, { message: "Bad credentials" });
+      }
+      // Its default branch's rules, with the same token: metadata: read is enough.
+      if (url === "https://api.github.com/repos/acme/shop/rules/branches/main?per_page=100") {
+        return bearer === TOKEN ? reply(200, rules) : reply(401, { message: "Bad credentials" });
       }
 
       const [header = "", payload = "", signature = ""] = bearer.split(".");
       const signed = verify("sha256", Buffer.from(`${header}.${payload}`), PUBLIC_KEY, Buffer.from(signature, "base64url"));
       const claims = signed ? (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { iss?: unknown }) : {};
-      if (claims.iss !== "123456") {
+      issuers.push(claims.iss);
+      if (claims.iss !== "123456" && claims.iss !== CLIENT_ID) {
         return reply(401, { message: "A JSON web token could not be decoded" });
       }
 
@@ -103,7 +115,7 @@ function fakeGitHub({ appStatus = 200, installed = true }: FakeOptions = {}) {
       }
     },
   };
-  return { deps, printed, requests, tokenBodies };
+  return { deps, printed, requests, tokenBodies, issuers };
 }
 
 describe("runCheck", () => {
@@ -118,6 +130,18 @@ describe("runCheck", () => {
       "✓ GitHub recognises Greenwright (yorick) (App ID 123456)",
       "  Installed on 0 account(s); install it from https://github.com/apps/greenwright-yorick/installations/new",
     ]);
+  });
+
+  it("names the App by its client ID when the host config has it, and by its App ID when not", async () => {
+    const older = fakeGitHub();
+    expect(await runCheck(older.deps)).toBe(0);
+    expect(older.issuers).toEqual(["123456"]);
+
+    await rm(join(home, ".greenwright", "config.yml"));
+    await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, clientId: CLIENT_ID, privateKeyPath: "~/.greenwright/app.pem" }), { home });
+    const github = fakeGitHub();
+    expect(await runCheck(github.deps)).toBe(0);
+    expect(github.issuers).toEqual([CLIENT_ID]);
   });
 
   it("says to run init when there is no host config, without calling GitHub", async () => {
@@ -153,11 +177,54 @@ describe("runCheck", () => {
       expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
 
       expect(github.tokenBodies).toEqual([{ repositories: ["shop"], permissions: { metadata: "read" } }]);
-      expect(github.requests.at(-1)).toBe("https://api.github.com/repos/acme/shop");
-      expect(github.printed.slice(-2)).toEqual([
-        "✓ The App is installed on acme/shop (installation 4242)",
-        "✓ A token limited to acme/shop with metadata: read works (valid until 2026-11-14T13:00:00.000Z; kept in memory only)",
+      expect(github.requests).toContain("https://api.github.com/repos/acme/shop");
+      expect(github.printed).toContain("✓ The App is installed on acme/shop (installation 4242)");
+      expect(github.printed).toContain("✓ A token limited to acme/shop with metadata: read works (valid until 2026-11-14T13:00:00.000Z; kept in memory only)");
+    });
+
+    it("says that main requires Greenwright's checks from this App and an approval, so nothing merges past them", async () => {
+      const github = fakeGitHub({
+        rules: [
+          {
+            type: "required_status_checks",
+            parameters: {
+              required_status_checks: [
+                { context: "greenwright / tdd", integration_id: 123456 },
+                { context: "greenwright / review: correctness", integration_id: 123456 },
+                { context: "greenwright / review: tests", integration_id: 123456 },
+              ],
+            },
+          },
+          { type: "pull_request", parameters: { required_approving_review_count: 1 } },
+        ],
+      });
+      expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
+      expect(github.printed.slice(-3)).toEqual([
+        "✓ main requires greenwright / tdd from this App",
+        "✓ main requires the reviewers' checks from this App: correctness, tests",
+        "✓ main requires 1 approving review before a merge",
       ]);
+    });
+
+    it("warns, without failing, when main does not stop a merge past Greenwright's checks", async () => {
+      const github = fakeGitHub({ rules: [] });
+      expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
+      expect(github.printed.slice(-3)).toEqual([
+        "! main does not require greenwright / tdd from this App: a pull request whose tests were not built first could be merged. Add a ruleset (docs/setup.md, step 7)",
+        "! main requires none of Greenwright's review checks (greenwright / review: <name>)",
+        "! main requires no approving review: a pull request could be merged without a person reading it",
+      ]);
+    });
+
+    it("warns when main takes greenwright / tdd from any source, which anyone who can write a status could fake", async () => {
+      const github = fakeGitHub({
+        rules: [
+          { type: "required_status_checks", parameters: { required_status_checks: [{ context: "greenwright / tdd" }] } },
+          { type: "pull_request", parameters: { required_approving_review_count: 1 } },
+        ],
+      });
+      expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
+      expect(github.printed).toContain("! main requires greenwright / tdd from any source: choose this App as its source in the ruleset, or anyone who can write a status can pass it");
     });
 
     it("never prints the token", async () => {

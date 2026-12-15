@@ -72,6 +72,8 @@ export const HostConfigSchema = z.strictObject({
   version: z.literal(1),
   github: z.strictObject({
     app_id: positiveInteger,
+    /** The App's client ID, from the manifest exchange; optional, for Apps made before Greenwright kept it. */
+    client_id: z.string().regex(/^Iv[A-Za-z0-9.-]{2,62}$/, "must be the App's client ID, which starts with Iv").optional(),
     private_key_path: z.string().min(1),
   }),
   limits: z.strictObject({
@@ -263,4 +265,11 @@ export function agentModel(config: HostConfig, agent: AgentName, allowedProvider
  */
 export function agentsReady(config: HostConfig): boolean {
   return AGENTS.every((agent) => config.agents?.[agent] !== undefined);
+}
+/**
+ * What names the App in its JWTs: its client ID when the config has one,
+ * as GitHub recommends, or else its App ID, which GitHub still accepts.
+ */
+export function appIssuer(github: HostConfig["github"]): number | string {
+  return github.client_id ?? github.app_id;
 }

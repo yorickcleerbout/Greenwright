@@ -18,6 +18,7 @@ const CREATED = {
   owner: { login: "acme" },
   pem: PEM,
   webhook_secret: null,
+  client_id: "Iv23liTestOnly0123",
 };
 
 /** A temporary home directory for each test, deleted afterwards. */
@@ -70,7 +71,8 @@ describe("runInit", () => {
     const config = parseHostConfig(await readFile(join(home, ".greenwright", "config.yml"), "utf8"));
     expect(config).toMatchObject({
       ok: true,
-      value: { github: { app_id: 123456, private_key_path: "~/.greenwright/app.pem" } },
+      // The client ID too: it names the App in its JWTs, as GitHub recommends.
+      value: { github: { app_id: 123456, client_id: "Iv23liTestOnly0123", private_key_path: "~/.greenwright/app.pem" } },
     });
 
     expect(world.apiCalls).toEqual(["https://api.github.com/app-manifests/abc123/conversions"]);

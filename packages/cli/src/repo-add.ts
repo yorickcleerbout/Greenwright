@@ -4,6 +4,7 @@
 // Either way, the repository is listed in the host config: the host's half of
 // the double opt-in (Section 9.2).
 import {
+  appIssuer,
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_REPO_CONFIG,
   addRepoToHostConfig,
@@ -64,7 +65,7 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
     }
     return 1;
   }
-  const tokens = createTokenStore(createAppMinter({ appId: config.value.github.app_id, privateKey: key.value }, deps.fetch));
+  const tokens = createTokenStore(createAppMinter({ appId: appIssuer(config.value.github), privateKey: key.value }, deps.fetch));
 
   // Look first, with a token that can only read files.
   const reader = await tokens.get(repo, { contents: "read" });
