@@ -125,7 +125,7 @@ export interface PhaseVerdict {
   readonly problems: readonly string[];
   readonly notes: readonly string[];
   readonly failing: readonly string[];
-  /** Red: new tests that pass without a change to production code; the cycle then needs no green commit. Only when there are some. */
+  /** Red: new tests that pass without a change to production code (none when the commit only removed or rewrote old tests); the cycle then needs no green commit. Only then. */
   readonly covered?: readonly string[];
 }
 
@@ -248,6 +248,16 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       `the new test${covered.length === 1 ? "" : "s"} ${named} pass${covered.length === 1 ? "es" : ""} without a change to production code: the behaviour is already there, so this cycle needs no green commit`,
     );
     return { problems, notes, failing: [], covered };
+  }
+  // A commit that changes only tests, after which every test passes and none
+  // is new: it removed old tests, or rewrote them under their own names (a
+  // spec that replaces an old test asks for that, and sometimes a whole
+  // cycle of the plan is that). It cannot have changed what the code does,
+  // so there is nothing for a green commit to make pass. The notes above
+  // name any removed test, for the reviewers.
+  if (failing.length === 0 && problems.length === 0 && run.passed && context.testOnly === true && context.before !== undefined) {
+    notes.push("the commit changes only tests and every test passes: this cycle needs no green commit");
+    return { problems, notes, failing: [], covered: [] };
   }
   // Nothing failed on an assertion, and nothing above says why: tell the
   // builder what the run shows, so its next attempt can do something about it.
