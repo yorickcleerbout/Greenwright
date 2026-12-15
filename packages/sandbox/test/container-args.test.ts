@@ -83,9 +83,10 @@ describe("containerArgs", () => {
     ]);
   });
 
-    it("puts the dependencies at /deps for a sandbox without the code: the install", () => {
+  it("puts the dependencies at /deps for a sandbox without the code, the install, and runs it there, so the package manager reads the project's own settings", () => {
     const install = argsOf({ profile: "install", name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps" });
     expect(install.filter((_arg, index) => install[index - 1] === "--mount")).toEqual(["type=bind,source=/srv/deps,target=/deps"]);
+    expect(valueOf(install, "--workdir")).toBe("/deps");
   });
 
   it("gives the baseline the code and the dependencies read-only, and an outputs folder as its only writable mount", () => {
