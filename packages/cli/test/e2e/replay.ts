@@ -10,7 +10,7 @@ import { addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPriv
 import type { AdminClient } from "@greenwright/proxy";
 import type { RunningProxies } from "../../src/proxies.js";
 import { runWatch } from "../../src/watch.js";
-import { createFakeGitHub, type FakeGitHub } from "./fake-github.js";
+import { createFakeGitHub, type FakeGitHub, type FakeIssue } from "./fake-github.js";
 import { createFakeMachine, type Answer, type ScriptedAgent } from "./fake-machine.js";
 
 const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
@@ -63,15 +63,19 @@ export interface Replay {
   cleanUp(): Promise<void>;
 }
 
-/** Sets up a replay: acme/shop with `files` and issue #7, and the model answers in `script`. */
-export async function replay(script: Partial<Record<ScriptedAgent, Answer[]>>, files: Readonly<Record<string, string>> = SHOP): Promise<Replay> {
+/** Sets up a replay: acme/shop with `files` and `issue` (#7 by default), and the model answers in `script`. */
+export async function replay(
+  script: Partial<Record<ScriptedAgent, Answer[]>>,
+  files: Readonly<Record<string, string>> = SHOP,
+  issue: Omit<FakeIssue, "comments"> = ISSUE_7,
+): Promise<Replay> {
   const home = await mkdtemp(join(tmpdir(), "greenwright-e2e-"));
   await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
   await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + EXTRA, { home });
   await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home });
 
   const github = createFakeGitHub(files);
-  github.openIssue(ISSUE_7);
+  github.openIssue(issue);
   const machine = createFakeMachine(github, script);
   const printed: string[] = [];
   const admin: AdminClient = {

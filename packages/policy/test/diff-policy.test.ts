@@ -18,6 +18,16 @@ describe("checkManifest", () => {
     expect(DEFAULT_PROTECTED_PATHS).toEqual([".github/workflows/**", ".github/actions/**", ".greenwright/**", "CODEOWNERS", ".gitmodules", ".gitattributes"]);
   });
 
+  it("protects them even when the policy it is given lists none, so no caller can leave them out", () => {
+    const bare = { issue: 7, protectedPaths: [] };
+    expect(checkManifest(writing(".github/workflows/ci.yml", ".greenwright/config.yml", "CODEOWNERS"), bare)).toEqual([
+      ".github/workflows/ci.yml is protected (.github/workflows/**)",
+      ".greenwright/config.yml is protected (.greenwright/**)",
+      "CODEOWNERS is protected (CODEOWNERS)",
+    ]);
+    expect(checkManifest(writing(".greenwright/runs/7/notes.md"), bare)).toEqual([]);
+  });
+
   it.each([
     [".github/workflows/ci.yml", ".github/workflows/**"],
     [".GitHub/Workflows/ci.yml", ".github/workflows/**"],

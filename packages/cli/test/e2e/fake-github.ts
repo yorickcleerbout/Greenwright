@@ -135,7 +135,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     new Response(status === 204 || status === 304 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
   /** What happens before each poll of the issue list: a person comments, say. */
-  const beforePolls: (() => void)[] = [];
+  const beforePolls: (() => void)[][] = [];
   let polls = 0;
   /** Aborted when the replay has polled as often as it should: watch then stops, as after Ctrl+C. */
   let stop = new AbortController();
@@ -185,7 +185,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         stop.abort();
         return reply(304, null);
       }
-      beforePolls[polls]?.();
+      for (const write of beforePolls[polls] ?? []) write();
       polls += 1;
       const listed = [...issues.values()].map((issue) => ({ number: issue.number, title: issue.title, html_url: `https://github.com/acme/shop/issues/${issue.number}`, user: { login: issue.author } }));
       return reply(200, listed, { etag: `"poll-${polls}"` });
@@ -404,11 +404,11 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     openIssue(issue: Omit<FakeIssue, "comments">): void {
       issues.set(issue.number, { ...issue, comments: [] });
     },
-    /** A person's comment, written just before poll `poll` (from 1). */
+    /** A person's comment, written just before poll `poll` (from 1); several for one poll are written in order. */
     commentBefore(poll: number, number: number, author: string, text: () => string): void {
-      beforePolls[poll - 1] = () => {
+      (beforePolls[poll - 1] ??= []).push(() => {
         issues.get(number)?.comments.push({ id: nextId++, body: text(), user: { login: author }, created_at: new Date().toISOString() });
-      };
+      });
     },
     /** Lets watch poll `count` more times, then stops it: the signal to give it. */
     pollTimes(count: number): AbortSignal {
