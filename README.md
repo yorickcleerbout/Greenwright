@@ -26,14 +26,14 @@ It runs on your own machine, with your own API key, and is built so that a hosti
 
 The full design is in [ARCHITECTURE.md](ARCHITECTURE.md), the reasoning behind it in [docs/adr](docs/adr), and the threats it answers in [docs/threat-model.md](docs/threat-model.md).
 
-> **Status: pre-1.0.** Everything below works and is tested on Linux, macOS and Windows, but Greenwright is not on npm yet: you run it from a clone. It speaks to Anthropic's models today; other providers come later.
+> **Status: pre-1.0.** Everything below works and is tested on Linux, macOS and Windows. Greenwright speaks to Anthropic's models and works on Node.js repositories today; other providers and ecosystems come after 1.0. From 1.0.0 on, [what stays stable](docs/compatibility.md) only changes in a major release.
 
 ## A full run
 
 This is one issue from label to pull request, with the example in [examples/discount-codes](examples/discount-codes). A maintainer, `tara`, adds the `wright` label to issue #7, "Discount codes", and `watch` picks it up:
 
 ```text
-$ pnpm greenwright watch --repo acme/shop
+$ greenwright watch --repo acme/shop
 ✓ Model proxy and egress proxy running (rootless podman)
 Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)
 1 issue(s) labelled
@@ -97,15 +97,14 @@ If anything goes wrong on the way (the existing tests fail, the budget runs out,
 [docs/setup.md](docs/setup.md) takes you from nothing to that first pull request, in about half an hour. In short:
 
 ```sh
-git clone https://github.com/yorickcleerbout/Greenwright.git && cd Greenwright
-pnpm install
-pnpm greenwright init --user <your-github-login>   # creates your own GitHub App
-pnpm greenwright repo add <owner/name>             # proposes .greenwright/config.yml in a PR
-pnpm greenwright doctor                            # checks the whole setup
-pnpm greenwright watch --repo <owner/name>         # works on labelled issues
+npm install -g greenwright
+greenwright init --user <your-github-login>   # creates your own GitHub App
+greenwright repo add <owner/name>             # proposes .greenwright/config.yml in a PR
+greenwright doctor                            # checks the whole setup
+greenwright watch --repo <owner/name>         # works on labelled issues
 ```
 
-You need Node.js 24, pnpm, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain.
+You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain.
 
 ## Commands
 
@@ -117,6 +116,7 @@ You need Node.js 24, pnpm, rootless Podman, an Anthropic API key (ideally one wi
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
 | `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>]` | Works on the issues that carry the label (default `wright`, every 60 seconds) |
 | `greenwright sandbox test`, `test-egress`, `test-model` | Proves on this machine that the sandbox, the egress proxy and the model proxy hold |
+| `greenwright --version` | Prints the version, for a bug report |
 
 On an issue or its pull request, people with the right access steer a run with comments:
 

@@ -15,8 +15,6 @@ On Windows, `~` below is your user folder (`C:\Users\<you>`), and the commands a
 | | Why | Check |
 |---|---|---|
 | **Node.js 24** or later | Greenwright is written in TypeScript and runs on Node | `node --version` |
-| **pnpm** | Installs Greenwright's dependencies. `corepack enable` sets it up from Node | `pnpm --version` |
-| **git** | To clone Greenwright | `git --version` |
 | **Podman, rootless** | Every agent runs in a container with no network except the AI model | `podman info --format "{{.Host.Security.Rootless}}"` prints `true` |
 | **An Anthropic API key** | The agents' model. Create one at [console.anthropic.com](https://console.anthropic.com) | |
 | **A GitHub repository you maintain** | Where Greenwright works. Start with a copy of [the example](../examples/discount-codes) | |
@@ -33,21 +31,19 @@ Docker in rootless mode also works on Linux and macOS. Greenwright refuses a con
 
 ## 2. Get Greenwright
 
-Greenwright is not on npm yet, so you run it from a clone:
-
 ```sh
-git clone https://github.com/yorickcleerbout/Greenwright.git
-cd Greenwright
-pnpm install
-pnpm greenwright
+npm install -g greenwright
+greenwright --version
 ```
 
-The last command prints the usage. Every `greenwright` command below runs from this folder as `pnpm greenwright …`.
+The last command prints the version, such as `greenwright 0.26.0`. Every package is published by Greenwright's release workflow with provenance; `npm audit signatures` in a project that installs it checks that. To run the newest code from a clone instead, see [CONTRIBUTING.md](../CONTRIBUTING.md): there, every command below is `pnpm greenwright …`.
+
+If `greenwright` is not found right after installing, open a new terminal, so it picks up npm's folder in `PATH`.
 
 ## 3. Create your GitHub App
 
 ```sh
-pnpm greenwright init --user <your-github-login>
+greenwright init --user <your-github-login>
 ```
 
 Use `--org <organization>` instead to create the App for an organization you own. Greenwright starts a page on your own machine and prints its address:
@@ -72,7 +68,7 @@ Open that last link and install the App on the repository you want Greenwright t
 **Check:**
 
 ```sh
-pnpm greenwright check --repo <owner/name>
+greenwright check --repo <owner/name>
 ```
 
 Every line starts with `✓` when the App is created, its key works, and it is installed on the repository.
@@ -141,7 +137,7 @@ proxies:
 **Check:**
 
 ```sh
-pnpm greenwright doctor
+greenwright doctor
 ```
 
 It checks Node, the `~/.greenwright` folder, the store, the host config, the App's key and the App on GitHub, and says exactly how to fix what is wrong.
@@ -151,9 +147,9 @@ It checks Node, the `~/.greenwright` folder, the store, the host config, the App
 Three self-tests start real containers on your machine and check, from inside, that each wall holds. Use the image from step 5 for all three:
 
 ```sh
-pnpm greenwright sandbox test --image docker.io/library/node@sha256:<digest>
-pnpm greenwright sandbox test-egress --image docker.io/library/node@sha256:<digest>
-pnpm greenwright sandbox test-model --image docker.io/library/node@sha256:<digest>
+greenwright sandbox test --image docker.io/library/node@sha256:<digest>
+greenwright sandbox test-egress --image docker.io/library/node@sha256:<digest>
+greenwright sandbox test-model --image docker.io/library/node@sha256:<digest>
 ```
 
 - `sandbox test`: the sandbox runs as a user other than root, on a read-only system, with no network, and can write only its results.
@@ -165,7 +161,7 @@ Each ends with a line saying the walls hold. If one does not, do not run Greenwr
 ## 7. Add the repository
 
 ```sh
-pnpm greenwright repo add <owner/name>
+greenwright repo add <owner/name>
 ```
 
 This lists the repository in the host config, allowing it to use Anthropic's models, and reads `.greenwright/config.yml` from its default branch. When the repository has none, Greenwright proposes one in a pull request from the branch `greenwright/onboarding`: strict red-green-refactor, a spec approval before anything is built, and `.greenwright/` and `.github/` protected. It never pushes to your default branch.
@@ -181,7 +177,7 @@ Read the proposed config, change what you like (every key is in [the configurati
 ## 8. Your first run
 
 ```sh
-pnpm greenwright watch --repo <owner/name>
+greenwright watch --repo <owner/name>
 ```
 
 ```text
@@ -209,4 +205,4 @@ Open an issue (the example's [ISSUE.md](../examples/discount-codes/ISSUE.md) is 
 | `⚠ #7: 80% of this issue's budget is used: …` | An issue has used 80% of its budget | Nothing yet. If it needs more, raise `limits` in the host config, and the repository's `budgets` if it set any |
 | Nothing happens to a labelled issue | The label was added by someone without triage access, or the repository is not opted in | `watch` prints why; `greenwright doctor` checks the rest |
 
-Still stuck? Open a [discussion or issue](https://github.com/yorickcleerbout/Greenwright/issues) with what `greenwright doctor` prints. Leave out your keys; Greenwright never prints them.
+Still stuck? Open a [discussion or issue](https://github.com/yorickcleerbout/Greenwright/issues) with what `greenwright --version` and `greenwright doctor` print. Leave out your keys; Greenwright never prints them.
