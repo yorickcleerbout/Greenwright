@@ -21,6 +21,15 @@ export type StatusTarget = CommentTarget;
 /** The marker step that identifies the status comment. */
 const STATUS_STEP = "status";
 
+/**
+ * A record: what Greenwright needs to carry on with the issue if its store
+ * is lost (ADR-0007), encoded by the caller as base64url so it can never end
+ * the HTML comment it sits in. 8 KB is far more than a record needs.
+ */
+const RECORD_TEXT = /^[A-Za-z0-9_-]{1,8192}$/;
+/** The record's line in the comment, exactly as upsertStatusComment writes it. */
+const RECORD_LINE = /<!-- greenwright:record ([A-Za-z0-9_-]{1,8192}) -->/g;
+
 /** The longest headline; it is a title, not a paragraph. */
 const MAX_HEADLINE_LENGTH = 80;
 
@@ -57,7 +66,11 @@ export async function findStatusComment(target: StatusTarget, fetchImpl: typeof 
   return found.ok ? { ok: true, value: found.value?.id } : found;
 }
 
-/** Writes the issue's status comment: updates the existing one, or creates it. The token needs issues: write. Never throws. */
+/**
+ * Writes the issue's status comment: updates the existing one, or creates
+ * it. `record`, when given, is kept in it out of sight, for findStatusRecord.
+ * The token needs issues: write. Never throws.
+ */
 export async function upsertStatusComment(
   target: StatusTarget,
   run: string,
@@ -65,19 +78,23 @@ export async function upsertStatusComment(
   fetchImpl: typeof fetch = fetch,
   record?: string,
 ): Promise<Result<{ readonly id: number; readonly created: boolean }>> {
-  void record;
+  if (record !== undefined && !RECORD_TEXT.test(record)) {
+    return { ok: false, error: "a status record is 1 to 8,192 characters of base64url" };
+  }
   const text = statusText(status);
-  return text.ok ? upsertMarkedComment(target, run, STATUS_STEP, text.value, fetchImpl) : text;
+  if (!text.ok) return text;
+  const hidden = record === undefined ? undefined : `<!-- greenwright:record ${record} -->`;
+  return upsertMarkedComment(target, run, STATUS_STEP, text.value, fetchImpl, hidden);
 }
 /**
  * The record Greenwright keeps in the issue's status comment (see
  * upsertStatusComment), or undefined when there is no status comment or it
- * holds no record. Never throws.
- *
- * Stub: finds none.
+ * holds no record, or two. Only the App's own status comment is read
+ * (findMarkedComment), so nobody else's comment can pass for it. Never throws.
  */
 export async function findStatusRecord(target: StatusTarget, fetchImpl: typeof fetch = fetch): Promise<Result<string | undefined>> {
-  void target;
-  void fetchImpl;
-  return { ok: true, value: undefined };
+  const found = await findMarkedComment(target, STATUS_STEP, fetchImpl);
+  if (!found.ok) return found;
+  const records = [...(found.value?.body ?? "").matchAll(RECORD_LINE)];
+  return { ok: true, value: records.length === 1 ? records[0]?.[1] : undefined };
 }
