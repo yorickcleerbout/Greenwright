@@ -16,6 +16,8 @@ export type CliDeps = InitDeps &
   Pick<WatchDeps, "sleep" | "signal"> & {
     /** Runs programs such as the container runtime; the real one unless given (tests give a fake). */
     readonly run?: RunProcess;
+    /** What `greenwright --version` prints (versionLine); main.ts reads it from the package. */
+    readonly version?: string;
   };
 
 /**
