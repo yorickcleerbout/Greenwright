@@ -1,9 +1,9 @@
 // The model proxy runs in its own container from a stock Node.js image, like
 // the egress proxy: its code is this package's own TypeScript, turned into
 // plain JavaScript by Node's built-in type stripping, plus a small entry point.
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { scriptSource } from "./script-source.js";
 
 /** The ports inside the container: the proxy for sandboxes, the admin server for the host. */
 export const MODEL_PROXY_PORT = 8080;
@@ -59,8 +59,7 @@ export async function writeModelProxyScripts(directory: string): Promise<Scripts
     await mkdir(directory, { recursive: true });
     await chmod(directory, 0o755);
     for (const name of SOURCES) {
-      const source = await readFile(new URL(`./${name}.ts`, import.meta.url), "utf8");
-      const code = stripTypeScriptTypes(source).replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mjs"');
+      const code = (await scriptSource(name, import.meta.url)).replace(/from "\.\/([a-z-]+)\.js"/g, 'from "./$1.mjs"');
       await writeFile(join(directory, `${name}.mjs`), code, { mode: 0o644 });
     }
     await writeFile(join(directory, "main.mjs"), MAIN, { mode: 0o644 });

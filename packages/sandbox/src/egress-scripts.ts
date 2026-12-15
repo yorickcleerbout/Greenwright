@@ -2,9 +2,9 @@
 // code is this package's own egress-policy.ts and egress-proxy.ts, turned into
 // plain JavaScript by Node's built-in type stripping (no build tool, no extra
 // dependency), plus a small entry point. The files are mounted read-only.
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
+import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { scriptSource } from "./script-source.js";
 
 /** The port the proxy listens on inside its container. */
 export const EGRESS_PROXY_PORT = 3128;
@@ -42,10 +42,9 @@ export async function writeEgressProxyScripts(directory: string): Promise<Script
     await mkdir(directory, { recursive: true });
     await chmod(directory, 0o755);
     for (const name of SOURCES) {
-      const source = await readFile(new URL(`./${name}.ts`, import.meta.url), "utf8");
       // Type stripping only removes types; the relative imports then point at
       // the .mjs files written next to each other.
-      const code = stripTypeScriptTypes(source).replace(/from "\.\/(egress-[a-z]+)\.js"/g, 'from "./$1.mjs"');
+      const code = (await scriptSource(name, import.meta.url)).replace(/from "\.\/(egress-[a-z]+)\.js"/g, 'from "./$1.mjs"');
       await writeFile(join(directory, `${name}.mjs`), code, { mode: 0o644 });
     }
     await writeFile(join(directory, "main.mjs"), MAIN, { mode: 0o644 });
