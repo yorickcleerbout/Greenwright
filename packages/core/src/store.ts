@@ -2,7 +2,7 @@
 // The store is a cache (ADR-0007): GitHub stays the source of truth, and a
 // deleted store can be rebuilt from it. Uses Node's built-in node:sqlite, so
 // there is no native add-on to compile and no install script to run.
-import { open, lstat } from "node:fs/promises";
+import { lstat, open, stat } from "node:fs/promises";
 import { makePrivate } from "@greenwright/platform";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -140,25 +140,9 @@ const REPO = /^[a-z0-9-]+\/[a-z0-9._-]+$/;
  */
 export async function openStore(path: string, now: () => number = Date.now): Promise<StoreResult<Store>> {
   if (path !== ":memory:") {
-    // Create the file for its owner only before SQLite opens it, so it is
-    // never readable by others: it names the repositories Greenwright serves.
-    // "a" creates the file if it is missing and leaves an existing one alone.
-    // On Windows the mode means nothing, so a new store gets a private access
-    // control list before anything is written to it (ADR-0015).
-    try {
-      const existed = await lstat(path).then(
-        () => true,
-        () => false,
-      );
-      await (await open(path, "a", 0o600)).close();
-      if (!existed && process.platform === "win32") {
-        const privacy = await makePrivate(path, "file");
-        if (!privacy.ok) {
-          return fail(`cannot make the store at ${path} private: ${privacy.message}`);
-        }
-      }
-    } catch (error) {
-      return fail(`cannot open the store at ${path}: ${messageOf(error)}`);
+    const created = await createPrivateFile(path);
+    if (!created.ok) {
+      return fail(created.private ? `cannot make the store at ${path} private: ${created.message}` : `cannot open the store at ${path}: ${created.message}`);
     }
   }
 
@@ -171,6 +155,16 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
       db.close();
       return fail(`the store at ${path} was written by a different version of Greenwright (layout ${version})`);
     }
+    // Before an upgrade, a private copy of the store as it is: a new
+    // Greenwright that goes wrong can then be rolled back, with the old
+    // version and this file. A new, empty store (layout 0) has nothing to keep.
+    if (path !== ":memory:" && version > 0 && version < SCHEMA_VERSION) {
+      const kept = await keepCopy(db, `${path}.layout-${version}.backup`);
+      if (!kept.ok) {
+        db.close();
+        return fail(`cannot keep a copy of the store at ${path} before upgrading it: ${kept.message}`);
+      }
+    }
     // Each step runs in its own transaction, together with the new version
     // number, so a store is never left half-way between two layouts.
     for (let from = version; from < SCHEMA_VERSION; from += 1) {
@@ -181,6 +175,58 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
   }
 
   return { ok: true, value: createStore(db, now) };
+}
+
+/** A file created, or why not: `private` when it exists but could not be made private. */
+type Created = { readonly ok: true; readonly existed: boolean } | { readonly ok: false; readonly private: boolean; readonly message: string };
+
+/**
+ * Creates `path` for its owner only, before SQLite opens or writes it, so it
+ * is never readable by others: the store names the repositories Greenwright
+ * serves. "a" creates the file if it is missing and leaves an existing one
+ * alone. On Windows the mode means nothing, so a new file gets a private
+ * access control list before anything is written to it (ADR-0015).
+ */
+async function createPrivateFile(path: string): Promise<Created> {
+  try {
+    const existed = await lstat(path).then(
+      () => true,
+      () => false,
+    );
+    await (await open(path, "a", 0o600)).close();
+    if (!existed && process.platform === "win32") {
+      const privacy = await makePrivate(path, "file");
+      if (!privacy.ok) {
+        return { ok: false, private: true, message: privacy.message };
+      }
+    }
+    return { ok: true, existed };
+  } catch (error) {
+    return { ok: false, private: false, message: messageOf(error) };
+  }
+}
+
+/**
+ * Writes a consistent copy of the open store `db` to `backup`, private like
+ * the store. An earlier copy there (an upgrade from the same layout that was
+ * tried before) is kept as it is: it is the older of the two.
+ */
+async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
+  const earlier = await stat(backup).then(
+    (found) => found.size > 0,
+    () => false,
+  );
+  if (earlier) return { ok: true };
+  const created = await createPrivateFile(backup);
+  if (!created.ok) return { ok: false, message: created.message };
+  try {
+    // VACUUM INTO writes the whole database, as one transaction sees it, into
+    // the empty file: unlike copying the file, it cannot catch a write half-way.
+    db.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: messageOf(error) };
+  }
 }
 
 function createStore(db: DatabaseSync, now: () => number): Store {
