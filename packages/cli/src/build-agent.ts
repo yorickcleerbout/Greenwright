@@ -335,7 +335,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           before = verdict.tests ?? before;
           if (phase === "red") {
             cycleTests = verdict.failing;
-            covered = (verdict.covered?.length ?? 0) > 0;
+            // Covered: new tests that pass already, or only old tests removed or rewritten.
+            covered = verdict.covered !== undefined;
           }
           notes.push(...verdict.notes.map((note) => `${capitalised(cycle.label)} (${phase}): ${note}`));
           say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(manifest.message.split("\n")[0] ?? "")}`);
