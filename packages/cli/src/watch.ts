@@ -83,7 +83,7 @@ import { createSpecAgent } from "./spec-agent.js";
 import type { CheckDeps } from "./check.js";
 import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
-import { startProxies, type ProxiesOutcome, type ProxiesRequest, type RunningProxies } from "./proxies.js";
+import { proxyInstance, startProxies, type ProxiesOutcome, type ProxiesRequest, type RunningProxies } from "./proxies.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 
@@ -262,7 +262,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           return "stop";
         }
         const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
-        const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig) });
+        // Proxies of its own: a watch process for another repository on this
+        // machine runs its own, and neither replaces the other's.
+        const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig), instance: proxyInstance(options.repo) });
         if (!started.ok) {
           print(`✗ Proxies: ${started.error}`);
           return "stop";

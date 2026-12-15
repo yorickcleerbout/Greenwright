@@ -7,7 +7,7 @@
 - **The setup works by hand.** [The setup guide](setup.md) is done, `greenwright doctor` shows only `✓` lines, and `greenwright watch --repo <owner/name>` has worked in a terminal.
 - **The API key is in a file.** A service does not see the environment of your terminal, so `ANTHROPIC_API_KEY` set there is not set for it. Keep the key in `~/.greenwright/anthropic.key` (step 4 of the setup guide).
 - **The service runs as you.** Rootless Podman, `~/.greenwright` and the key all belong to your account. Never run Greenwright as root or as a system service.
-- **One service per repository.** `watch` serves one repository per process. Give each its own service and its own log; they share the store safely, since every issue is held by one process at a time.
+- **One service per repository.** `watch` serves one repository per process. Give each its own service and its own log; they share the store safely, since every issue is held by one process at a time, and each runs its own pair of proxies, named after its repository (from 1.0.0-rc.2).
 
 Every example below watches `acme/shop`; replace it with your repository, and `acme-shop` in names with something that tells your services apart.
 

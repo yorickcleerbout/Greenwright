@@ -102,6 +102,33 @@ describe("startModelProxy", () => {
     expect(calls).toEqual(["rm --force greenwright-model-proxy", "secret rm greenwright-anthropic-key", "secret rm greenwright-admin-secret"]);
   });
 
+  it("gives the proxy of one watch process its own container and secrets, so a second process never replaces them", async () => {
+    const { run, calls } = fakeRuntime();
+    expect(await startModelProxy({ command: "podman" }, run, { ...REQUEST, instance: "a1b2c3d4e5" })).toMatchObject({ ok: true });
+    expect(calls).toEqual([
+      "rm --force greenwright-model-proxy-a1b2c3d4e5",
+      "secret rm greenwright-anthropic-key-a1b2c3d4e5",
+      "secret create greenwright-anthropic-key-a1b2c3d4e5 -",
+      "secret rm greenwright-admin-secret-a1b2c3d4e5",
+      "secret create greenwright-admin-secret-a1b2c3d4e5 -",
+      expect.stringMatching(/^run --detach --name greenwright-model-proxy-a1b2c3d4e5 .*--secret greenwright-anthropic-key-a1b2c3d4e5,type=env,target=GREENWRIGHT_ANTHROPIC_KEY /),
+      "network connect greenwright-model greenwright-model-proxy-a1b2c3d4e5",
+      expect.stringMatching(/ greenwright-model-proxy-a1b2c3d4e5$/),
+      "port greenwright-model-proxy-a1b2c3d4e5 8081/tcp",
+    ]);
+
+    const stopped = fakeRuntime();
+    await stopModelProxy({ command: "podman" }, stopped.run, "a1b2c3d4e5");
+    expect(stopped.calls).toEqual(["rm --force greenwright-model-proxy-a1b2c3d4e5", "secret rm greenwright-anthropic-key-a1b2c3d4e5", "secret rm greenwright-admin-secret-a1b2c3d4e5"]);
+
+    // A name that could reach another container, or none, is refused before anything runs.
+    for (const instance of ["", "../x", "A1B2", "a".repeat(17), "a b"]) {
+      const refused = fakeRuntime();
+      expect(await startModelProxy({ command: "podman" }, refused.run, { ...REQUEST, instance })).toMatchObject({ ok: false });
+      expect(refused.calls).toEqual([]);
+    }
+  });
+
   it("with Docker, which has secrets only in swarm mode, gives them in a private env file that exists only while the proxy starts", async () => {
     let seen: { mode: number; text: string; path: string } | undefined;
     const { run, calls } = fakeRuntime([], async (args) => {

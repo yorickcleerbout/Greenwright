@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
 import { hostPathFrom } from "@greenwright/sandbox";
 import { describe, expect, it } from "vitest";
-import { startProxies } from "../src/proxies.js";
+import { proxyInstance, startProxies } from "../src/proxies.js";
 
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
 const KEY = "sk-ant-test-only-not-a-real-key-0123456789";
@@ -59,6 +59,23 @@ describe("startProxies", () => {
     ]);
     expect(world.admin).toHaveLength(3);
     if (started.ok) await started.value.stop();
+  });
+
+  it("names the proxies after the repository the watch process serves, so two processes never replace each other's", async () => {
+    const instance = proxyInstance({ owner: "acme", name: "shop" });
+    expect(instance).toMatch(/^[a-z0-9]{10}$/);
+    // The same repository, written in any case, is one instance; another repository is another.
+    expect(proxyInstance({ owner: "Acme", name: "Shop" })).toBe(instance);
+    expect(proxyInstance({ owner: "acme", name: "blog" })).not.toBe(instance);
+
+    const world = fakeWorld();
+    const started = await startProxies(world.deps, { ...REQUEST, instance });
+    expect(world.calls.filter((call) => call.startsWith("run "))).toEqual([
+      expect.stringContaining(`--name greenwright-egress-proxy-${instance} `),
+      expect.stringContaining(`--name greenwright-model-proxy-${instance} `),
+    ]);
+    if (started.ok) await started.value.stop();
+    expect(world.calls.filter((call) => call.startsWith("rm --force")).slice(-2)).toEqual([`rm --force greenwright-model-proxy-${instance}`, `rm --force greenwright-egress-proxy-${instance}`]);
   });
 
   it("gives the API key to the model proxy only", async () => {
