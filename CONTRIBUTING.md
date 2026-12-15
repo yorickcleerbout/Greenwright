@@ -1,6 +1,6 @@
 # Contributing to Greenwright
 
-Thank you for helping. This page covers the setup on each system, how a change is built here, and what a pull request needs to be merged. For how Greenwright itself works, read [ARCHITECTURE.md](ARCHITECTURE.md) first; the decisions behind it are in [docs/adr](docs/adr).
+Thank you for helping. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). This page covers the setup on each system, how a change is built here, and what a pull request needs to be merged. For how Greenwright itself works, read [ARCHITECTURE.md](ARCHITECTURE.md) first; the decisions behind it are in [docs/adr](docs/adr).
 
 ## Set up
 
@@ -51,10 +51,14 @@ When you change a config schema or its notes, run `pnpm docs:config` and commit 
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
 
+## Dependencies
+
+Renovate proposes dependency updates once a week, a week after their release, with exact versions and GitHub Actions pinned by digest; its commits are signed off like anyone else's. Review them as you would any change: a new version of a dependency is new code that Greenwright runs.
+
 ## Releases
 
 Maintainers release from signed tags on main; [RELEASING.md](RELEASING.md) has the setup and the steps. `pnpm release:build <tag>` builds the npm package locally, if you want to see what is published.
 
 ## Reporting problems
 
-Bugs and ideas go in [GitHub issues](https://github.com/yorickcleerbout/Greenwright/issues). Security problems never do: see [SECURITY.md](SECURITY.md).
+Bugs and ideas go in [GitHub issues](https://github.com/yorickcleerbout/Greenwright/issues), through the forms there: they ask for `greenwright --version` and `greenwright doctor`, which answer most first questions. Security problems never do: see [SECURITY.md](SECURITY.md).

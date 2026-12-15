@@ -1,0 +1,47 @@
+name: Bug report
+description: Greenwright did something wrong, or did not do what the docs say.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. Leave out keys, tokens and private repository names: Greenwright never prints keys, but check what you paste.
+        A security problem goes to the Security tab instead, never here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `greenwright --version` prints.
+      placeholder: greenwright 0.27.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - Windows, in WSL2
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. The status comment on the issue often says why a run stopped.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What watch printed
+      description: The lines around the problem, from the terminal or the `--log` file.
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What doctor prints
+      description: The output of `greenwright doctor`.
+      render: text
