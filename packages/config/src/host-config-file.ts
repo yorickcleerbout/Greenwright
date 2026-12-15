@@ -26,6 +26,9 @@ export function renderHostConfig(settings: { readonly appId: number; readonly cl
     "",
     "github:",
     `  app_id: ${settings.appId}`,
+    // The client ID names the App in its JWTs, as GitHub recommends; it is
+    // checked by the schema, so it is written as it is.
+    ...(settings.clientId === undefined ? [] : [`  client_id: ${settings.clientId}`]),
     // JSON.stringify writes a double-quoted string with escapes, which is
     // also valid YAML: any path (spaces, colons, quotes, #) stays intact.
     `  private_key_path: ${JSON.stringify(settings.privateKeyPath)}`,
