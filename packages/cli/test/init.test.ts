@@ -18,6 +18,7 @@ const CREATED = {
   owner: { login: "acme" },
   pem: PEM,
   webhook_secret: null,
+  client_id: "Iv23liTestOnly0123",
 };
 
 /** A temporary home directory for each test, deleted afterwards. */

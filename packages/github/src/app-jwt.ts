@@ -18,8 +18,8 @@ const LIFETIME_SECONDS = 9 * 60;
  * A JWT that identifies the App to GitHub, signed with its private key.
  * `nowMs` is the current time in milliseconds; tests pass a fixed one.
  */
-export function createAppJwt(appId: number, privateKeyPem: string, nowMs: number = Date.now()): Result<string> {
-  if (!Number.isSafeInteger(appId) || appId <= 0) {
+export function createAppJwt(appId: number | string, privateKeyPem: string, nowMs: number = Date.now()): Result<string> {
+  if (typeof appId !== "number" || !Number.isSafeInteger(appId) || appId <= 0) {
     return { ok: false, error: "the App ID must be a positive whole number" };
   }
 
