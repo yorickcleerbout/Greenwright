@@ -213,6 +213,15 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       }
     }
   }
+  // A commit that changes a cycle's tests after its red one: those tests
+  // still fail. Changing a test is how a spec that changes behaviour is
+  // built, never how a test is made to pass.
+  for (const name of context.keepFailing ?? []) {
+    const outcome = tests.find((test) => test.name === name)?.outcome;
+    if (outcome === "failed" || outcome === "errored") continue;
+    const now = outcome === undefined ? "is not in the run" : outcome === "skipped" ? "is skipped" : "passes";
+    problems.push(`the cycle's test ${name} ${now} after this commit, which changes only tests: a test is made to pass by production code, not by changing it`);
+  }
   // A new test that passes in a run that passes, in a commit that changes
   // only tests: the behaviour is already there (an earlier cycle's green
   // commit often does more than its own test asks). The test stays, as
