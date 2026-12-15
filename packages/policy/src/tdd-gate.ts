@@ -50,6 +50,11 @@ export function checkPhaseChanges(phase: TddPhase, manifest: Manifest, before: (
   if (tests.length === 0) {
     problems.push("a red commit must change a test file (tdd.test_paths), and this one changes none");
   }
+  for (const file of tests) {
+    if (!("deleted" in file)) {
+      problems.push(...readsTests(file.path, before(file.path), file.content, rules.testPaths));
+    }
+  }
   let added = 0;
   for (const file of manifest.files) {
     if (isTestPath(file.path, rules.testPaths)) {
@@ -71,6 +76,38 @@ export function checkPhaseChanges(phase: TddPhase, manifest: Manifest, before: (
     problems.push(`the red commit adds ${added} lines of production code, more than the ${rules.maxStubLines} stubs may have (tdd.max_stub_lines)`);
   }
   return problems;
+}
+
+/** A quoted text in a line of code. */
+const QUOTED = /"([^"\n]*)"|'([^'\n]*)'|`([^`\n]*)`/g;
+
+/**
+ * Problems for the lines a red commit adds to the test file `path` that name
+ * a test file: a test that reads the tests (that an old test is gone, what a
+ * test file says) can only be made to pass by changing tests, which no green
+ * commit may do, so the build could never finish. Such a cycle is built by
+ * changing the old test in the red commit itself. Imports are left alone: a
+ * test may share helpers from another test file.
+ */
+function readsTests(path: string, old: string | undefined, now: string, testPaths: readonly string[]): string[] {
+  const kept = new Set(linesOf(old ?? ""));
+  const named = new Set<string>();
+  for (const line of linesOf(now)) {
+    if (kept.has(line) || /^\s*(?:import|export)\b/.test(line)) {
+      continue;
+    }
+    for (const match of line.matchAll(QUOTED)) {
+      const text = match[1] ?? match[2] ?? match[3] ?? "";
+      const candidate = text.replace(/^(?:\.\.?\/)+/, "");
+      if (candidate !== "" && !/\s/.test(candidate) && isTestPath(candidate, testPaths)) {
+        named.add(text);
+      }
+    }
+  }
+  return [...named].map(
+    (text) =>
+      `${path}: a test may not read test files ("${text}"): when the spec replaces or removes an old test, change that test in this commit instead, and add no test that checks it`,
+  );
 }
 
 /** The lines of a text; a final line break does not start another line. */
@@ -125,7 +162,7 @@ export interface PhaseVerdict {
   readonly problems: readonly string[];
   readonly notes: readonly string[];
   readonly failing: readonly string[];
-  /** Red: new tests that pass without a change to production code; the cycle then needs no green commit. Only when there are some. */
+  /** Red: new tests that pass without a change to production code (none when the commit only removed or rewrote old tests); the cycle then needs no green commit. Only then. */
   readonly covered?: readonly string[];
 }
 
@@ -248,6 +285,16 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       `the new test${covered.length === 1 ? "" : "s"} ${named} pass${covered.length === 1 ? "es" : ""} without a change to production code: the behaviour is already there, so this cycle needs no green commit`,
     );
     return { problems, notes, failing: [], covered };
+  }
+  // A commit that changes only tests, after which every test passes and none
+  // is new: it removed old tests, or rewrote them under their own names (a
+  // spec that replaces an old test asks for that, and sometimes a whole
+  // cycle of the plan is that). It cannot have changed what the code does,
+  // so there is nothing for a green commit to make pass. The notes above
+  // name any removed test, for the reviewers.
+  if (failing.length === 0 && problems.length === 0 && run.passed && context.testOnly === true && context.before !== undefined) {
+    notes.push("the commit changes only tests and every test passes: this cycle needs no green commit");
+    return { problems, notes, failing: [], covered: [] };
   }
   // Nothing failed on an assertion, and nothing above says why: tell the
   // builder what the run shows, so its next attempt can do something about it.

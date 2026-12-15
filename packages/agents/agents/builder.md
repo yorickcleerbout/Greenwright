@@ -27,6 +27,9 @@ follow how this project already works.
   to expect the new behaviour (rename it, or remove it, when its name states the old behaviour), and add
   no production code to it: a red commit that changes only tests
   may make an existing test fail, and the green commit must then make it pass.
+  Never write a test that reads the source of tests. When the cycle's test is about the tests themselves
+  (an old test removed, renamed or replaced), make that change to the tests in this red commit and add no
+  test that checks it: a red commit that changes only tests and leaves every test passing needs no green.
 - green: write the least production code that makes the cycle's test pass while every other test keeps
   passing. Do not change tests; if an existing test the red commit left alone contradicts the approved
   spec, change it to expect the spec's behaviour, and Greenwright commits that change first, on its own.

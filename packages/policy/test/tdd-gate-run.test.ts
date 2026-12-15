@@ -39,6 +39,26 @@ describe("checkPhaseRun: red", () => {
     });
   });
 
+  it("accepts a commit that changes only tests and leaves every test passing, with no new one: it removed or rewrote old tests, and the cycle needs no green commit", () => {
+    // An old test removed, as a spec that replaces it asks.
+    expect(checkPhaseRun("red", { passed: true, tests: [BEFORE[0] as TddTest] }, { before: BEFORE, testOnly: true })).toEqual({
+      problems: [],
+      notes: [
+        "cart › totals the prices passed before this commit and is not in the run any more: the commit changes only tests, so it renamed or removed that test, which the approved spec must call for",
+        "the commit changes only tests and every test passes: this cycle needs no green commit",
+      ],
+      failing: [],
+      covered: [],
+    });
+    // An old test rewritten under its own name, still passing.
+    expect(checkPhaseRun("red", { passed: true, tests: BEFORE }, { before: BEFORE, testOnly: true })).toEqual({
+      problems: [],
+      notes: ["the commit changes only tests and every test passes: this cycle needs no green commit"],
+      failing: [],
+      covered: [],
+    });
+  });
+
   it("refuses a test that ends in an error, such as a missing function, instead of an assertion failure", () => {
     const errored: TddTest = { name: "discount › SAVE10 takes 10% off", outcome: "errored", message: "TypeError: discount is not a function" };
     expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, errored] }, { before: BEFORE }).problems).toEqual([
