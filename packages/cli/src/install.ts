@@ -46,6 +46,11 @@ const INSTALL_ENV: Readonly<Record<string, string>> = {
   NPM_CONFIG_UPDATE_NOTIFIER: "false",
   COREPACK_HOME: "/deps/.corepack",
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+  // Corepack downloads pnpm with Node.js's own fetch, which ignores
+  // HTTPS_PROXY unless this is set, and then goes straight for the registry:
+  // in the sandbox, whose only way out is the egress proxy, that fails to
+  // even resolve the name. npm and pnpm read HTTPS_PROXY themselves.
+  NODE_USE_ENV_PROXY: "1",
   YARN_CACHE_FOLDER: "/tmp/yarn-cache",
   CI: "true",
 };
