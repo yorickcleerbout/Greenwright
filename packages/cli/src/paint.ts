@@ -33,6 +33,10 @@ export function paint(line: string, style: Styler): string {
     // The first line of a watch: the brand, then which repository, in bold.
     return `${style(["green", "bold"], "{✓}")} Watching ${style("bold", watching[1] ?? "")} ${watching[2] ?? ""} ${style("gray", watching[3] ?? "")}`;
   }
+  const agent = AGENT_LINE.exec(line);
+  if (agent !== null) {
+    return paintAgentLine(agent, style);
+  }
   const sign = /^(\s*)(\S) /.exec(line);
   const format = sign === null ? undefined : SIGNS[sign[2] ?? ""];
   if (sign === null || format === undefined) {
@@ -49,4 +53,34 @@ function paintParts(text: string, style: Styler): string {
     if (groups.issue !== undefined) return style(["cyan", "bold"], match);
     return style("cyan", match);
   });
+}
+
+/** A line an agent says while it works on an issue: "    #6 build: …". */
+const AGENT_LINE = /^(\s+)(#\d+) ([a-z][a-z-]*:) (.*)$/;
+
+/** A phase's colour: red, green, and blue for refactor, the colours TDD is drawn in. */
+const PHASES: Readonly<Record<string, string>> = { red: "red", green: "green", refactor: "blue" };
+
+/**
+ * An agent's line: its issue picked out, its stage dimmed, and what a reader
+ * scans a build for: the phase a cycle is in (with a marker, "● red"), a
+ * commit it pushed, and an attempt the verifier refused.
+ */
+function paintAgentLine(agent: RegExpExecArray, style: Styler): string {
+  const [, indent = "", issue = "", stage = "", said = ""] = agent;
+  const start = `${indent}${style(["cyan", "bold"], issue)} ${style("gray", stage)} `;
+  const cycle = /^(cycle \d+ of \d+, )(red|green|refactor)(:.*)$/.exec(said);
+  if (cycle !== null) {
+    const [, counted = "", phase = "", rest = ""] = cycle;
+    return `${start}${counted}${style([PHASES[phase] ?? "", "bold"], `● ${phase}`)}${paintParts(rest, style)}`;
+  }
+  const pushed = /^pushed ([0-9a-f]{7,40})(:.*)$/.exec(said);
+  if (pushed !== null) {
+    return `${start}${style("green", "pushed")} ${style("yellow", pushed[1] ?? "")}${paintParts(pushed[2] ?? "", style)}`;
+  }
+  const refused = /^(attempt \d+ refused)(.*)$/.exec(said);
+  if (refused !== null) {
+    return `${start}${style("yellow", refused[1] ?? "")}${paintParts(refused[2] ?? "", style)}`;
+  }
+  return `${start}${paintParts(said, style)}`;
 }
