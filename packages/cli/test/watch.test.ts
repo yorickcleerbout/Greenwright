@@ -402,7 +402,8 @@ describe("runWatch", () => {
       expect(world.writes).toHaveLength(1);
       expect(world.writes[0]?.method).toBe("POST");
       expect(world.writes[0]?.body).toMatch(
-        /^### Greenwright: Waiting for spec approval\n\n.+\n\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
+        // The record (ADR-0007) sits out of sight, right before the marker.
+        /^### Greenwright: Waiting for spec approval\n\n.+\n\n<!-- greenwright:record [A-Za-z0-9_-]+ -->\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
       );
       expect(world.printed).toContain("    status comment posted on #7");
     });

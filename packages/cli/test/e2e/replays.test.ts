@@ -108,6 +108,36 @@ describe("an issue, from its label to a reviewed pull request", () => {
   });
 });
 
+describe("a lost store", () => {
+  it("is rebuilt from the status comment's record: nothing paid for is done again, no comment is posted twice, and the cost carries on", async () => {
+    const run = await start(goodRun());
+    await run.watch(1);
+    expect(run.status()).toMatch(/^### Greenwright: Waiting for spec approval/);
+    const costBefore = /AI models used for this issue so far: ([\d,]+) of/.exec(run.status())?.[1];
+    expect(costBefore).toBeDefined();
+
+    // The store is gone; a maintainer approves while Greenwright is down.
+    await run.forgetStore();
+    run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
+    expect(await run.watch(1)).toBe(0);
+
+    expect(run.printed).toContain("↻ #7: restored from its status comment [awaiting-spec-approval]");
+    expect(run.printed).toContain("    #7: build → review → awaiting-pr-approval");
+    // Intake, the spec and the plan ran once, before the store was lost.
+    for (const agent of ["intake", "spec-writer", "planner"]) {
+      expect(run.machine.asked.filter((ask) => ask.agent === agent)).toHaveLength(1);
+    }
+    const comments = run.github.issues.get(7)?.comments ?? [];
+    expect(comments.filter((comment) => comment.body.includes(" step=status -->"))).toHaveLength(1);
+    expect(comments.filter((comment) => comment.body.includes(" step=spec -->"))).toHaveLength(1);
+    // The cost shown carries on from before, rather than starting again at zero.
+    const tokensAfter = Number((/AI models used for this issue so far: ([\d,]+) of/.exec(run.status())?.[1] ?? "0").replaceAll(",", ""));
+    expect(tokensAfter).toBeGreaterThan(Number((costBefore ?? "0").replaceAll(",", "")));
+    expect(run.status()).toMatch(/^### Greenwright: Waiting for pull request approval/);
+    expect(run.machine.unscripted).toEqual([]);
+  });
+});
+
 /** Polls 1 and 2: picked up and walked to the gate, then approved by a maintainer. */
 async function approveAndBuild(run: Replay): Promise<void> {
   run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);

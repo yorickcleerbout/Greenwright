@@ -56,6 +56,8 @@ export interface Replay {
   status(): string;
   /** The spec hash, as short as /wright approve takes it, from the status comment. */
   shownHash(): string;
+  /** Deletes the store, as a user who lost ~/.greenwright/state.db would. */
+  forgetStore(): Promise<void>;
   /** Runs watch until it has polled `polls` times; may be called again, as a restart. */
   watch(polls: number): Promise<number>;
   cleanUp(): Promise<void>;
@@ -110,6 +112,7 @@ export async function replay(script: Partial<Record<ScriptedAgent, Answer[]>>, f
         { repo: { owner: "acme", name: "shop" }, label: "wright", intervalMs: 60_000 },
       );
     },
+    forgetStore: () => rm(join(home, ".greenwright", "state.db"), { force: true }),
     cleanUp: () => rm(home, { recursive: true, force: true }),
   };
 }
