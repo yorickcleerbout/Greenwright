@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,6 +153,39 @@ describe("openStore", () => {
       const inspector = new DatabaseSync(path);
       expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
       inspector.close();
+    });
+
+    it("keeps a private copy of a store before upgrading it, leaves an earlier copy of the same layout alone, and copies nothing it does not upgrade", async () => {
+      const path = join(dir, "state.db");
+      const old = new DatabaseSync(path);
+      old.exec(`
+        CREATE TABLE issues (repo TEXT NOT NULL, number INTEGER NOT NULL, state TEXT NOT NULL,
+                             updated_at INTEGER NOT NULL, PRIMARY KEY (repo, number)) STRICT;
+        INSERT INTO issues VALUES ('acme/shop', 7, '{"kind":"baseline"}', 0);
+        PRAGMA user_version = 1;
+      `);
+      old.close();
+
+      (await mustOpen(path)).close();
+
+      // The copy is the store exactly as it was: layout 1, with its issue.
+      const backup = join(dir, "state.db.layout-1.backup");
+      const copy = new DatabaseSync(backup);
+      expect(copy.prepare("PRAGMA user_version").get()).toEqual({ user_version: 1 });
+      expect(copy.prepare("SELECT repo, number FROM issues").all()).toEqual([{ repo: "acme/shop", number: 7 }]);
+      copy.close();
+      expect(await isPrivate(backup, "file")).toBe(true);
+
+      // Upgrading again from layout 1 (the store put back from the copy)
+      // keeps the first copy rather than failing or writing over it.
+      await copyFile(backup, path);
+      const before = await readFile(backup);
+      (await mustOpen(path)).close();
+      expect(await readFile(backup)).toEqual(before);
+
+      // A store at the current layout needs no upgrade, and gets no copy.
+      (await mustOpen(path)).close();
+      expect((await readdir(dir)).sort()).toEqual(["state.db", "state.db.layout-1.backup"]);
     });
 
     it("refuses a store written by a different version of Greenwright", async () => {
