@@ -55,6 +55,7 @@ const USAGE = [
   "        [--model <name>] [--input-price <usd> --output-price <usd>]",
   "                                                check that the model proxy holds",
   "  greenwright --version                         print the version, for a bug report",
+  "  --no-color (with any command)                 print without colours",
 ].join("\n");
 
 /** What every spelling of the version request looks like; all three are common. */
