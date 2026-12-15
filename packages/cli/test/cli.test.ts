@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { commandDeps, runCli, type CliDeps } from "../src/cli.js";
 
@@ -39,6 +42,35 @@ describe("runCli", () => {
     const { deps, printed } = recordingDeps();
     await runCli(["help"], deps);
     expect(printed.join("\n")).toContain("greenwright --version");
+  });
+
+  it("writes what watch prints to the log given with --log, as well as to the terminal", async () => {
+    const { deps, printed } = recordingDeps();
+    const dir = await mkdtemp(join(tmpdir(), "greenwright-cli-log-"));
+    try {
+      const log = join(dir, "watch.log");
+      // No setup on this home: watch stops at once, saying why.
+      expect(await runCli(["watch", "--repo", "acme/shop", "--log", log], deps)).toBe(1);
+      expect(printed.length).toBeGreaterThan(0);
+      const lines = (await readFile(log, "utf8").catch(() => "")).trimEnd().split("\n");
+      expect(lines.map((line) => line.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, ""))).toEqual(printed);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("does not watch without the log it was asked to keep", async () => {
+    const { deps, printed } = recordingDeps();
+    const dir = await mkdtemp(join(tmpdir(), "greenwright-cli-log-"));
+    try {
+      // A folder that cannot exist: its parent is a file.
+      await writeFile(join(dir, "a-file"), "");
+      expect(await runCli(["watch", "--repo", "acme/shop", "--log", join(dir, "a-file", "watch.log")], deps)).toBe(1);
+      expect(printed[0]).toMatch(/^✗ cannot open the log at /);
+      expect(printed).toHaveLength(1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("refuses an unknown command with exit code 2", async () => {
