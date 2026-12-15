@@ -188,7 +188,7 @@ Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)
 
 Open an issue (the example's [ISSUE.md](../examples/discount-codes/ISSUE.md) is a good first one) and add the `wright` label. Within a minute `watch` picks it up, and the issue's status comment follows every step: the existing tests are run, then the spec and plan are posted for approval. Read them, and comment the `/wright approve <hash>` the status comment shows. The build and the review follow, and the pull request waits for you. [The README](../README.md#a-full-run) shows a whole run.
 
-`watch` keeps the issue's state in `~/.greenwright/state.db`. You can stop it with Ctrl+C at any time and start it again: a build resumes from the commits it already pushed. It reads the repository's config again every few polls, so a change to it applies without a restart.
+To keep `watch` running after you close the terminal, with a log, see [running as a service](running-as-a-service.md). `watch` keeps the issue's state in `~/.greenwright/state.db`. You can stop it with Ctrl+C at any time and start it again: a build resumes from the commits it already pushed. It reads the repository's config again every few polls, so a change to it applies without a restart.
 
 ## When something goes wrong
 

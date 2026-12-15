@@ -1,4 +1,5 @@
 // Reading the arguments of `greenwright init`.
+import { isAbsolute, win32 } from "node:path";
 import { parseArgs } from "node:util";
 import { isGitHubLogin, isLabelName, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
 import type { WatchOptions } from "./watch.js";
@@ -68,9 +69,15 @@ export function parseCheckArgs(args: readonly string[]): Result<CheckOptions> {
 const MIN_INTERVAL_SECONDS = 10;
 const MAX_INTERVAL_SECONDS = 60 * 60;
 
+/** What `greenwright watch` was asked to do: watch's options, and where to keep a log. */
+export interface WatchCommand extends WatchOptions {
+  /** A file to append every line to, with its time: an absolute path, or one starting with `~/`. */
+  readonly log?: string;
+}
+
 /** Reads `greenwright watch --repo owner/name [--label wright] [--interval 60]`. Never throws. */
-export function parseWatchArgs(args: readonly string[]): Result<WatchOptions> {
-  let values: { repo?: string | undefined; label?: string | undefined; interval?: string | undefined };
+export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
+  let values: { repo?: string | undefined; label?: string | undefined; interval?: string | undefined; log?: string | undefined };
   try {
     ({ values } = parseArgs({
       args: [...args],
@@ -78,6 +85,7 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchOptions> {
         repo: { type: "string" },
         label: { type: "string", default: "wright" },
         interval: { type: "string", default: "60" },
+        log: { type: "string" },
       },
       strict: true,
       allowPositionals: false,
@@ -109,7 +117,15 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchOptions> {
     };
   }
 
-  return { ok: true, value: { repo: repo.value, label, intervalMs: seconds * 1000 } };
+  const options = { repo: repo.value, label, intervalMs: seconds * 1000 };
+  if (values.log === undefined) {
+    return { ok: true, value: options };
+  }
+  // Absolute on any system (/var/log/…, C:\Logs\…, \\server\share\…), or in the home folder.
+  if (!(values.log.startsWith("~/") || isAbsolute(values.log) || win32.isAbsolute(values.log))) {
+    return { ok: false, error: "--log takes an absolute path, or one starting with ~/ (a service's working folder is not yours to guess)" };
+  }
+  return { ok: true, value: { ...options, log: values.log } };
 }
 
 /** Reads `greenwright repo add <owner/name>` (the words after "repo"). Never throws. */

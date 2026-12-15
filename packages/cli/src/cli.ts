@@ -10,6 +10,7 @@ import { runRepoAdd } from "./repo-add.js";
 import { runSandboxTest } from "./sandbox-test.js";
 import { runEgressTest } from "./egress-test.js";
 import { runModelTest } from "./model-test.js";
+import { openLogFile } from "./log-file.js";
 
 /** Everything any command needs from the outside world. */
 export type CliDeps = InitDeps &
@@ -40,8 +41,9 @@ const USAGE = [
   "  greenwright init --org <organization>         create it for an organization",
   "  greenwright check [--repo <owner/name>]       check this machine's setup with GitHub,",
   "                                                and that Greenwright can act on a repository",
-  "  greenwright watch --repo <owner/name>         report issues that get or lose the trigger label",
+  "  greenwright watch --repo <owner/name>         work on the issues that carry the trigger label",
   "        [--label <name>] [--interval <seconds>]   (defaults: wright, every 60 seconds)",
+  "        [--log <file>]                          also append every line, with its time, to a file",
   "  greenwright doctor                            check the whole setup on this machine",
   "  greenwright repo add <owner/name>             check a repository's Greenwright config,",
   "                                                or propose one in a pull request",
@@ -137,7 +139,24 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
       deps.print(USAGE);
       return 2;
     }
-    return runWatch(deps, options.value);
+    if (options.value.log === undefined) {
+      return runWatch(deps, options.value);
+    }
+    // A service has no terminal to read: every line goes to the log as well.
+    const log = await openLogFile(options.value.log, { home: deps.home });
+    if (!log.ok) {
+      deps.print(`✗ ${log.error}`);
+      return 1;
+    }
+    try {
+      const print = (line: string) => {
+        deps.print(line);
+        log.value.write(line);
+      };
+      return await runWatch({ ...deps, print }, options.value);
+    } finally {
+      log.value.close();
+    }
   }
 
   deps.print(USAGE);
