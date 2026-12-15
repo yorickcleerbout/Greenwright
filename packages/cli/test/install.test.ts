@@ -59,6 +59,10 @@ describe("installDependencies", () => {
     expect(args).not.toContain("target=/workspace");
     expect(args).toContain("--env HTTPS_PROXY=http://10.89.1.2:3128");
     expect(args).toContain("--env HOME=/tmp");
+    // Corepack keeps the package managers it fetches where they can run: newer pnpm releases are a
+    // program of their own, which /tmp (noexec) refuses to start. The folder stays outside node_modules,
+    // the only part of /deps the tests see.
+    expect(args).toContain("--env COREPACK_HOME=/deps/.corepack");
   });
 
   it.each([
@@ -76,6 +80,15 @@ describe("installDependencies", () => {
   it.each([
     ["an install that fails, with its last line, cleaned", { exitCode: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/no-such-package\u001B[0m\n\n" }, "npm could not install the dependencies (exit code 1): npm error 404 Not Found - GET https://registry.npmjs.org/no-such-package[0m"],
     ["an install that takes too long", { timedOut: true }, "npm took too long to install the dependencies"],
+    [
+      "a crash with the line that names the error, not Node.js's version line after its stack",
+      {
+        exitCode: 1,
+        stderr:
+          "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nError: EACCES: permission denied, access '/tmp/corepack/v1/pnpm/12.29.0/pnpm-native'\n    at async Object.access (node:internal/fs/promises:606:10) {\n  errno: -13,\n  code: 'EACCES'\n}\n\nNode.js v24.22.3\n",
+      },
+      "npm could not install the dependencies (exit code 1): Error: EACCES: permission denied, access '/tmp/corepack/v1/pnpm/12.29.0/pnpm-native'",
+    ],
   ])("reports %s", async (_description, outcome, error) => {
     const { deps } = fakeRuntime(outcome);
     expect(await installDependencies(deps, folders, NPM)).toEqual({ ok: false, error });
