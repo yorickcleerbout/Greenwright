@@ -3,11 +3,10 @@
 // command is short, and keeps Node's default of stopping at once.
 
 /**
- * The signals `command` handles itself.
- *
- * Stub: none.
+ * The signals `command` handles itself: for watch, Ctrl+C (SIGINT), a
+ * service manager's stop (SIGTERM, from systemd and launchd) and a closed
+ * terminal or console window (SIGHUP). None for any other command.
  */
 export function stopSignals(command: string | undefined): readonly NodeJS.Signals[] {
-  void command;
-  return [];
+  return command === "watch" ? ["SIGINT", "SIGTERM", "SIGHUP"] : [];
 }

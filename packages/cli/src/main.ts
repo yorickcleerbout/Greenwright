@@ -4,14 +4,16 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { runCli } from "./cli.js";
 import { setTimeout as delay } from "node:timers/promises";
+import { stopSignals } from "./stop-signals.js";
 import { versionLine } from "./version.js";
 
-// Ctrl+C: `watch` handles it itself, to finish the current poll and say goodbye.
-// Every other command keeps Node's default, which stops the process at once.
-// `once`: a second Ctrl+C falls back to the default and stops immediately.
+// Ctrl+C, a service manager's stop, a closed terminal: `watch` handles them
+// itself, to finish the current poll and say goodbye (stopSignals). Every
+// other command keeps Node's default, which stops the process at once.
+// `once`: a second signal falls back to the default and stops immediately.
 const stop = new AbortController();
-if (process.argv[2] === "watch") {
-  process.once("SIGINT", () => stop.abort());
+for (const signal of stopSignals(process.argv[2])) {
+  process.once(signal, () => stop.abort());
 }
 
 // The package's own package.json, three folders up in the published package
