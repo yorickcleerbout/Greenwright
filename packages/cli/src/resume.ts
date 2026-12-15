@@ -6,15 +6,22 @@ import { findRunTrailer } from "@greenwright/github";
 /** A pushed step: the cycle (from 1) and its phase. */
 export interface PushedStep {
   readonly cycle: number;
-  readonly phase: "red" | "green" | "refactor";
+  readonly phase: "red" | "adjust" | "green" | "refactor";
 }
 
 /**
  * A step name as the build writes it in a trailer: a cycle of the plan (red,
- * green or refactor), or a fix of a review round (red or green; fixes get no
- * refactor phase).
+ * adjust, green or refactor), or a fix of a review round (red, adjust or
+ * green; fixes get no refactor phase). An adjust commit changes only tests,
+ * between a red commit and its green one: an existing test the approved spec
+ * contradicts, which the builder changed in its green phase.
  */
-const STEP = /^(?:cycle([1-9][0-9]{0,3})\.(red|green|refactor)|fix([1-9][0-9]?)\.([1-9][0-9]?)\.(red|green))$/;
+const STEP = /^(?:cycle([1-9][0-9]{0,3})\.(red|adjust|green|refactor)|fix([1-9][0-9]?)\.([1-9][0-9]?)\.(red|adjust|green))$/;
+
+/** A phase as a step name has it. */
+function phaseOf(name: string | undefined): PushedStep["phase"] {
+  return name === "green" || name === "refactor" || name === "adjust" ? name : "red";
+}
 
 /** What a branch's commits show: the last step of the plan pushed, and how many rounds of review fixes. */
 interface Pushed {
@@ -25,15 +32,15 @@ interface Pushed {
 /**
  * The steps in `messages` (a branch's commits, oldest first), when they are
  * all steps of the build of `run`, in an order a build pushes them: the
- * plan's cycles (each a red commit, then its green one or none, then its
- * refactor commit or none; cycles that needed no commit skipped, none past
+ * plan's cycles (each a red commit, then any adjust commits, then its green
+ * one or none, then its refactor commit or none; cycles that needed no commit skipped, none past
  * `cycles`), then the review fixes, round
- * by round (each fix a red commit, then its green one or none). Undefined for
+ * by round (each fix a red commit, then any adjust commits, then its green one or none). Undefined for
  * anything else.
  */
 function readSteps(messages: readonly string[], run: string, cycles: number): Pushed | undefined {
   let last: PushedStep | undefined;
-  let fix: { round: number; number: number; phase: "red" | "green" } | undefined;
+  let fix: { round: number; number: number; phase: "red" | "adjust" | "green" } | undefined;
   for (const message of messages) {
     const trailer = findRunTrailer(message);
     const step = trailer?.run === run ? STEP.exec(trailer.step) : null;
@@ -41,14 +48,14 @@ function readSteps(messages: readonly string[], run: string, cycles: number): Pu
       return undefined;
     }
     if (step[1] !== undefined) {
-      // A cycle of the plan: only before any fix. A green follows its red; a
-      // refactor follows its green.
+      // A cycle of the plan: only before any fix. An adjust or a green
+      // follows its red or an adjust; a refactor follows its green.
       const cycle = Number(step[1]);
-      const phase = step[2] === "green" ? "green" : step[2] === "refactor" ? "refactor" : "red";
+      const phase = phaseOf(step[2]);
       const follows =
         fix === undefined &&
-        (phase === "green"
-          ? last !== undefined && last.cycle === cycle && last.phase === "red"
+        (phase === "green" || phase === "adjust"
+          ? last !== undefined && last.cycle === cycle && (last.phase === "red" || last.phase === "adjust")
           : phase === "refactor"
             ? last !== undefined && last.cycle === cycle && last.phase === "green"
             : cycle <= cycles && (last === undefined || cycle > last.cycle));
@@ -61,11 +68,11 @@ function readSteps(messages: readonly string[], run: string, cycles: number): Pu
     // A review fix: only after the plan's cycles, in rounds that only go up.
     const round = Number(step[3]);
     const number = Number(step[4]);
-    const phase = step[5] === "green" ? "green" : "red";
+    const phase = step[5] === "green" ? "green" : step[5] === "adjust" ? "adjust" : "red";
     const follows =
       last !== undefined &&
-      (phase === "green"
-        ? fix !== undefined && fix.round === round && fix.number === number && fix.phase === "red"
+      (phase === "green" || phase === "adjust"
+        ? fix !== undefined && fix.round === round && fix.number === number && (fix.phase === "red" || fix.phase === "adjust")
         : fix === undefined || round > fix.round || (round === fix.round && number > fix.number));
     if (!follows) {
       return undefined;
