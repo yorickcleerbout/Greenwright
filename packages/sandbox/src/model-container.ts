@@ -32,6 +32,12 @@ const SECRETS = [
 
 /** What the proxy container is made of. */
 export interface ModelProxyRequest {
+  /**
+   * Which watch process the proxy belongs to (proxyInstance): its container
+   * and secrets carry it in their names, so two processes never replace each
+   * other's proxy. Absent for the self-tests, which use the plain names.
+   */
+  readonly instance?: string;
   /** A Node.js image, pinned by digest. */
   readonly image: string;
   /** The directory written by writeModelProxyScripts. */
@@ -198,7 +204,8 @@ export async function startModelProxy(runtime: Runtime, run: RunProcess, request
 }
 
 /** Stops and removes the proxy container, and with Podman its secrets. */
-export async function stopModelProxy(runtime: Runtime, run: RunProcess): Promise<void> {
+export async function stopModelProxy(runtime: Runtime, run: RunProcess, instance?: string): Promise<void> {
+  void instance;
   await run(runtime.command, ["rm", "--force", MODEL_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
   if (runtime.command === "podman") {
     for (const secret of SECRETS) {

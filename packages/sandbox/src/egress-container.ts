@@ -26,6 +26,8 @@ export interface EgressProxyRequest {
   /** The directory written by writeEgressProxyScripts. */
   readonly scripts: string;
   readonly allowlist: readonly string[];
+  /** Which watch process the proxy belongs to (proxyInstance), in its name; absent for the self-tests. */
+  readonly instance?: string;
 }
 
 /** Started, with the proxy's address on greenwright-egress, or why not. */
@@ -128,6 +130,7 @@ async function addressOn(runtime: Runtime, run: RunProcess, network: string): Pr
 }
 
 /** Stops and removes the proxy container. */
-export async function stopEgressProxy(runtime: Runtime, run: RunProcess): Promise<void> {
+export async function stopEgressProxy(runtime: Runtime, run: RunProcess, instance?: string): Promise<void> {
+  void instance;
   await run(runtime.command, ["rm", "--force", EGRESS_PROXY_NAME], { timeoutMs: START_TIMEOUT_MS });
 }

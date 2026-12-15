@@ -91,6 +91,22 @@ describe("startEgressProxy", () => {
     await stopEgressProxy({ command: "podman" }, run);
     expect(calls).toEqual(["rm --force greenwright-egress-proxy"]);
   });
+
+  it("gives the proxy of one watch process its own container, so a second process never replaces it", async () => {
+    const { run, calls } = fakeRuntime();
+    expect(await startEgressProxy({ command: "podman" }, run, { ...REQUEST, instance: "a1b2c3d4e5" })).toEqual({ ok: true, value: { address: "10.89.1.2" } });
+    expect(calls[0]).toBe("rm --force greenwright-egress-proxy-a1b2c3d4e5");
+    expect(calls[1]).toMatch(/^run --detach --name greenwright-egress-proxy-a1b2c3d4e5 /);
+    expect(calls[2]).toBe("network connect podman greenwright-egress-proxy-a1b2c3d4e5");
+
+    const stopped = fakeRuntime();
+    await stopEgressProxy({ command: "podman" }, stopped.run, "a1b2c3d4e5");
+    expect(stopped.calls).toEqual(["rm --force greenwright-egress-proxy-a1b2c3d4e5"]);
+
+    const refused = fakeRuntime();
+    expect(await startEgressProxy({ command: "podman" }, refused.run, { ...REQUEST, instance: "../x" })).toMatchObject({ ok: false });
+    expect(refused.calls).toEqual([]);
+  });
 });
 
 describe("egressProxyEnv", () => {
