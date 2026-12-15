@@ -33,6 +33,10 @@ export const INSTALL_COMMANDS: Readonly<Record<PackageManager, readonly string[]
 /**
  * The install's environment, besides the egress proxy: a home and caches in
  * /tmp, the only writable place besides /deps, and no prompts or notices.
+ * Corepack's home is the exception: it keeps the package manager it fetches,
+ * and newer pnpm releases are a program of their own, which /tmp (mounted
+ * noexec) refuses to start. /deps/.corepack can run it, and stays outside
+ * node_modules, the only part of /deps the tests see.
  * npm reads its settings from NPM_CONFIG_* too; sandboxes take upper-case
  * variable names only.
  */
@@ -40,7 +44,7 @@ const INSTALL_ENV: Readonly<Record<string, string>> = {
   HOME: "/tmp",
   NPM_CONFIG_CACHE: "/tmp/npm-cache",
   NPM_CONFIG_UPDATE_NOTIFIER: "false",
-  COREPACK_HOME: "/tmp/corepack",
+  COREPACK_HOME: "/deps/.corepack",
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
   YARN_CACHE_FOLDER: "/tmp/yarn-cache",
   CI: "true",
@@ -95,9 +99,14 @@ export async function installDependencies(
     return { ok: false, error: `${project.manager} took too long to install the dependencies` };
   }
   if (outcome.value.exitCode !== 0) {
-    // The last line that says something; package names come from the lockfile, so it is cleaned and cut.
+    // The line that names the error: the last that says "error" (npm's
+    // "npm error", Node's "Error: …", pnpm's ERR_PNPM_…), or else the last
+    // that says something. A crash ends with Node.js's version line after
+    // its stack, which says nothing. Package names come from the lockfile,
+    // so it is cleaned and cut.
     const lines = outcome.value.stderr.split("\n").map(oneLine).filter((line) => line !== "");
-    const last = (lines.at(-1) ?? "").slice(0, 300);
+    const named = lines.filter((line) => /\berror\b|ERR_|ERR!/i.test(line) && !/^at /.test(line));
+    const last = (named.at(-1) ?? lines.at(-1) ?? "").slice(0, 300);
     return { ok: false, error: `${project.manager} could not install the dependencies (exit code ${outcome.value.exitCode})${last === "" ? "" : `: ${last}`}` };
   }
   return { ok: true };

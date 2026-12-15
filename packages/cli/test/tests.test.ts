@@ -72,6 +72,13 @@ describe("testPlan", () => {
     expect(testPlan({ ...NPM, manager }, undefined)).toEqual({ ok: true, value: { command: ["npm", "test"], report: "junit" } });
   });
 
+  it.each(["pnpm", "pnpx", "corepack"])("refuses a command that starts with %s, which the test sandbox does not have and cannot fetch, and says what works", (tool) => {
+    expect(testPlan({ ...NPM, manager: "pnpm" }, { commands: { test: [tool, "exec", "vitest", "run"] } })).toEqual({
+      ok: false,
+      error: `commands.test in .greenwright/config.yml starts with "${tool}", which the test sandbox does not have and, without a network, cannot fetch: run the installed tools with npm or npx instead, such as [npx, vitest, run] or [npm, test]`,
+    });
+  });
+
   it("says so when there is nothing to run", () => {
     expect(testPlan({ ...NPM, hasTestScript: false }, { tdd: { report: "junit" } })).toEqual({
       ok: false,

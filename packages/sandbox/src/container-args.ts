@@ -117,6 +117,12 @@ export function containerArgs(request: SandboxRequest, options: { readonly mapUs
   args.push(...mounts(profile.outputs, request.outputs, "/outputs"));
   if (profile.workspace !== "none") {
     args.push("--workdir", "/workspace");
+  } else if (profile.dependencies !== "none") {
+    // The install runs where the manifest is: package managers read the
+    // project's settings from the folder they run in, above all Corepack,
+    // which takes the pnpm or Yarn version from package.json's
+    // "packageManager" there, and otherwise fetches the newest one.
+    args.push("--workdir", "/deps");
   }
 
   return { ok: true, value: [...args, request.image, ...request.command] };

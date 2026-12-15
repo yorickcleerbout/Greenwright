@@ -34,7 +34,7 @@ export const REPO_NOTES: Readonly<Record<string, string>> = {
     "Paths Greenwright must never change; a change to one is refused. Added to the machine's list, never replacing it. The proposed config protects `.greenwright/` and `.github/`.",
   commands: "How Greenwright runs the repository's tools.",
   "commands.test":
-    "The test command, as a list of arguments run without a shell. Default: the `test` script of package.json. For Vitest with a JUnit report: `[npx, vitest, run, --reporter=default, --reporter=junit, --outputFile.junit=/outputs/junit.xml]`.",
+    "The test command, as a list of arguments run without a shell. Default: the `test` script of package.json, run with npm. The test sandbox has Node.js, npm, npx and Yarn 1, and no network, so a command may not start with `pnpm`, `pnpx` or `corepack`, even in a pnpm repository. For Vitest with a JUnit report: `[npx, vitest, run, --reporter=default, --reporter=junit, --outputFile.junit=/outputs/junit.xml]`.",
 };
 
 /** The note on one agent's section, and on its model. */
