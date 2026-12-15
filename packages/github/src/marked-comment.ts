@@ -72,6 +72,9 @@ const CreatedComment = z.object({ id: z.number().int().positive() });
  * (findMarker refuses two), and Greenwright would then post a new one every
  * time. The token needs issues: write. Never throws.
  *
+ * `hidden`, when given, is an HTML comment of the caller's own that goes
+ * right before the marker; the text itself may still hold none.
+ *
  * Two writers at the same moment could both find no comment and both create
  * one; the lease on the issue (Step 12) is what makes sure there is only one
  * writer.
@@ -82,6 +85,7 @@ export async function upsertMarkedComment(
   step: string,
   text: string,
   fetchImpl: typeof fetch = fetch,
+  hidden?: string,
 ): Promise<Result<{ readonly id: number; readonly created: boolean }>> {
   const { repo, issue, token } = target;
   if (/<!--|-->/.test(text)) {
@@ -96,7 +100,9 @@ export async function upsertMarkedComment(
     return existing;
   }
 
-  const body = `${text}\n\n${marker.value}`;
+  // `hidden` is a line the caller built and checked itself (the status
+  // comment's record); it goes right before the marker, out of sight.
+  const body = hidden === undefined ? `${text}\n\n${marker.value}` : `${text}\n\n${hidden}\n${marker.value}`;
   const response =
     existing.value === undefined
       ? await callGitHub(fetchImpl, { method: "POST", path: `/repos/${repo.owner}/${repo.name}/issues/${issue}/comments`, token, body: { body } })

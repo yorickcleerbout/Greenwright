@@ -203,6 +203,7 @@ Open an issue (the example's [ISSUE.md](../examples/discount-codes/ISSUE.md) is 
 | The issue is **Blocked** | The existing tests fail on the default branch, or could not run | Fix them, then comment `/wright retry` |
 | The issue **Failed** | It ran out of budget, or a step failed more often than it may | The status comment says why; `/wright retry` resumes |
 | `⚠ #7: 80% of this issue's budget is used: …` | An issue has used 80% of its budget | Nothing yet. If it needs more, raise `limits` in the host config, and the repository's `budgets` if it set any |
+| `the stored state of … is damaged; delete the store to rebuild it from GitHub` | `~/.greenwright/state.db` is damaged, or you moved to another machine | Stop `watch`, delete `state.db` and start `watch` again: each issue carries on from the record in its status comment, without running any agent again |
 | Nothing happens to a labelled issue | The label was added by someone without triage access, or the repository is not opted in | `watch` prints why; `greenwright doctor` checks the rest |
 
 Still stuck? Open a [discussion or issue](https://github.com/yorickcleerbout/Greenwright/issues) with what `greenwright --version` and `greenwright doctor` print. Leave out your keys; Greenwright never prints them.

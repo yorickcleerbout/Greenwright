@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderStatusComment, findStatusComment, upsertStatusComment } from "../src/index.js";
+import { renderStatusComment, findStatusComment, findStatusRecord, upsertStatusComment } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const PICKED_UP = { headline: "Picked up", detail: "Greenwright is reading the issue." };
@@ -118,5 +118,53 @@ describe("upsertStatusComment", () => {
       ok: false,
       error: expect.stringContaining("HTTP 403"),
     });
+  });
+});
+describe("the record in the status comment", () => {
+  const RECORD = "eyJzdGF0ZSI6eyJraW5kIjoiYnVpbGQifX0";
+  const RECORDED = `### Greenwright: Picked up\n\nGreenwright is reading the issue.\n\n<!-- greenwright:record ${RECORD} -->\n${MARKER}`;
+
+  it("writes the record hidden in the status comment, before the marker", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: { status: 200, body: [comment(4, "greenwright-yorick[bot]", BODY)] },
+      ["PATCH https://api.github.com/repos/acme/shop/issues/comments/4"]: { status: 200, body: { id: 4 } },
+    });
+    expect(await upsertStatusComment(TARGET, "7f3a9c", PICKED_UP, github.fetchImpl, RECORD)).toEqual({ ok: true, value: { id: 4, created: false } });
+    expect(github.requests.at(-1)?.body).toEqual({ body: RECORDED });
+  });
+
+  it.each([
+    ["characters outside base64url, which could end the hidden comment", "abc-->def"],
+    ["a line break", "abc\ndef"],
+    ["nothing", ""],
+    ["more than 8 KB", "a".repeat(8193)],
+  ])("refuses a record with %s, and writes nothing", async (_case, record) => {
+    const github = fakeGitHub({});
+    expect(await upsertStatusComment(TARGET, "7f3a9c", PICKED_UP, github.fetchImpl, record)).toMatchObject({ ok: false });
+    expect(github.requests).toEqual([]);
+  });
+
+  it("reads the record back from the App's own status comment only, and none when it has none or two", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: {
+        status: 200,
+        body: [
+          // Anyone can paste a record and a marker into their own comment.
+          comment(1, "mallory", RECORDED.replace(RECORD, "Zm9yZ2Vk")),
+          comment(4, "greenwright-yorick[bot]", RECORDED),
+        ],
+      },
+    });
+    expect(await findStatusRecord(TARGET, github.fetchImpl)).toEqual({ ok: true, value: RECORD });
+
+    for (const body of [
+      // Written before records existed.
+      BODY,
+      // Two records are ambiguous.
+      RECORDED.replace(MARKER, `<!-- greenwright:record Zm9yZ2Vk -->\n${MARKER}`),
+    ]) {
+      const other = fakeGitHub({ [`GET ${COMMENTS}`]: { status: 200, body: [comment(4, "greenwright-yorick[bot]", body)] } });
+      expect(await findStatusRecord(TARGET, other.fetchImpl)).toEqual({ ok: true, value: undefined });
+    }
   });
 });

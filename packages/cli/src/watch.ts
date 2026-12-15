@@ -27,6 +27,8 @@ import {
   leaseHolderName,
   openStore,
   budgetWarning,
+  decodeIssueRecord,
+  encodeIssueRecord,
   isLeftBehind,
   runUntilIdle,
   type Agents,
@@ -44,6 +46,7 @@ import {
   deleteIssueBranch,
   findIssuePull,
   findMarkedComment,
+  findStatusRecord,
   getApp,
   getDefaultBranch,
   getIssue,
@@ -614,13 +617,23 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           note(issue, `  ignored: ${describeIssue(issue)}; label added by ${printable(actor)} (${printable(role)}), who may not start runs`);
           return true;
         }
-        const tracked = store.track(key);
-        if (!tracked.ok) {
-          print(`✗ #${issue.number}: ${tracked.error}`);
+        // An issue Greenwright worked on before, with a store that has lost
+        // it, carries on where its status comment's record says it was.
+        const restored = await restoreFromRecord(key, readToken);
+        if (restored === "failed") {
           return false;
         }
         notes.delete(issue.number);
-        print(`+ picked up: ${describeIssue(issue)} [${tracked.value.state.kind}]; label added by ${printable(actor)} (${printable(role)})`);
+        if (restored !== undefined) {
+          print(`↻ #${issue.number}: restored from its status comment [${restored}]`);
+        } else {
+          const tracked = store.track(key);
+          if (!tracked.ok) {
+            print(`✗ #${issue.number}: ${tracked.error}`);
+            return false;
+          }
+          print(`+ picked up: ${describeIssue(issue)} [${tracked.value.state.kind}]; label added by ${printable(actor)} (${printable(role)})`);
+        }
       } else if (fresh) {
         print(`  ${describeIssue(issue)} [${stored.value.state.kind}]`);
       }
@@ -650,7 +663,12 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       // when agents run; it is compared too, so a new cost is never left out.
       const usage = runs === undefined ? undefined : store.get(key);
       const shown = usage?.ok === true ? usage.value?.usage : undefined;
-      const status = JSON.stringify({ state, usage: shown });
+      // The comment cursor is part of the record the status comment keeps,
+      // so the comment is written again when it moves too: a store rebuilt
+      // from it then never reads a handled command a second time.
+      const now = store.get(key);
+      const cursor = now.ok ? now.value?.commentCursor : undefined;
+      const status = JSON.stringify({ state, usage: shown, cursor });
       if (!commands.statusRequested && written.get(issue.number) === status) {
         return true;
       }
@@ -676,6 +694,34 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       if (released.ok) {
         print(`↻ #${key.number}: took the issue over from ${lease.holder}, a Greenwright process on this machine that is no longer running`);
       }
+    }
+
+    /**
+     * Tracks an issue the store does not know from the record in its status
+     * comment, if it has one: the state it was in, its comment cursor and what
+     * it has used. Returns the state's kind, undefined when there is no record
+     * to restore from (the issue is new), or "failed" after printing why.
+     */
+    async function restoreFromRecord(key: IssueKey, readToken: string): Promise<string | undefined> {
+      const found = await findStatusRecord({ token: readToken, repo, issue: key.number, appSlug }, deps.fetch);
+      if (!found.ok) {
+        print(`✗ #${key.number}: cannot read its status comment: ${found.error}`);
+        return "failed";
+      }
+      if (found.value === undefined) return undefined;
+      const record = decodeIssueRecord(found.value);
+      if (record === undefined) {
+        // Written by a later version, or changed by hand: starting again is
+        // safe (nothing is approved twice), if slower.
+        print(`! #${key.number}: its status comment holds a record this version cannot read; starting it again`);
+        return undefined;
+      }
+      const restored = store.restore(key, record);
+      if (!restored.ok) {
+        print(`✗ #${key.number}: ${restored.error}`);
+        return "failed";
+      }
+      return restored.value.state.kind;
     }
 
     /** What the issue's runs have used so far, or undefined when it cannot be read. */
@@ -846,7 +892,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         }
         const run = randomBytes(4).toString("hex");
         const target = { token: token.value.token, repo, issue: key.number, appSlug };
-        const result = await upsertStatusComment(target, run, statusFor(state, usage, stepOptions.runs?.limits), deps.fetch);
+        const stored = store.get(key);
+        // What the store knows of the issue, kept in the comment (ADR-0007).
+        const record = stored.ok && stored.value !== undefined ? encodeIssueRecord({ state, commentCursor: stored.value.commentCursor, usage: stored.value.usage }) : undefined;
+        const result = await upsertStatusComment(target, run, statusFor(state, usage, stepOptions.runs?.limits), deps.fetch, record);
         if (!result.ok) {
           print(`✗ #${key.number}: ${result.error}`);
           return false;

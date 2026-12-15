@@ -31,6 +31,13 @@ export interface StoredIssue {
   readonly usage: Usage;
 }
 
+/** What Greenwright's record of an issue on GitHub says, for Store.restore. */
+export interface RestoredIssue {
+  readonly state: IssueState;
+  readonly commentCursor: CommentCursor;
+  readonly usage: Usage;
+}
+
 /** Tokens and money used by AI models, as the model proxy counts them. */
 export interface Usage {
   readonly tokens: number;
@@ -59,6 +66,12 @@ export interface Store {
   get(key: IssueKey): StoreResult<StoredIssue | undefined>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
   track(key: IssueKey): StoreResult<StoredIssue>;
+  /**
+   * Tracks an issue the store has lost, where its record on GitHub says it
+   * was: its state, its comment cursor and what it has used. An issue that is
+   * already tracked is left as it is: the store's own state wins.
+   */
+  restore(key: IssueKey, restored: RestoredIssue): StoreResult<StoredIssue>;
   /** Applies an event through the state machine and saves the result, all or nothing. */
   apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
     /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
@@ -121,6 +134,13 @@ const IssueRow = z.object({
   comments_since: z.iso.datetime(),
   used_tokens: z.number(),
   used_micro_usd: z.number(),
+});
+
+/** A record from GitHub, checked before it becomes a row. */
+const RestoredIssueSchema = z.object({
+  state: IssueStateSchema,
+  commentCursor: z.object({ afterId: z.number().int().nonnegative(), since: z.iso.datetime() }),
+  usage: z.object({ tokens: z.number().int().nonnegative(), costUsd: z.number().nonnegative().finite() }),
 });
 
 /** Millionths of a dollar in one dollar. */
@@ -232,6 +252,10 @@ async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok
 function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(`SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,);
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  // DO NOTHING: an issue the store still tracks keeps its own state.
+  const restoreRow = db.prepare(
+    "INSERT INTO issues (repo, number, state, updated_at, comments_after_id, comments_since, used_tokens, used_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+  );
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
@@ -301,6 +325,29 @@ function createStore(db: DatabaseSync, now: () => number): Store {
           return stored;
         }
         return stored.value === undefined ? fail("lost the issue it had just tracked") : { ok: true, value: stored.value };
+      });
+    },
+
+    restore(raw, restored) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      // The record comes from GitHub: checked as strictly as the store's own rows.
+      const checked = RestoredIssueSchema.safeParse(restored);
+      if (!checked.success) {
+        return fail(`the record of ${key.value.repo}#${key.value.number} is not one Greenwright wrote`);
+      }
+      const { state, commentCursor, usage } = checked.data;
+      return guarded(() => {
+        // Rounded, not up: the record holds the total as the store counted it.
+        const micro = Math.round(usage.costUsd * MICRO);
+        restoreRow.run(key.value.repo, key.value.number, JSON.stringify(state), now(), commentCursor.afterId, commentCursor.since, usage.tokens, micro);
+        const stored = read(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        return stored.value === undefined ? fail("lost the issue it had just restored") : { ok: true, value: stored.value };
       });
     },
 
