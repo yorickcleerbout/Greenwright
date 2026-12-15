@@ -83,6 +83,32 @@ describe("buildPackage", () => {
     expect(await sandbox.writeEgressProxyScripts(join(scratch, "egress"))).toEqual({ ok: true });
   });
 
+  it("writes the proxies' scripts without Node.js's warning that type stripping is experimental: the package has them as JavaScript already", async () => {
+    expect(built).toMatchObject({ ok: true });
+    const script = [
+      `const proxy = await import(${JSON.stringify(pathToFileURL(join(out, "lib", "proxy", "src", "index.js")).href)});`,
+      `const sandbox = await import(${JSON.stringify(pathToFileURL(join(out, "lib", "sandbox", "src", "index.js")).href)});`,
+      `console.log(JSON.stringify([await proxy.writeModelProxyScripts(${JSON.stringify(join(scratch, "model-quiet"))}), await sandbox.writeEgressProxyScripts(${JSON.stringify(join(scratch, "egress-quiet"))})]));`,
+    ].join("\n");
+    const run = await new Promise<{ stdout: string; stderr: string }>((resolve) => {
+      execFile(process.execPath, ["--input-type=module", "--eval", script], { cwd: scratch }, (_error, stdout, stderr) => resolve({ stdout, stderr }));
+    });
+    expect(run.stderr).not.toContain("ExperimentalWarning");
+    expect(JSON.parse(run.stdout)).toEqual([{ ok: true }, { ok: true }]);
+    // The same files as the workspace writes from the TypeScript sources.
+    const proxy = await import(pathToFileURL(join(ROOT, "packages", "proxy", "src", "index.ts")).href);
+    const sandbox = await import(pathToFileURL(join(ROOT, "packages", "sandbox", "src", "index.ts")).href);
+    expect(await proxy.writeModelProxyScripts(join(scratch, "model-source"))).toEqual({ ok: true });
+    expect(await sandbox.writeEgressProxyScripts(join(scratch, "egress-source"))).toEqual({ ok: true });
+    for (const [quiet, source] of [["model-quiet", "model-source"], ["egress-quiet", "egress-source"]] as const) {
+      const files = await readdir(join(scratch, source));
+      expect((await readdir(join(scratch, quiet))).sort()).toEqual([...files].sort());
+      for (const file of files) {
+        expect(await readFile(join(scratch, quiet, file), "utf8")).toBe(await readFile(join(scratch, source, file), "utf8"));
+      }
+    }
+  });
+
   it("refuses a folder that already holds something, rather than mix an old build into the new one", async () => {
     const used = join(scratch, "used");
     await mkdir(used);
