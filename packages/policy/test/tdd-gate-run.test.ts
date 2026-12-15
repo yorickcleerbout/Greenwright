@@ -62,6 +62,23 @@ describe("checkPhaseRun: red", () => {
     });
   });
 
+  it("accepts a test-only commit that renames or removes a test that passed before, and tells the reviewers; still refuses one that skips it, or any other commit that drops it", () => {
+    const renamed: TddTest = { name: "cart › totals the prices with SAVE20", outcome: "failed", message: "expected 50 to be 40" };
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, renamed] }, { before: BEFORE, testOnly: true })).toEqual({
+      problems: [],
+      notes: [
+        "cart › totals the prices passed before this commit and is not in the run any more: the commit changes only tests, so it renamed or removed that test, which the approved spec must call for",
+      ],
+      failing: ["cart › totals the prices with SAVE20"],
+    });
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, { ...(BEFORE[1] as TddTest), outcome: "skipped" }, NEW_FAILING] }, { before: BEFORE, testOnly: true }).problems).toEqual([
+      "cart › totals the prices passed before this commit and is skipped now: a commit may not stop a test from running",
+    ]);
+    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, NEW_FAILING] }, { before: BEFORE }).problems).toEqual([
+      "cart › totals the prices passed before this commit and is not in the run any more: a commit may not stop a test from running",
+    ]);
+  });
+
   it("refuses a test-only commit that makes, or lets, a test it must keep failing pass, skip, or stop running", () => {
     const changed: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 40" };
     const context = { before: [...BEFORE, NEW_FAILING], testOnly: true, keepFailing: [NEW_FAILING.name] };
