@@ -46,4 +46,14 @@ describe("paint", () => {
       "  <cyan+bold>#8</> pushed abcdef1: the cycle 1 of 2, red: case (by a) <cyan>[intake]</>",
     );
   });
+
+  it("colours where an issue went: stopped in red, waiting for a human or done in green, the rest in cyan", () => {
+    expect(paint("    #3: build → review → awaiting-pr-approval", show)).toBe(
+      "    <cyan+bold>#3</>: <cyan>build</> <gray>→</> <cyan>review</> <gray>→</> <green+bold>awaiting-pr-approval</>",
+    );
+    expect(paint("    #3: build → failed", show)).toBe("    <cyan+bold>#3</>: <cyan>build</> <gray>→</> <red+bold>failed</>");
+    expect(paint("    #1: baseline → blocked", show)).toBe("    <cyan+bold>#1</>: <cyan>baseline</> <gray>→</> <red+bold>blocked</>");
+    expect(paint("    #4: review → done", show)).toBe("    <cyan+bold>#4</>: <cyan>review</> <gray>→</> <green+bold>done</>");
+    expect(paint("    status comment updated on #4", show)).toBe("    <gray>status comment updated on #4</>");
+  });
 });
