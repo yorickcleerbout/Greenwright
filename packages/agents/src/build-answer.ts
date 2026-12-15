@@ -1,7 +1,10 @@
 // The builder's answer (Section 5.4): the commit message for the changes the
 // agent loop hands back. Accepted only in exactly the shape the instructions
-// ask for, and only with the prefix that belongs to the phase, so a red
-// commit always says it is one (Section 6.1).
+// ask for, and always with the prefix that belongs to the phase, so a red
+// commit always says it is one (Section 6.1). The phase is Greenwright's to
+// say, not the model's: a message with another prefix, or none, gets the
+// phase's one, rather than a whole phase of verified work being thrown away
+// over its first words.
 import { z } from "zod";
 import { formError, readJsonAnswer } from "./answer.js";
 import type { BuildPhase } from "./build-request.js";
@@ -40,11 +43,27 @@ export function parseBuildAnswer(response: unknown, phase: BuildPhase): BuildAns
   }
   const { message } = parsed.data;
   const prefixes = PREFIXES[phase];
-  if (!prefixes.some((prefix) => message.startsWith(prefix))) {
-    const named = prefixes.map((prefix) => `"${prefix}"`).join(" or ");
-    return { ok: false, error: `the commit message of a ${phase} phase must start with ${named}` };
+  const prefixed = withPrefix(message, phase, prefixes);
+  return { ok: true, value: { message: withShortSubject(prefixed, prefixes) } };
+}
+
+/** A conventional commit type at the start of a message: "feat: ", "fix(cart)!: ", "test(red): ". */
+const TYPE = /^[A-Za-z]+(?:\([^()\n]*\))?!?: */;
+
+/**
+ * `message` starting with one of the phase's `prefixes`: as it is when it
+ * does; otherwise with the type it starts with, if any, replaced by the
+ * phase's prefix. A green message whose type was "fix" stays a fix; any other
+ * gets the phase's first prefix.
+ */
+function withPrefix(message: string, phase: BuildPhase, prefixes: readonly string[]): string {
+  if (prefixes.some((prefix) => message.startsWith(prefix))) {
+    return message;
   }
-  return { ok: true, value: { message: withShortSubject(message, prefixes) } };
+  const type = TYPE.exec(message)?.[0] ?? "";
+  const rest = message.slice(type.length);
+  const fix = phase === "green" && /^fix\b/i.test(type) ? prefixes.find((prefix) => prefix.startsWith("fix")) : undefined;
+  return `${fix ?? prefixes[0] ?? ""}${rest}`;
 }
 
 /**
