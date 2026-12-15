@@ -16,4 +16,16 @@ describe("paint", () => {
     expect(paint("Usage:", show)).toBe("Usage:");
     expect(paint("", show)).toBe("");
   });
+
+  it("picks out issue numbers, addresses and an issue's state, and brands the line watch starts with", () => {
+    expect(paint("  #6 truncate with a limit of 0 (by yorick) https://github.com/o/r/issues/6 [build]", show)).toBe(
+      "  <cyan+bold>#6</> truncate with a limit of 0 (by yorick) <underline+gray>https://github.com/o/r/issues/6</> <cyan>[build]</>",
+    );
+    expect(paint("↻ #6: took the issue over from Desktop:1:2", show)).toBe("<cyan+bold>↻</> <cyan+bold>#6</>: took the issue over from Desktop:1:2");
+    expect(paint('Watching o/r for issues labelled "wright" (Ctrl+C to stop)', show)).toBe(
+      '<green+bold>{✓}</> Watching <bold>o/r</> for issues labelled "wright" <gray>(Ctrl+C to stop)</>',
+    );
+    // An issue title with "#" or brackets in it is the title's: only "#" and digits, and a state in brackets at the end, are picked out.
+    expect(paint("  #7 Fix C# [docs] page (by a) [intake]", show)).toBe("  <cyan+bold>#7</> Fix C# [docs] page (by a) <cyan>[intake]</>");
+  });
 });
