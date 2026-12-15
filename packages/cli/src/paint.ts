@@ -33,6 +33,17 @@ export function paint(line: string, style: Styler): string {
     // The first line of a watch: the brand, then which repository, in bold.
     return `${style(["green", "bold"], "{✓}")} Watching ${style("bold", watching[1] ?? "")} ${watching[2] ?? ""} ${style("gray", watching[3] ?? "")}`;
   }
+  const path = STATE_PATH.exec(line);
+  if (path !== null) {
+    const [, indent = "", issue = "", states = ""] = path;
+    const painted = states.split(" → ").map((state) => style(stateFormat(state), state));
+    return `${indent}${style(["cyan", "bold"], issue)}: ${painted.join(` ${style("gray", "→")} `)}`;
+  }
+  if (/^\s+status comment updated on #\d+$/.test(line)) {
+    // Housekeeping, said after every change: there, but quiet.
+    const indent = /^\s+/.exec(line)?.[0] ?? "";
+    return `${indent}${style("gray", line.slice(indent.length))}`;
+  }
   const agent = AGENT_LINE.exec(line);
   if (agent !== null) {
     return paintAgentLine(agent, style);
@@ -83,4 +94,20 @@ function paintAgentLine(agent: RegExpExecArray, style: Styler): string {
     return `${start}${style("yellow", refused[1] ?? "")}${paintParts(refused[2] ?? "", style)}`;
   }
   return `${start}${paintParts(said, style)}`;
+}
+
+/** Where an issue went in one poll: "    #3: build → review → awaiting-pr-approval". */
+const STATE_PATH = /^(\s+)(#\d+): ([a-z][a-z-]*(?: → [a-z][a-z-]*)*)$/;
+
+/**
+ * A state's colour: stopped (failed, blocked, declined) in red; waiting for a
+ * human to approve, or merged, in green, as the work is done; waiting for the
+ * issue's author in yellow; cancelled in grey; working in cyan.
+ */
+function stateFormat(state: string): string | readonly string[] {
+  if (state === "failed" || state === "blocked" || state === "declined") return ["red", "bold"];
+  if (state.startsWith("awaiting-") || state === "merged" || state === "done") return ["green", "bold"];
+  if (state === "needs-info") return ["yellow", "bold"];
+  if (state === "cancelled") return "gray";
+  return "cyan";
 }
