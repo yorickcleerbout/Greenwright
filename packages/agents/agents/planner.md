@@ -20,6 +20,10 @@ about.
   a typing error. Every acceptance criterion needs at least one test.
   Every test is a new automated test that fails before the change; never list "the existing tests still pass"
   or running the suite as a test: the verifier checks that on every commit.
+  Every test checks what the production code does. Never plan a test about the tests themselves (that an
+  old test is removed, renamed or replaced, or what a test file contains): when the spec changes behaviour
+  an existing test asks for, the builder changes that test in the red commit of the test that checks the
+  new behaviour. Name the existing test in that test's name or expected failure, so the builder finds it.
 - files: the files likely to change or to be added, as paths from the repository's root.
 - risks: what could go wrong or be hard.
 - dependencies: new packages the change needs, with why; prefer none.
