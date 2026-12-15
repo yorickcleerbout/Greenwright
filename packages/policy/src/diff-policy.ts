@@ -28,7 +28,11 @@ const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-loc
 export interface DiffPolicy {
   /** The issue the run is for: its own folder, .greenwright/runs/<issue>/, is not protected. */
   readonly issue: number;
-  /** The protected paths after merging the layers: the defaults and the repository's own. */
+  /**
+   * The protected paths of the host and the repository, merged. The defaults
+   * (DEFAULT_PROTECTED_PATHS) are always added by checkManifest itself: a
+   * caller cannot leave them out, as watch once did.
+   */
   readonly protectedPaths: readonly string[];
 }
 
@@ -39,9 +43,11 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 export function checkManifest(manifest: Manifest, policy: DiffPolicy): readonly string[] {
   const problems: string[] = [];
   const ownRun = `.greenwright/runs/${policy.issue}/**`;
+  // The defaults first, so a path both lists protect is named by its default.
+  const protectedPaths = [...DEFAULT_PROTECTED_PATHS, ...policy.protectedPaths.filter((glob) => !DEFAULT_PROTECTED_PATHS.includes(glob))];
   for (const file of manifest.files) {
     const { path } = file;
-    const protectedBy = policy.protectedPaths.find((glob) => matchesGlob(path, glob) && !(glob === ".greenwright/**" && matchesGlob(path, ownRun)));
+    const protectedBy = protectedPaths.find((glob) => matchesGlob(path, glob) && !(glob === ".greenwright/**" && matchesGlob(path, ownRun)));
     if (protectedBy !== undefined) {
       problems.push(`${path} is protected (${protectedBy})`);
       continue;
