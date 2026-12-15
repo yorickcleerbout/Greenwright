@@ -264,3 +264,12 @@ export function agentModel(config: HostConfig, agent: AgentName, allowedProvider
 export function agentsReady(config: HostConfig): boolean {
   return AGENTS.every((agent) => config.agents?.[agent] !== undefined);
 }
+/**
+ * What names the App in its JWTs: its client ID when the config has one,
+ * as GitHub recommends, or else its App ID, which GitHub still accepts.
+ *
+ * Stub: the App ID.
+ */
+export function appIssuer(github: HostConfig["github"]): number | string {
+  return github.app_id;
+}

@@ -18,7 +18,7 @@ export const DEFAULT_STORE_PATH = "~/.greenwright/state.db";
  * out in full (the host config has no hidden defaults) and comments that
  * explain them. parseHostConfig accepts everything this produces.
  */
-export function renderHostConfig(settings: { readonly appId: number; readonly privateKeyPath: string }): string {
+export function renderHostConfig(settings: { readonly appId: number; readonly clientId?: string; readonly privateKeyPath: string }): string {
   return [
     "# Greenwright host config: the ceiling for every repository this machine serves.",
     "# Written by `greenwright init`. Repo configs can only make these values stricter.",
