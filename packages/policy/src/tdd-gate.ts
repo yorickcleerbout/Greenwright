@@ -132,7 +132,9 @@ export interface PhaseVerdict {
  *
  * - red: the cycle's test fails, on an assertion (a JUnit <failure>), not on
  *   an error such as a missing function; and every test that passed before
- *   still passes. A commit that changes only tests, whose new test passes,
+ *   still passes, unless the commit changes only tests: then an old test
+ *   that fails now expects something new, which green must make pass, and
+ *   the reviewers are told. A commit that changes only tests, whose new test passes,
  *   is accepted as `covered`: the behaviour is already there. Whether the failure looks like the plan's expected failure
  *   is a note for the builder and the reviewers, not a refusal: the plan's
  *   words are a model's description, not a pattern.
@@ -190,9 +192,21 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
       const said = test.message === undefined ? "" : ` ("${test.message}")`;
       problems.push(`${test.name} ends in an error, not an assertion failure${said}: add a declaration-only stub so it fails on its assertion`);
     } else if (test.outcome === "failed") {
-      if (passedBefore.has(test.name)) {
-        problems.push(`${test.name} passed before this commit and fails now: a red commit may not break existing tests`);
+      if (passedBefore.has(test.name) && context.testOnly !== true) {
+        problems.push(
+          `${test.name} passed before this commit and fails now: a red commit may not break existing tests (when the approved spec changes what that test expects, change it in a commit that changes only tests)`,
+        );
       } else {
+        // A commit that changes only tests cannot have broken the code under
+        // test: what the old test expects changed. That is how a spec that
+        // changes existing behaviour is built test first (the old test now
+        // states the new behaviour, and green must make it pass), and it is
+        // what reviewers most need to see, so it is always noted.
+        if (passedBefore.has(test.name)) {
+          notes.push(
+            `${test.name} passed before this commit and fails now: the commit changes only tests, so what that test expects changed, which the approved spec must call for`,
+          );
+        }
         failing.push(test);
       }
     }
