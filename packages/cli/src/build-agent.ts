@@ -22,7 +22,7 @@ import { oneLine, plainMarkdown, type BuildFinding, type BuildPhase, type Planne
 import { DEFAULT_MAX_FIX_ROUNDS } from "@greenwright/config";
 import type { AgentIssue, Agents } from "@greenwright/core";
 import type { CheckRunText, CommittedFile, IssueBranch, PublishedFinding } from "@greenwright/github";
-import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, type Manifest, type TddTest } from "@greenwright/policy";
+import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, isTestPath, type Manifest, type TddTest } from "@greenwright/policy";
 import { readApprovedSpec, valueOf, writeBranchFiles } from "./approved-build.js";
 import type { RunProcess, Runtime } from "@greenwright/sandbox";
 import { readConfig } from "./baseline-agent.js";
@@ -214,7 +214,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
       readonly label: string;
       /** The label with how many there are, for the line that starts each phase. */
       readonly heading: string;
-      readonly step: (phase: BuildPhase) => string;
+      /** A phase's trailer step; "adjust" for the tests a green commit changes, pushed before it. */
+      readonly step: (phase: BuildPhase | "adjust") => string;
       readonly skipRed: boolean;
       readonly cycleTests: readonly string[];
       /** Whether the cycle gets a refactor phase after its green commit. */
@@ -262,7 +263,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             accepted = true;
             continue;
           }
-          if (built.value.manifest === undefined) {
+          let manifest = built.value.manifest;
+          if (manifest === undefined) {
             // Only a red phase gets here (green must change something):
             // the builder found the test already in the repository. Nothing to verify or push;
             // the cycle needs no green commit, and the reviewers are told.
@@ -273,15 +275,62 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             accepted = true;
             continue;
           }
+          // A green commit that changes tests as well as production code: most
+          // often an existing test the approved spec contradicts (it asked for
+          // the old behaviour), which no commit could change before. Its tests
+          // go first, as an adjust commit verified like a red one that changes
+          // only tests: every test it changes either fails now (what it
+          // expects changed) or still passes, and the cycle's tests still fail.
+          // Then the production code goes on as the green commit, which must
+          // make the changed tests pass too.
+          if (phase === "green") {
+            const split = splitTests(manifest, rules.testPaths, cycle.label);
+            if (split !== undefined) {
+              const paths = split.tests.files.map((file) => file.path).join(", ");
+              say(`${cycle.label}'s green commit changes tests (${printable(paths)}): pushing them first as an adjust commit`);
+              const adjusted = await verifyPhase(sandbox, {
+                phase: "red",
+                manifest: split.tests,
+                folders: folders(`outputs-${cycle.step("adjust")}-${attempt}`),
+                plan: suite,
+                rules,
+                context: { ...(before === undefined ? {} : { before }), keepFailing: cycleTests },
+              });
+              if (!adjusted.accepted) {
+                feedback = adjusted.feedback.replace(
+                  /^The verifier refused the red commit:/,
+                  `The verifier refused the tests your green commit changes (${paths}), checked first as a commit that changes only tests:`,
+                );
+                say(`attempt ${attempt} refused by the verifier: ${printable(adjusted.problems[0] ?? "")}`);
+                continue;
+              }
+              const pushedTests = valueOf(await deps.push({ issue: issue.number, run, step: cycle.step("adjust"), base, parent, manifest: split.tests }));
+              parent = pushedTests.sha;
+              before = adjusted.tests ?? before;
+              cycleTests = [...new Set([...cycleTests, ...adjusted.failing])];
+              notes.push(
+                `${capitalised(cycle.label)} (adjust): the green commit changed ${paths}; those changes went first, in a commit that changes only tests, verified to keep the cycle's tests failing`,
+                ...adjusted.notes.map((note) => `${capitalised(cycle.label)} (adjust): ${note}`),
+              );
+              say(`pushed ${pushedTests.sha.slice(0, 7)}: ${printable(split.tests.message.split("\n")[0] ?? "")}`);
+              if (split.production === undefined) {
+                // Only tests: they are pushed, and green still has its work to do.
+                feedback = `The tests your green commit changes (${paths}) were pushed as a commit of their own, which changes only tests. The green commit must change production code so that they, and the cycle's tests, pass.`;
+                say(`attempt ${attempt} changed only tests: green still has to make them pass`);
+                continue;
+              }
+              manifest = split.production;
+            }
+          }
           const context =
             phase === "red" ? { ...(before === undefined ? {} : { before }), expectedFailure: cycle.test.failure } : { ...(before === undefined ? {} : { before }), cycleTests };
-          const verdict = await verifyPhase(sandbox, { phase, manifest: built.value.manifest, folders: folders(`outputs-${cycle.step(phase)}-${attempt}`), plan: suite, rules, context });
+          const verdict = await verifyPhase(sandbox, { phase, manifest, folders: folders(`outputs-${cycle.step(phase)}-${attempt}`), plan: suite, rules, context });
           if (!verdict.accepted) {
             feedback = verdict.feedback;
             say(`attempt ${attempt} refused by the verifier: ${printable(verdict.problems[0] ?? "")}`);
             continue;
           }
-          const pushed = valueOf(await deps.push({ issue: issue.number, run, step: cycle.step(phase), base, parent, manifest: built.value.manifest }));
+          const pushed = valueOf(await deps.push({ issue: issue.number, run, step: cycle.step(phase), base, parent, manifest }));
           parent = pushed.sha;
           before = verdict.tests ?? before;
           if (phase === "red") {
@@ -289,7 +338,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             covered = (verdict.covered?.length ?? 0) > 0;
           }
           notes.push(...verdict.notes.map((note) => `${capitalised(cycle.label)} (${phase}): ${note}`));
-          say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(built.value.manifest.message.split("\n")[0] ?? "")}`);
+          say(`pushed ${pushed.sha.slice(0, 7)}: ${printable(manifest.message.split("\n")[0] ?? "")}`);
           accepted = true;
         }
         if (!accepted && phase === "refactor") {
@@ -380,7 +429,7 @@ interface Resumed {
  * Where the build starts, from the tests at the start and the last step an
  * earlier attempt pushed (none: from the base). Undefined when the tests
  * cannot be built on: failing at the base, or failing after an earlier
- * attempt in any way but a red commit's failing test.
+ * attempt in any way but the failing tests of a red or adjust commit.
  */
 function startOf(
   passed: boolean,
@@ -390,11 +439,31 @@ function startOf(
   if (passed) {
     return { cycle: (last?.cycle ?? 0) + 1, phase: "red", cycleTests: [] };
   }
-  if (last?.phase !== "red" || report === undefined || report.some((test) => test.outcome === "errored")) {
+  // An adjust commit, like a red one, leaves tests failing for the green phase.
+  if ((last?.phase !== "red" && last?.phase !== "adjust") || report === undefined || report.some((test) => test.outcome === "errored")) {
     return undefined;
   }
   const failing = report.filter((test) => test.outcome === "failed").map((test) => test.name);
   return failing.length === 0 ? undefined : { cycle: last.cycle, phase: "green", cycleTests: failing };
+}
+
+/**
+ * A green `manifest` split into its tests and its production code (none when
+ * it changes only tests), when it changes tests; undefined when it changes
+ * none. The tests get a message of their own, naming the commit they came from.
+ */
+function splitTests(manifest: Manifest, testPaths: readonly string[], label: string): { readonly tests: Manifest; readonly production?: Manifest } | undefined {
+  const tests = manifest.files.filter((file) => isTestPath(file.path, testPaths));
+  const production = manifest.files.filter((file) => !isTestPath(file.path, testPaths));
+  if (tests.length === 0) {
+    return undefined;
+  }
+  const message = [
+    "test(red): change the tests the approved spec contradicts",
+    "",
+    `Split by Greenwright from the green commit of ${label}, which changed these tests: a commit that changes only tests, verified to keep the cycle's tests failing. The green commit after it makes them pass.`,
+  ].join("\n");
+  return { tests: { message, files: tests }, ...(production.length === 0 ? {} : { production: { message: manifest.message, files: production } }) };
 }
 
 /** At most this many findings are fixed in one round; any more come back in the next review. */
