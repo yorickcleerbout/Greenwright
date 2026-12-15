@@ -54,6 +54,8 @@ export function createFakeMachine(github: FakeGitHub, script: Partial<Record<Scr
   const asked: { agent: ScriptedAgent; data: Record<string, unknown> }[] = [];
   /** Agents asked for more answers than their script holds. */
   const unscripted: string[] = [];
+  /** Everything each container was given: its command line and its stdin, for checks that a secret never got in. */
+  const inputs: string[] = [];
 
   const writeCommit = async (workspace: string, commit: string) => {
     for (const [path, content] of github.filesAt(commit) ?? []) {
@@ -79,6 +81,7 @@ export function createFakeMachine(github: FakeGitHub, script: Partial<Record<Scr
       return reply(0);
     }
 
+    inputs.push(`${command} ${args.join(" ")}\n${options.input ?? ""}`);
     const name = args[args.indexOf("--name") + 1] ?? "";
     const profile = /^greenwright-([a-z-]+)-[0-9a-f]+$/.exec(name)?.[1] ?? name;
     sandboxes.push(profile);
@@ -112,7 +115,7 @@ export function createFakeMachine(github: FakeGitHub, script: Partial<Record<Scr
     return reply(0);
   };
 
-  return { run, sandboxes, asked, unscripted };
+  return { run, sandboxes, asked, unscripted, inputs };
 }
 
 /** Runs every `check(...)` line of the workspace's *.test.js files; a JUnit report, and whether any failed. */
