@@ -51,7 +51,14 @@ jobs:
         run: pnpm typecheck
 
       - name: Test
+        if: matrix.node != '24'
         run: pnpm test
+
+      # The same tests, measured once: CI fails when coverage falls below the
+      # floor in vitest.config.ts (90% of statements, 80% of branches).
+      - name: Test, with coverage
+        if: matrix.node == '24'
+        run: pnpm test:coverage
 
   # Windows (ADR-0015): supported, and required for merging. Of the three
   # systems it differs most from Linux (paths, access control lists, no

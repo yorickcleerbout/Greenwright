@@ -9,6 +9,7 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "typecheck": "pnpm -r --parallel typecheck",
     "greenwright": "tsx packages/cli/src/main.ts",
     "docs:config": "tsx scripts/write-config-reference.ts",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.4",
+    "@vitest/coverage-v8": "4.1.12",
     "fast-check": "4.11.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",

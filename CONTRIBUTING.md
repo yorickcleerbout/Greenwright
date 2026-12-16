@@ -10,8 +10,9 @@ You need Node.js 24 or later, pnpm and git. Podman (rootless) is only needed for
 git clone https://github.com/yorickcleerbout/Greenwright.git
 cd Greenwright
 pnpm install
-pnpm test        # every package's tests
-pnpm typecheck   # every package's types
+pnpm test            # every package's tests
+pnpm typecheck       # every package's types
+pnpm test:coverage   # the tests, with coverage (HTML report in coverage/)
 ```
 
 ### Linux and macOS
@@ -46,6 +47,7 @@ When you change a config schema or its notes, run `pnpm docs:config` and commit 
 
 - **Sign off every commit** (`git commit -s`). This is the [Developer Certificate of Origin](https://developercertificate.org/): you certify that you may contribute the change under the project's license. CI checks every commit.
 - **One topic per branch and pull request.** Pull requests are merged with a merge commit, so the red-green history stays readable.
+- **Coverage stays above its floor:** 90% of statements and 80% of branches of the production code (`pnpm test:coverage`; CI checks it on Linux). Test-first work keeps it there by itself.
 - **CI must be green on Linux and Windows.** macOS runs on `main` after each merge, every day, and before every release, because GitHub's macOS runners are scarce. Add the `macos` label to a pull request that changes how files, processes or Podman behave, to run it there too.
 - **A change to security behaviour** (the sandbox, the proxies, the policy checks, who may do what) also updates [docs/threat-model.md](docs/threat-model.md) and, where a decision changes, adds an ADR.
 
