@@ -42,3 +42,7 @@ export function listRepoInHostConfig(
   const checked = parseHostConfig(edited);
   return checked.ok ? { ok: true, value: { text: edited, added: true } } : checked;
 }
+
+export function unlistRepoInHostConfig(text: string, _repo: string): ConfigResult<{ readonly text: string; readonly removed: boolean }> {
+  return { ok: true, value: { text, removed: false } };
+}
