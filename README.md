@@ -137,7 +137,7 @@ Two YAML files, both strict about unknown keys: `.greenwright/config.yml` in the
 
 ## Contributing and security
 
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup on Linux, macOS and Windows, the test-first workflow, and the DCO sign-off every commit needs. Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue.
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup on Linux, macOS and Windows, the test-first workflow, and the DCO sign-off every commit needs. Please report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, never in a public issue. How the project is run, and what comes next, are in [GOVERNANCE.md](GOVERNANCE.md) and the [roadmap](docs/roadmap.md).
 
 ## License
 
