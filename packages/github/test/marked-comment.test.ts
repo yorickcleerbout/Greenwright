@@ -71,6 +71,11 @@ describe("upsertMarkedComment", () => {
       ok: false,
       error: "a comment Greenwright writes may not contain HTML comments",
     });
+    // "--!>" ends a comment too, in HTML as GitHub reads it.
+    expect(await upsertMarkedComment(TARGET, "7f3a9c", "spec", "a --!> b", github.fetchImpl)).toEqual({
+      ok: false,
+      error: "a comment Greenwright writes may not contain HTML comments",
+    });
     expect(github.requests).toEqual([]);
   });
 });

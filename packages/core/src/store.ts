@@ -2,7 +2,7 @@
 // The store is a cache (ADR-0007): GitHub stays the source of truth, and a
 // deleted store can be rebuilt from it. Uses Node's built-in node:sqlite, so
 // there is no native add-on to compile and no install script to run.
-import { lstat, open, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { makePrivate } from "@greenwright/platform";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -203,17 +203,23 @@ type Created = { readonly ok: true; readonly existed: boolean } | { readonly ok:
 /**
  * Creates `path` for its owner only, before SQLite opens or writes it, so it
  * is never readable by others: the store names the repositories Greenwright
- * serves. "a" creates the file if it is missing and leaves an existing one
- * alone. On Windows the mode means nothing, so a new file gets a private
- * access control list before anything is written to it (ADR-0015).
+ * serves. "wx" creates the file only if it is missing, and says so by
+ * succeeding: whether it existed is learnt from the create itself, not from a
+ * look beforehand that could be out of date by the time of the create. On
+ * Windows the mode means nothing, so a new file gets a private access control
+ * list before anything is written to it (ADR-0015).
  */
 async function createPrivateFile(path: string): Promise<Created> {
   try {
-    const existed = await lstat(path).then(
-      () => true,
-      () => false,
-    );
-    await (await open(path, "a", 0o600)).close();
+    let existed = false;
+    try {
+      await (await open(path, "wx", 0o600)).close();
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) {
+        throw error;
+      }
+      existed = true;
+    }
     if (!existed && process.platform === "win32") {
       const privacy = await makePrivate(path, "file");
       if (!privacy.ok) {

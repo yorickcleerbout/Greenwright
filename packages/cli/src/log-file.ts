@@ -2,8 +2,8 @@
 // file with the time it was printed. A service has no terminal, and on
 // Windows the Task Scheduler keeps no output at all, so the file is where
 // what happened can be read afterwards.
-import { chmodSync, closeSync, openSync, writeSync } from "node:fs";
-import { mkdir, rename, stat } from "node:fs/promises";
+import { chmodSync, closeSync, fstatSync, openSync, renameSync, writeSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { resolveHomePath } from "@greenwright/config";
 import { makePrivate } from "@greenwright/platform";
@@ -43,15 +43,24 @@ export async function openLogFile(path: string, options: LogOptions): Promise<Lo
   let descriptor: number;
   try {
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    const existing = await stat(file).then(
-      (found) => found.size,
-      () => undefined,
-    );
-    if (existing !== undefined && existing >= (options.maxBytes ?? DEFAULT_MAX_BYTES)) {
-      await rename(file, `${file}.1`);
+    // Opened first, and everything decided on what was opened, never on a
+    // look at the path beforehand that could be out of date by the open: a
+    // new file is one this call created ("wx"), and an existing one is
+    // measured through its own descriptor.
+    const limit = options.maxBytes ?? DEFAULT_MAX_BYTES;
+    let isNew = true;
+    descriptor = openNew(file);
+    if (descriptor < 0) {
+      descriptor = openSync(file, "a", 0o600);
+      isNew = false;
+      if (fstatSync(descriptor).size >= limit) {
+        // Full: set aside as <file>.1, replacing an older one, and start anew.
+        closeSync(descriptor);
+        renameSync(file, `${file}.1`);
+        descriptor = openSync(file, "wx", 0o600);
+        isNew = true;
+      }
     }
-    const isNew = existing === undefined || existing >= (options.maxBytes ?? DEFAULT_MAX_BYTES);
-    descriptor = openSync(file, "a", 0o600);
     if (process.platform === "win32") {
       // On Windows the mode means nothing: a new file gets a private access
       // control list before anything is written to it (ADR-0015).
@@ -96,4 +105,16 @@ export async function openLogFile(path: string, options: LogOptions): Promise<Lo
       },
     },
   };
+}
+
+/** A descriptor of `file`, created for its owner only; -1 when it exists already. */
+function openNew(file: string): number {
+  try {
+    return openSync(file, "wx", 0o600);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+      return -1;
+    }
+    throw error;
+  }
 }

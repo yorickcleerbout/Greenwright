@@ -6,9 +6,10 @@
 // With tdd.report: junit, the result is the JUnit report written there, which
 // names each failing test (ADR-0008); with exit-code, the exit code alone.
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, readFile } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { cleanText, oneLine } from "@greenwright/agents";
+import { readRegularFile } from "@greenwright/platform";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { MAX_JUNIT_LENGTH, parseJUnit, type JUnitTest } from "./junit.js";
 import type { NodeProject } from "./node-project.js";
@@ -275,34 +276,29 @@ async function kindOf(path: string): Promise<"missing" | "directory" | "other"> 
 }
 
 /**
- * The text of the report the tests wrote. The sandbox has finished, so
- * nothing can change the folder between the check and the read; a link (to a
- * file of the host's) or anything but a regular file is refused, unread.
+ * The text of the report the tests wrote: only a regular file, read without
+ * following a link (to a file of the host's) and checked on what was opened
+ * (readRegularFile), so nothing can be swapped in between.
  */
 async function readReport(path: string, exitCode: number): Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string }> {
-  let size: number;
-  try {
-    const stats = await lstat(path);
-    if (!stats.isFile()) {
-      return { ok: false, error: "the JUnit report in /outputs is not a regular file" };
-    }
-    size = stats.size;
-  } catch {
-    return {
-      ok: false,
-      error:
-        `the tests wrote no JUnit report to ${REPORT_IN_SANDBOX} (exit code ${exitCode}). ` +
-        "Set commands.test in .greenwright/config.yml to a command that writes one there, or set tdd.report: exit-code",
-    };
-  }
   // A character takes at most four bytes in UTF-8, so a file of more than four
   // times the limit is surely too long; parseJUnit checks the exact length.
-  if (size > MAX_JUNIT_LENGTH * 4) {
-    return { ok: false, error: `the JUnit report cannot be read: it is larger than ${MAX_JUNIT_LENGTH} characters` };
-  }
-  try {
-    return { ok: true, value: await readFile(path, "utf8") };
-  } catch (error) {
-    return { ok: false, error: `the JUnit report cannot be read: ${error instanceof Error ? error.message : String(error)}` };
+  const read = await readRegularFile(path, MAX_JUNIT_LENGTH * 4);
+  switch (read.kind) {
+    case "read":
+      return { ok: true, value: read.text };
+    case "missing":
+      return {
+        ok: false,
+        error:
+          `the tests wrote no JUnit report to ${REPORT_IN_SANDBOX} (exit code ${exitCode}). ` +
+          "Set commands.test in .greenwright/config.yml to a command that writes one there, or set tdd.report: exit-code",
+      };
+    case "not-regular":
+      return { ok: false, error: "the JUnit report in /outputs is not a regular file" };
+    case "too-large":
+      return { ok: false, error: `the JUnit report cannot be read: it is larger than ${MAX_JUNIT_LENGTH} characters` };
+    case "error":
+      return { ok: false, error: `the JUnit report cannot be read: ${read.message}` };
   }
 }

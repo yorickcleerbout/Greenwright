@@ -328,12 +328,14 @@ async function listFiles(root, path, changes) {
  * @param {string} shown
  */
 async function readText(real, shown) {
-  const info = await stat(real);
-  if (info.isDirectory()) {
-    throw new ToolError(`${shown} is a folder: list it instead.`);
-  }
+  // Opened first, and measured through the handle, so the size and the kind
+  // are those of what is read.
   const handle = await open(real, "r");
   try {
+    const info = await handle.stat();
+    if (info.isDirectory()) {
+      throw new ToolError(`${shown} is a folder: list it instead.`);
+    }
     const buffer = Buffer.alloc(Math.min(info.size, MAX_FILE_BYTES));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     const bytes = buffer.subarray(0, bytesRead);

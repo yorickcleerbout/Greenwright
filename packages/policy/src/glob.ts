@@ -24,7 +24,13 @@ function segment(glob: string): string {
 /** The regular expression for `glob`. */
 function compile(glob: string): RegExp {
   const anchored = glob.includes("/");
-  const segments = glob.replace(/^\/+/, "").replace(/\/+$/, "/**").split("/");
+  // Slashes at the start are dropped, and a run at the end means everything
+  // below: trimmed with a loop, not /\/+$/, whose backtracking over a long run
+  // of inner slashes grows with the square of the glob's length.
+  const unrooted = glob.replace(/^\/+/, "");
+  let end = unrooted.length;
+  while (end > 0 && unrooted[end - 1] === "/") end -= 1;
+  const segments = (end < unrooted.length ? `${unrooted.slice(0, end)}/**` : unrooted).split("/");
   let source = "";
   segments.forEach((part, index) => {
     const first = index === 0;

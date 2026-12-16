@@ -5,6 +5,7 @@
 // request, which GitHub would not let it approve anyway.
 import { z } from "zod";
 import { callGitHub } from "./api.js";
+import { HTML_COMMENT } from "./marker.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -30,7 +31,7 @@ const Posted = z.object({ id: z.number().int().positive() });
  * The token needs pull_requests: write. Never throws.
  */
 export async function postPullReview(token: string, repo: RepoRef, review: PullReviewText, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly id: number }>> {
-  if ([review.body, ...review.comments.map((comment) => comment.body)].some((text) => /<!--|-->/.test(text))) {
+  if ([review.body, ...review.comments.map((comment) => comment.body)].some((text) => HTML_COMMENT.test(text))) {
     return { ok: false, error: "a review Greenwright writes may not contain HTML comments" };
   }
   const posted = await callGitHub(fetchImpl, {

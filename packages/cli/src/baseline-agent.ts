@@ -16,10 +16,10 @@
 // Anything in it that comes from the repository (test names, errors that
 // quote package names or paths) is made plain text with plainMarkdown, so it
 // can format nothing, ping nobody and link nowhere.
-import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { plainMarkdown } from "@greenwright/agents";
 import { MAX_CONFIG_LENGTH, parseRepoConfig, type RepoConfig } from "@greenwright/config";
+import { readRegularFile } from "@greenwright/platform";
 import type { AgentIssue, Agents, BaselineResult } from "@greenwright/core";
 import type { RunProcess, Runtime } from "@greenwright/sandbox";
 import { installDependencies } from "./install.js";
@@ -151,19 +151,19 @@ function describeRed(results: TestResults): string {
  * like every file of the clone: without following a link, and bounded.
  */
 export async function readConfig(workspace: string): Promise<{ readonly ok: true; readonly value: RepoConfig | undefined } | { readonly ok: false; readonly error: string }> {
-  const path = join(workspace, CONFIG_FILE);
-  try {
-    const stats = await lstat(path);
-    if (!stats.isFile()) {
+  // A character takes at most four bytes in UTF-8; parseRepoConfig checks the exact length.
+  const read = await readRegularFile(join(workspace, CONFIG_FILE), MAX_CONFIG_LENGTH * 4);
+  switch (read.kind) {
+    case "missing":
+      return { ok: true, value: undefined };
+    case "not-regular":
       return { ok: false, error: `${CONFIG_FILE} is not a regular file` };
-    }
-    if (stats.size > MAX_CONFIG_LENGTH * 4) {
+    case "too-large":
       return { ok: false, error: `${CONFIG_FILE} is larger than ${MAX_CONFIG_LENGTH} characters` };
-    }
-  } catch {
-    return { ok: true, value: undefined };
+    case "error":
+      return { ok: false, error: `${CONFIG_FILE} cannot be read: ${read.message}` };
   }
-  const parsed = parseRepoConfig(await readFile(path, "utf8"));
+  const parsed = parseRepoConfig(read.text);
   if (!parsed.ok) {
     const problems = parsed.errors.map((error) => (error.path === "" ? error.message : `${error.path}: ${error.message}`));
     return { ok: false, error: `${CONFIG_FILE} is not valid: ${problems.join("; ")}` };
