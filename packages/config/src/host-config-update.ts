@@ -56,3 +56,11 @@ export async function addRepoToHostConfig(
   }
   return { ok: true, value: { added: true } };
 }
+
+export async function removeRepoFromHostConfig(
+  _configuredPath: string,
+  _repo: string,
+  _options: { readonly home?: string } = {},
+): Promise<ConfigResult<{ readonly removed: boolean }>> {
+  return { ok: true, value: { removed: false } };
+}
