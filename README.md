@@ -14,6 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0B4D33" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2024-0B4D33" alt="Node.js 24 or later">
   <a href="https://scorecard.dev/viewer/?uri=github.com/yorickcleerbout/Greenwright"><img src="https://api.scorecard.dev/projects/github.com/yorickcleerbout/Greenwright/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/18250"><img src="https://www.bestpractices.dev/projects/18250/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
 Greenwright is a self-hosted agent for GitHub repositories. When a maintainer adds the `wright` label to an issue, Greenwright reads the issue, checks that the existing tests pass, writes a spec and a test list for a maintainer to approve, and then builds the change one red-green-refactor cycle at a time: a failing test first, then the code that makes it pass, each commit verified before it is pushed. AI reviewers report their findings as check runs, and the pull request waits for a human to review and merge it. Greenwright never merges on its own.
