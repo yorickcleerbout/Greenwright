@@ -128,16 +128,23 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
   return { ok: true, value: { ...options, log: values.log } };
 }
 
-/** Reads `greenwright repo add <owner/name>` (the words after "repo"). Never throws. */
-export function parseRepoArgs(args: readonly string[]): Result<RepoRef> {
-  const [subcommand, target, ...extra] = args;
-  if (subcommand !== "add") {
-    return { ok: false, error: `unknown repo command "${subcommand ?? ""}"; try: greenwright repo add <owner/name>` };
+/** What `greenwright repo ...` was asked to do: list a repository on this machine, or take it off. */
+export interface RepoCommand {
+  readonly action: "add" | "remove";
+  readonly repo: RepoRef;
+}
+
+/** Reads `greenwright repo add|remove <owner/name>` (the words after "repo"). Never throws. */
+export function parseRepoArgs(args: readonly string[]): Result<RepoCommand> {
+  const [action, target, ...extra] = args;
+  if (action !== "add" && action !== "remove") {
+    return { ok: false, error: `unknown repo command "${action ?? ""}"; try: greenwright repo add <owner/name>, or greenwright repo remove <owner/name>` };
   }
   if (target === undefined || extra.length > 0) {
-    return { ok: false, error: "give exactly one repository: greenwright repo add <owner/name>" };
+    return { ok: false, error: `give exactly one repository: greenwright repo ${action} <owner/name>` };
   }
-  return parseRepo(target);
+  const repo = parseRepo(target);
+  return repo.ok ? { ok: true, value: { action, repo: repo.value } } : repo;
 }
 
 
