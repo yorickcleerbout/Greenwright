@@ -1,6 +1,6 @@
 # Roadmap
 
-What Greenwright intends to do next, and what it does not intend to do. This is a plan, not a promise of dates: it changes as the project learns, through pull requests to this page. What stays stable meanwhile is promised in [compatibility.md](compatibility.md).
+What Greenwright intends to do over the next year (2027), and what it does not intend to do. This is a plan, not a promise of dates: it changes as the project learns, through pull requests to this page. What stays stable meanwhile is promised in [compatibility.md](compatibility.md).
 
 ## Now: 1.x
 

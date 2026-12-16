@@ -17,7 +17,7 @@ What you can expect:
 
 ## What is in scope
 
-Greenwright's [threat model](docs/threat-model.md) lists what it defends against. Reports are especially welcome for anything that lets someone:
+Greenwright's [threat model](docs/threat-model.md) lists what it defends against, and its [assurance case](docs/assurance-case.md) argues why the defences hold. Reports are especially welcome for anything that lets someone:
 
 - make an agent leave its sandbox, reach the network beyond the model and the package registries, or read the API key or a GitHub token;
 - start, approve or steer a run without the access the [command rules](ARCHITECTURE.md#42-slash-commands) require, or approve a spec other than the one shown;
