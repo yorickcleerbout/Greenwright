@@ -4,7 +4,7 @@ Greenwright runs AI agents on code and text that strangers can write, so its sec
 
 ## Reporting a vulnerability
 
-**Please do not open a public issue.** Report it privately through GitHub: on the repository's **Security** tab, choose **Report a vulnerability**. Only the maintainers can see the report, and we can work on a fix and an advisory together with you there.
+**Please do not open a public issue.** Report it privately through GitHub: on the repository's **Security** tab, choose **Report a vulnerability**, or go straight to <https://github.com/yorickcleerbout/Greenwright/security/advisories/new>. Only the maintainers can see the report, and we can work on a fix and an advisory together with you there.
 
 Please include what you found, how to reproduce it (an issue text, a repository layout, a command), what an attacker gains, and the version or commit you tested. A proof of concept is welcome; do not test against repositories or accounts that are not yours.
 
