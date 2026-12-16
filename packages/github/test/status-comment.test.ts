@@ -38,6 +38,11 @@ describe("renderStatusComment", () => {
   ])("refuses %s", (_description, status) => {
     expect(renderStatusComment(status, "7f3a9c", 7)).toMatchObject({ ok: false });
   });
+
+  it('refuses "--!>", which ends an HTML comment too, as GitHub reads HTML', () => {
+    expect(renderStatusComment({ ...PICKED_UP, detail: "a --!> b" }, "7f3a9c", 7)).toMatchObject({ ok: false });
+    expect(renderStatusComment({ ...PICKED_UP, headline: "a --!> b" }, "7f3a9c", 7)).toMatchObject({ ok: false });
+  });
 });
 
 describe("findStatusComment", () => {

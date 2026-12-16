@@ -42,6 +42,10 @@ describe("postPullReview", () => {
       ok: false,
       error: "a review Greenwright writes may not contain HTML comments",
     });
+    expect(await postPullReview("token", SHOP, { ...REVIEW, body: "x --!> y" }, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "a review Greenwright writes may not contain HTML comments",
+    });
     expect(await postPullReview("token", SHOP, REVIEW, github.fetchImpl)).toEqual({ ok: false, error: "GitHub refused the review of pull request #31 (HTTP 422)" });
   });
 });

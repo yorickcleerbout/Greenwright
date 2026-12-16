@@ -12,8 +12,9 @@ describe("specText", () => {
   });
 
   it("breaks HTML comment syntax with an invisible space, so no marker can be faked or hidden", () => {
-    const sneaky = specText(`${SPEC}- Close ${MARKER}\n`, "# Plan\n\n- <!-- hidden -->\n");
-    expect(sneaky.text).not.toMatch(/<!--|-->/);
+    const sneaky = specText(`${SPEC}- Close ${MARKER}\n`, "# Plan\n\n- <!-- hidden -->\n- ends --!> too\n");
+    expect(sneaky.text).not.toMatch(/<!--|--!?>/);
+    expect(sneaky.plan).toContain("--!\u200B>");
     expect(sneaky.spec).toContain("<!\u200B--");
     expect(sneaky.plan).toContain("--\u200B>");
   });

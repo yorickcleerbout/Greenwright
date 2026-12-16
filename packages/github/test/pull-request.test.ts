@@ -74,6 +74,10 @@ describe("openPullRequest", () => {
       ok: false,
       error: "a pull request Greenwright writes may not contain HTML comments",
     });
+    expect(await openPullRequest("token", SHOP, { ...TEXT, body: "x --!> y" }, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "a pull request Greenwright writes may not contain HTML comments",
+    });
     expect(github.requests).toEqual([]);
   });
 });
