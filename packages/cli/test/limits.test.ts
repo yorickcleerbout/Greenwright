@@ -4,10 +4,7 @@ import { describeLimitChanges, repoLimits } from "../src/limits.js";
 
 /** A host config that lists acme/shop, with spec approval as given. */
 function hostWith({ specApproval = true, listed = true } = {}): HostConfig {
-  const first = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }).replace(
-    "spec_approval: true",
-    `spec_approval: ${specApproval}`,
-  );
+  const first = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }).replace("spec_approval: true", `spec_approval: ${specApproval}`);
   const listing = listed ? listRepoInHostConfig(first, "acme/shop", ["anthropic"]) : { ok: true as const, value: { text: first } };
   const parsed = listing.ok ? parseHostConfig(listing.value.text) : listing;
   if (!parsed.ok) throw new Error("the test's host config is not valid");

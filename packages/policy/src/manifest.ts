@@ -28,9 +28,7 @@ const MAX_SEGMENT_LENGTH = 255;
 export type FileMode = "100644" | "100755";
 
 /** One file of a commit: written with its mode and full content, or deleted. */
-export type ManifestFile =
-  | { readonly path: string; readonly mode: FileMode; readonly content: string }
-  | { readonly path: string; readonly deleted: true };
+export type ManifestFile = { readonly path: string; readonly mode: FileMode; readonly content: string } | { readonly path: string; readonly deleted: true };
 
 /** One commit, as a sandbox hands it back. */
 export interface Manifest {

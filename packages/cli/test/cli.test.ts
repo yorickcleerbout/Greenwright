@@ -87,7 +87,6 @@ describe("runCli", () => {
     expect(printed[0]).toMatch(/^✗ /);
   });
 
-  
   it("runs check, which reports a missing setup instead of calling GitHub", async () => {
     const { deps, printed } = recordingDeps();
     expect(await runCli(["check"], deps)).toBe(1);
@@ -123,7 +122,7 @@ describe("runCli", () => {
       expect(printed.join("\n")).toContain("run greenwright init first");
     });
   });
-  
+
   describe("doctor", () => {
     it("refuses arguments", async () => {
       const { deps, printed } = recordingDeps();
@@ -186,14 +185,18 @@ describe("runCli", () => {
       expect(await runCli(["repo", "remove", "acme/shop"], deps)).toBe(1);
       expect(printed.join("\n")).toContain("run greenwright init first");
 
-      for (const args of [["repo", "remove"], ["repo", "remove", "acme/shop", "acme/billing"], ["repo", "remove", "not-a-repo"]]) {
+      for (const args of [
+        ["repo", "remove"],
+        ["repo", "remove", "acme/shop", "acme/billing"],
+        ["repo", "remove", "not-a-repo"],
+      ]) {
         printed.length = 0;
         expect(await runCli(args, deps)).toBe(2);
         expect(printed[0]).toMatch(/^✗ /);
       }
     });
   });
-  
+
   describe("sandbox test", () => {
     it.each([
       ["no sandbox command", ["sandbox"]],
@@ -211,10 +214,21 @@ describe("runCli", () => {
       expect(await runCli(args, deps)).toBe(2);
       expect(printed[0]).toMatch(/^✗ /);
     });
-    
+
     it("runs the model test, which asks for an API key before anything else", async () => {
       const { deps, printed } = recordingDeps();
-      const args = ["sandbox", "test-model", "--image", `docker.io/library/node@sha256:${"e".repeat(64)}`, "--model", "claude-haiku-test", "--input-price", "1", "--output-price", "5"];
+      const args = [
+        "sandbox",
+        "test-model",
+        "--image",
+        `docker.io/library/node@sha256:${"e".repeat(64)}`,
+        "--model",
+        "claude-haiku-test",
+        "--input-price",
+        "1",
+        "--output-price",
+        "5",
+      ];
       expect(await runCli(args, { ...deps, env: {} })).toBe(1);
       expect(printed.join("\n")).toContain("set ANTHROPIC_API_KEY");
     });

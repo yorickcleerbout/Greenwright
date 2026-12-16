@@ -43,7 +43,10 @@ describe("configFields", () => {
 });
 
 describe("configReference", () => {
-  const keys = (schema: Parameters<typeof configFields>[0]) => configFields(schema).map((field) => field.key).sort();
+  const keys = (schema: Parameters<typeof configFields>[0]) =>
+    configFields(schema)
+      .map((field) => field.key)
+      .sort();
 
   it("has a note for every key, and none for a key the schema does not have, each fit for one table cell", () => {
     expect(Object.keys(REPO_NOTES).sort()).toEqual(keys(RepoConfigSchema));

@@ -17,9 +17,7 @@ export async function getDefaultBranch(token: string, repo: RepoRef, fetchImpl: 
     return { ok: false, error: `GitHub answered the repository lookup for ${repo.owner}/${repo.name} with HTTP ${response.value.status}` };
   }
   const parsed = Repository.safeParse(response.value.body);
-  return parsed.success
-    ? { ok: true, value: parsed.data.default_branch }
-    : { ok: false, error: "GitHub's answer did not name a default branch" };
+  return parsed.success ? { ok: true, value: parsed.data.default_branch } : { ok: false, error: "GitHub's answer did not name a default branch" };
 }
 
 const FileContent = z.object({

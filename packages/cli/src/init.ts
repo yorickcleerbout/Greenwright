@@ -10,15 +10,7 @@ import {
   writeNewHostConfig,
   writeNewPrivateKey,
 } from "@greenwright/config";
-import {
-  appName,
-  buildManifest,
-  createState,
-  exchangeCode,
-  registrationPage,
-  registrationUrl,
-  startCallbackServer,
-} from "@greenwright/github";
+import { appName, buildManifest, createState, exchangeCode, registrationPage, registrationUrl, startCallbackServer } from "@greenwright/github";
 import type { InitOptions } from "./args.js";
 
 /** Everything `greenwright init` needs from the outside world. Tests replace each part. */
@@ -38,12 +30,11 @@ export interface InitDeps {
   readonly browser: (url: string) => void | Promise<void>;
 }
 
-
 /** Runs `greenwright init` and returns the process exit code (0 means success). */
 export async function runInit(options: InitOptions, deps: InitDeps): Promise<number> {
   const { print } = deps;
   const keyPath = privateKeyPathFrom(deps.env, DEFAULT_PRIVATE_KEY_PATH);
-  
+
   // Refuse before anything is created on GitHub: an App whose key cannot be
   // saved is useless, and GitHub never shows a private key a second time.
   for (const configured of [DEFAULT_HOST_CONFIG_PATH, keyPath]) {
@@ -99,11 +90,9 @@ export async function runInit(options: InitOptions, deps: InitDeps): Promise<num
     return 1;
   }
 
-  const config = await writeNewHostConfig(
-    DEFAULT_HOST_CONFIG_PATH,
-    renderHostConfig({ appId: app.id, clientId: app.client_id, privateKeyPath: keyPath }),
-    { home: deps.home },
-  );
+  const config = await writeNewHostConfig(DEFAULT_HOST_CONFIG_PATH, renderHostConfig({ appId: app.id, clientId: app.client_id, privateKeyPath: keyPath }), {
+    home: deps.home,
+  });
   if (!config.ok) {
     print(`✗ ${app.name} and its key are ready, but the host config could not be written: ${config.errors[0]?.message ?? ""}`);
     return 1;

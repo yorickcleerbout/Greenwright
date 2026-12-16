@@ -18,7 +18,14 @@ function fakeGitHub(routes: Record<string, { status: number; body?: unknown }>) 
 }
 
 const annotation = (line: number): CheckAnnotation => ({ path: "src/discount.js", line, level: "failure", title: `Bug ${line}`, message: "Rounds down." });
-const CHECK = { name: "greenwright / review: correctness", headSha: HEAD, conclusion: "failure" as const, title: "Changes requested", summary: "One bug.", annotations: [annotation(12)] };
+const CHECK = {
+  name: "greenwright / review: correctness",
+  headSha: HEAD,
+  conclusion: "failure" as const,
+  title: "Changes requested",
+  summary: "One bug.",
+  annotations: [annotation(12)],
+};
 const CREATED = { status: 201, body: { id: 77, html_url: "https://github.com/acme/shop/runs/77" } };
 
 describe("publishCheckRun", () => {
@@ -48,7 +55,10 @@ describe("publishCheckRun", () => {
     const github = fakeGitHub({ [`POST ${API}/check-runs`]: CREATED, [`PATCH ${API}/check-runs/77`]: { status: 200, body: { id: 77 } } });
     const many = Array.from({ length: 120 }, (_, index) => annotation(index + 1));
     expect(await publishCheckRun("token", SHOP, { ...CHECK, annotations: many }, github.fetchImpl)).toMatchObject({ ok: true });
-    const counts = github.requests.map((request) => [request.call.split(" ")[0], (request.body as { output: { annotations: unknown[] } }).output.annotations.length]);
+    const counts = github.requests.map((request) => [
+      request.call.split(" ")[0],
+      (request.body as { output: { annotations: unknown[] } }).output.annotations.length,
+    ]);
     expect(counts).toEqual([
       ["POST", 50],
       ["PATCH", 50],

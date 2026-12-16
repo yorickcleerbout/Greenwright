@@ -29,7 +29,7 @@ export function resolveHomePath(configured: string, home: string): string | unde
  * exists, complete and on disk. `what` names the file in messages.
  */
 export async function createNewFile(path: string, content: string, mode: number, what: string): Promise<string | undefined> {
-    try {
+  try {
     // The directory (usually ~/.greenwright) is created for its owner only, if
     // it does not exist yet. An existing directory is left as it is. On
     // Windows the mode means nothing, so a new directory gets a private
@@ -76,7 +76,7 @@ export async function createNewFile(path: string, content: string, mode: number,
     return describeOpenError(path, error);
   }
 
-     // On Windows the mode means nothing either: the file is made private before
+  // On Windows the mode means nothing either: the file is made private before
   // anything is written to it, so its content is never readable by others.
   // First, the path must still name the file that was just created (same
   // volume and file id, and no link), so icacls changes that file only.

@@ -11,7 +11,19 @@ const REQUEST: MessagesRequest = { model: "claude-haiku-5-5", max_tokens: 8000, 
 
 /** The agent loop's output for a model that answers `text` after `turns` turns. */
 const answers = (text: string, turns = 6) =>
-  JSON.stringify({ status: 200, turns, body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text }] } });
+  JSON.stringify({
+    status: 200,
+    turns,
+    body: {
+      type: "message",
+      role: "assistant",
+      stop_reason: "end_turn",
+      content: [
+        { type: "thinking", thinking: "hmm" },
+        { type: "text", text },
+      ],
+    },
+  });
 
 /** A fake runtime whose sandbox prints each of `outputs` in turn, recording what it was given. */
 function fakeRuntime(outputs: string[]) {
@@ -42,7 +54,8 @@ describe("runUntilUsable", () => {
       { role: "assistant", content: [{ type: "text", text: "bad" }] },
       {
         role: "user",
-        content: "Your answer was refused: the plan has no test for AC8. Answer again with the whole corrected JSON object and nothing else. You can still read the repository with your tools.",
+        content:
+          "Your answer was refused: the plan has no test for AC8. Answer again with the whole corrected JSON object and nothing else. You can still read the repository with your tools.",
       },
     ]);
     // Correcting an answer takes fewer turns than writing it.

@@ -109,7 +109,10 @@ export async function installDependencies(
     // that says something. A crash ends with Node.js's version line after
     // its stack, which says nothing. Package names come from the lockfile,
     // so it is cleaned and cut.
-    const lines = outcome.value.stderr.split("\n").map(oneLine).filter((line) => line !== "");
+    const lines = outcome.value.stderr
+      .split("\n")
+      .map(oneLine)
+      .filter((line) => line !== "");
     const named = lines.filter((line) => /\berror\b|ERR_|ERR!/i.test(line) && !/^at /.test(line));
     const last = (named.at(-1) ?? lines.at(-1) ?? "").slice(0, 300);
     return { ok: false, error: `${project.manager} could not install the dependencies (exit code ${outcome.value.exitCode})${last === "" ? "" : `: ${last}`}` };

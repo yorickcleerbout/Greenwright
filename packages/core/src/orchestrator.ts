@@ -141,60 +141,55 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
  * works in that state. An agent that throws produces run.failed: the state
  * machine remembers where, and /wright retry resumes there.
  */
-async function work(
-  state: IssueState,
-  issue: AgentIssue,
-  agents: Agents,
-  options: StepOptions,
-): Promise<IssueEvent | undefined> {
- try {
+async function work(state: IssueState, issue: AgentIssue, agents: Agents, options: StepOptions): Promise<IssueEvent | undefined> {
+  try {
     switch (state.kind) {
-        case "intake": {
-            const result = await agents.intake(issue);
-            // The stand-ins answer with a verdict alone; a real intake also
-            // says what the author should read.
-            if (typeof result === "string") {
-              return { type: `intake.${result}` as const };
-            }
-            switch (result.verdict) {
-              case "actionable":
-                return { type: "intake.actionable" };
-              case "needs-info":
-                return { type: "intake.needs-info", questions: result.questions };
-              case "declined":
-                return { type: "intake.declined", reason: result.reason };
-            }
-            return assertNever(result);
+      case "intake": {
+        const result = await agents.intake(issue);
+        // The stand-ins answer with a verdict alone; a real intake also
+        // says what the author should read.
+        if (typeof result === "string") {
+          return { type: `intake.${result}` as const };
         }
-        case "baseline": {
-            const result = await agents.baseline(issue);
-            return result.green ? { type: "baseline.green" } : { type: "baseline.red", reason: result.reason };
+        switch (result.verdict) {
+          case "actionable":
+            return { type: "intake.actionable" };
+          case "needs-info":
+            return { type: "intake.needs-info", questions: result.questions };
+          case "declined":
+            return { type: "intake.declined", reason: result.reason };
         }
-        case "spec-and-plan": {
-            // The stand-ins answer with text alone; a real spec agent can also
-            // force the gate on, whatever the limits say: for a test framework
-            // to bootstrap, or an issue author without write access (ADR-0005).
-            const spec = await agents.specAndPlan(issue);
-            const { text, forceApproval } = typeof spec === "string" ? { text: spec, forceApproval: false } : spec;
-            return { type: "spec.ready", specHash: hashOf(text), needsApproval: options.specApproval || forceApproval };
-        }
-        case "build":
-            await agents.build(issue, state.specHash);
-            return { type: "pr.opened" };
-        case "review": {
-            const verdict = await agents.review(issue, state.specHash);
-            return verdict === "passed" ? { type: "review.passed" } : { type: "review.changes-requested" };
-        }
-        case "needs-info":
-        case "declined":
-        case "blocked":
-        case "awaiting-spec-approval":
-        case "awaiting-pr-approval":
-        case "merged":
-        case "failed":
-        case "cancelled":
+        return assertNever(result);
+      }
+      case "baseline": {
+        const result = await agents.baseline(issue);
+        return result.green ? { type: "baseline.green" } : { type: "baseline.red", reason: result.reason };
+      }
+      case "spec-and-plan": {
+        // The stand-ins answer with text alone; a real spec agent can also
+        // force the gate on, whatever the limits say: for a test framework
+        // to bootstrap, or an issue author without write access (ADR-0005).
+        const spec = await agents.specAndPlan(issue);
+        const { text, forceApproval } = typeof spec === "string" ? { text: spec, forceApproval: false } : spec;
+        return { type: "spec.ready", specHash: hashOf(text), needsApproval: options.specApproval || forceApproval };
+      }
+      case "build":
+        await agents.build(issue, state.specHash);
+        return { type: "pr.opened" };
+      case "review": {
+        const verdict = await agents.review(issue, state.specHash);
+        return verdict === "passed" ? { type: "review.passed" } : { type: "review.changes-requested" };
+      }
+      case "needs-info":
+      case "declined":
+      case "blocked":
+      case "awaiting-spec-approval":
+      case "awaiting-pr-approval":
+      case "merged":
+      case "failed":
+      case "cancelled":
         return undefined;
-        default:
+      default:
         return assertNever(state);
     }
   } catch (error) {
@@ -228,12 +223,7 @@ const MAX_STEPS = 20;
  * Runs steps until the issue waits for a person, its run is over, or
  * something fails. Never throws.
  */
-export async function runUntilIdle(
-  store: Store,
-  key: IssueKey,
-  agents: Agents,
-  options: StepOptions,
-): Promise<StoreResult<RunOutcome>> {
+export async function runUntilIdle(store: Store, key: IssueKey, agents: Agents, options: StepOptions): Promise<StoreResult<RunOutcome>> {
   const moves: { from: IssueState; to: IssueState }[] = [];
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const outcome = await runStep(store, key, agents, options);

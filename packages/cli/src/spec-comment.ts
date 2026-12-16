@@ -51,7 +51,11 @@ function codeBlock(content: string): string {
  * The spec comment's text, without its marker (upsertMarkedComment adds it).
  * `spec` and `plan` come from specText; `specHash` is their hash.
  */
-export function renderSpecComment(spec: string, plan: string, specHash: string): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+export function renderSpecComment(
+  spec: string,
+  plan: string,
+  specHash: string,
+): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
   const text = [
     "### Greenwright: spec and plan",
     "",

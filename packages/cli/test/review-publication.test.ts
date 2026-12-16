@@ -4,7 +4,13 @@ import { combinedReview, linesInPatch, reviewCheckRun, tddCheckRun } from "../sr
 
 const HEAD = "c".repeat(40);
 const LENS = { name: "correctness", focus: ["correctness", "security"] };
-const BLOCKING = { path: "src/discount.js", line: 12, severity: "blocking" as const, title: "SAVE10 rounds down", detail: "0.045 becomes 0.04; see @maintainer and #3." };
+const BLOCKING = {
+  path: "src/discount.js",
+  line: 12,
+  severity: "blocking" as const,
+  title: "SAVE10 rounds down",
+  detail: "0.045 becomes 0.04; see @maintainer and #3.",
+};
 const NIT = { path: "src/discount.test.js", severity: "nit" as const, title: "Name the test after the rule", detail: "It names *the numbers* only." };
 const CHANGES: Review = { verdict: "changes-requested", summary: "One rounding bug, see https://example.com.", findings: [BLOCKING, NIT] };
 
@@ -77,7 +83,13 @@ describe("combinedReview", () => {
         "- **correctness** · **blocking** `src/discount.js:40`: Also rounds 0.055",
         "- **tests** · nit `src/discount.test.js`: Name the test after the rule",
       ].join("\n"),
-      comments: [{ path: "src/discount.js", line: 12, body: "**correctness** · **blocking**: SAVE10 rounds down\n\n0.045 becomes 0.04; see @\u200Bmaintainer and #\u200B3." }],
+      comments: [
+        {
+          path: "src/discount.js",
+          line: 12,
+          body: "**correctness** · **blocking**: SAVE10 rounds down\n\n0.045 becomes 0.04; see @\u200Bmaintainer and #\u200B3.",
+        },
+      ],
     });
 
     // Nothing to post when no reviewer found anything.

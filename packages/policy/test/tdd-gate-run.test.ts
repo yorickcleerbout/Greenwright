@@ -33,7 +33,9 @@ describe("checkPhaseRun: red", () => {
     const covered: TddTest = { name: NEW_FAILING.name, outcome: "passed" };
     expect(checkPhaseRun("red", { passed: true, tests: [...BEFORE, covered] }, { before: BEFORE, testOnly: true, expectedFailure: EXPECTED })).toEqual({
       problems: [],
-      notes: ["the new test discount › SAVE10 takes 10% off passes without a change to production code: the behaviour is already there, so this cycle needs no green commit"],
+      notes: [
+        "the new test discount › SAVE10 takes 10% off passes without a change to production code: the behaviour is already there, so this cycle needs no green commit",
+      ],
       failing: [],
       covered: ["discount › SAVE10 takes 10% off"],
     });
@@ -77,7 +79,9 @@ describe("checkPhaseRun: red", () => {
     const changed: TddTest = { name: "cart › totals the prices", outcome: "failed", message: "expected 50 to be 40" };
     expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, changed, NEW_FAILING] }, { before: BEFORE, testOnly: true })).toEqual({
       problems: [],
-      notes: ["cart › totals the prices passed before this commit and fails now: the commit changes only tests, so what that test expects changed, which the approved spec must call for"],
+      notes: [
+        "cart › totals the prices passed before this commit and fails now: the commit changes only tests, so what that test expects changed, which the approved spec must call for",
+      ],
       failing: ["cart › totals the prices", "discount › SAVE10 takes 10% off"],
     });
   });
@@ -91,9 +95,13 @@ describe("checkPhaseRun: red", () => {
       ],
       failing: ["cart › totals the prices with SAVE20"],
     });
-    expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, { ...(BEFORE[1] as TddTest), outcome: "skipped" }, NEW_FAILING] }, { before: BEFORE, testOnly: true }).problems).toEqual([
-      "cart › totals the prices passed before this commit and is skipped now: a commit may not stop a test from running",
-    ]);
+    expect(
+      checkPhaseRun(
+        "red",
+        { passed: false, tests: [BEFORE[0] as TddTest, { ...(BEFORE[1] as TddTest), outcome: "skipped" }, NEW_FAILING] },
+        { before: BEFORE, testOnly: true },
+      ).problems,
+    ).toEqual(["cart › totals the prices passed before this commit and is skipped now: a commit may not stop a test from running"]);
     expect(checkPhaseRun("red", { passed: false, tests: [BEFORE[0] as TddTest, NEW_FAILING] }, { before: BEFORE }).problems).toEqual([
       "cart › totals the prices passed before this commit and is not in the run any more: a commit may not stop a test from running",
     ]);
@@ -122,7 +130,9 @@ describe("checkPhaseRun: red", () => {
     const other = { ...NEW_FAILING, message: "AssertionError: expected 50 to be 40" };
     expect(checkPhaseRun("red", { passed: false, tests: [...BEFORE, other] }, { before: BEFORE, expectedFailure: EXPECTED })).toEqual({
       problems: [],
-      notes: ['the new test fails with "AssertionError: expected 50 to be 40", which does not look like the expected failure "assertion: total equals 45 but was 50"'],
+      notes: [
+        'the new test fails with "AssertionError: expected 50 to be 40", which does not look like the expected failure "assertion: total equals 45 but was 50"',
+      ],
       failing: ["discount › SAVE10 takes 10% off"],
     });
   });
@@ -167,9 +177,10 @@ describe("checkPhaseRun: green and refactor", () => {
       "cart › totals the prices passed before this commit and is not in the run any more: a commit may not stop a test from running",
     ]);
     // Skipped: no proof either.
-    expect(checkPhaseRun("green", { passed: true, tests: [kept, { ...dropped, outcome: "skipped" }, green] }, { before: BEFORE, cycleTests: [NEW_FAILING.name] }).problems).toEqual([
-      "cart › totals the prices passed before this commit and is skipped now: a commit may not stop a test from running",
-    ]);
+    expect(
+      checkPhaseRun("green", { passed: true, tests: [kept, { ...dropped, outcome: "skipped" }, green] }, { before: BEFORE, cycleTests: [NEW_FAILING.name] })
+        .problems,
+    ).toEqual(["cart › totals the prices passed before this commit and is skipped now: a commit may not stop a test from running"]);
     // And in a red commit, next to its new failing test.
     expect(checkPhaseRun("red", { passed: false, tests: [kept, NEW_FAILING] }, { before: BEFORE }).problems).toEqual([
       "cart › totals the prices passed before this commit and is not in the run any more: a commit may not stop a test from running",

@@ -23,13 +23,16 @@ const READ_TOKEN = "ghs_123456_test-only-issues-read";
 const WRITE_TOKEN = "ghs_123456_test-only-issues-write";
 const SHOP = { owner: "acme", name: "shop" };
 const OPTIONS = { repo: SHOP, label: "wright", intervalMs: 60_000 };
-const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" } };
+const APP = {
+  id: 123456,
+  slug: "greenwright-test",
+  name: "Greenwright (test)",
+  html_url: "https://github.com/apps/greenwright-test",
+  owner: { login: "acme" },
+};
 
 /** The 12-character hash of the stand-in spec for issue #7, as the status comment shows it. */
-const STUB_SPEC_7 = createHash("sha256")
-  .update("Placeholder spec for acme/shop#7: no AI agent has written a real one yet.")
-  .digest("hex")
-  .slice(0, 12);
+const STUB_SPEC_7 = createHash("sha256").update("Placeholder spec for acme/shop#7: no AI agent has written a real one yet.").digest("hex").slice(0, 12);
 
 const issue = (number: number, title = `Issue ${number}`) => ({
   number,
@@ -55,7 +58,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
-
 
 /**
  * Writes the host config, with spec approval as given and `extra` sections
@@ -228,7 +230,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
         }
         const body = (JSON.parse(String(init?.body)) as { body: string }).body;
         writes.push({ method, url, body });
-        return reply(201, addComment(number, `${APP.slug}[bot]`, body));;
+        return reply(201, addComment(number, `${APP.slug}[bot]`, body));
       }
       const edit = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/comments\/(\d+)$/.exec(url);
       if (edit !== null && method === "PATCH") {
@@ -368,7 +370,7 @@ describe("runWatch", () => {
     );
   });
 
-    it("remembers the issues it tracked, and their states, across restarts", async () => {
+  it("remembers the issues it tracked, and their states, across restarts", async () => {
     await runWatch(fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]).deps, OPTIONS);
 
     const second = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
@@ -393,7 +395,7 @@ describe("runWatch", () => {
     expect(world.printed.join("\n")).toContain("✗ Store:");
     expect(world.ifNoneMatch).toEqual([]);
   });
-  
+
   describe("the status comment", () => {
     it("posts a status comment on an issue it picks up, with a token that may write issues", async () => {
       const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
@@ -441,7 +443,7 @@ describe("runWatch", () => {
       expect(world.writes.map((write) => write.method)).toEqual(["POST"]);
     });
   });
-  
+
   describe("the agents", () => {
     it("work on a picked-up issue until it waits for spec approval, and the status says how to approve", async () => {
       const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
@@ -464,7 +466,7 @@ describe("runWatch", () => {
       expect(world.writes.at(-1)?.body).toMatch(/^### Greenwright: Failed during baseline\n\nthe baseline agent failed: the sandbox did not start/);
     });
   });
-  
+
   describe("an author's answer to intake's questions", () => {
     /** Intake that first needs information, and is satisfied once asked again. */
     function askingOnce() {
@@ -553,10 +555,7 @@ describe("runWatch", () => {
 
     it("carries out each command once, however often it polls", async () => {
       const world = fakeWorld(
-        pollsWith(
-          [{ author: "wanda", body: `/wright approve ${STUB_SPEC_7}` }],
-          [{ status: 200, body: [issue(7, "Renamed")], etag: '"e3"' }],
-        ),
+        pollsWith([{ author: "wanda", body: `/wright approve ${STUB_SPEC_7}` }], [{ status: 200, body: [issue(7, "Renamed")], etag: '"e3"' }]),
       );
 
       await runWatch(world.deps, OPTIONS);
@@ -571,7 +570,7 @@ describe("runWatch", () => {
       expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH"]);
     });
   });
-  
+
   describe("the double opt-in and the merged limits", () => {
     it("does not watch a repository the host config does not list", async () => {
       await writeHostConfig({ listed: false });
@@ -604,13 +603,11 @@ describe("runWatch", () => {
       });
 
       await runWatch(world.deps, OPTIONS);
-      expect(world.printed).toContain(
-        "! The repository's config asks for specApproval: false, which would loosen the host's limit; true applies",
-      );
+      expect(world.printed).toContain("! The repository's config asks for specApproval: false, which would loosen the host's limit; true applies");
       expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
     });
   });
-    describe("the proxies (Section 8.4)", () => {
+  describe("the proxies (Section 8.4)", () => {
     const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
     const API_KEY = "sk-ant-test-only-not-a-real-key-0123456789";
     const MODELS = `
@@ -683,7 +680,10 @@ agents:
     ) {
       const inputs: string[] = [];
       const calls: { command: string; args: readonly string[]; env?: Readonly<Record<string, string>> | undefined }[] = [];
-      const reply = (exitCode: number, out = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout: out, stderr: "", timedOut: false, truncated: false } });
+      const reply = (exitCode: number, out = ""): ProcessOutcome => ({
+        ok: true,
+        value: { exitCode, stdout: out, stderr: "", timedOut: false, truncated: false },
+      });
       const run: RunProcess = async (command, args, options) => {
         calls.push({ command, args, env: options.env });
         if (command === "git" && args.includes("clone")) {
@@ -826,8 +826,8 @@ agents:
       expect(proxies.requests).toEqual([]);
       expect(world.writes.at(-1)?.body).not.toContain("AI models used");
     });
-    
-        describe("with the real baseline (Section 6.2, ADR-0016)", () => {
+
+    describe("with the real baseline (Section 6.2, ADR-0016)", () => {
       it("checks the existing tests between intake and the spec: a clone with a read token, the install, the tests", async () => {
         const proxies = fakeProxies();
         const sandbox = intakeSandbox();
@@ -849,7 +849,10 @@ agents:
 
       it("blocks the issue when the existing tests fail, naming them, before any spec is written", async () => {
         const proxies = fakeProxies();
-        const sandbox = intakeSandbox(undefined, undefined, { exitCode: 1, report: junit('<testcase classname="cart.test.ts" name="totals"><failure/></testcase>') });
+        const sandbox = intakeSandbox(undefined, undefined, {
+          exitCode: 1,
+          report: junit('<testcase classname="cart.test.ts" name="totals"><failure/></testcase>'),
+        });
         const { world } = await watchWithProxies(proxies, { sandbox });
 
         expect(world.printed).toContain("    #7: intake → baseline → blocked");
@@ -860,7 +863,7 @@ agents:
         expect(status).toContain("then comment `/wright retry`");
       });
     });
-    
+
     describe("with the real spec agent (Sections 5.2 and 5.3)", () => {
       it("writes the spec and plan from the code, posts them in the spec comment, and asks for approval of exactly that spec", async () => {
         const proxies = fakeProxies();
@@ -868,7 +871,9 @@ agents:
         const { world } = await watchWithProxies(proxies, { sandbox });
 
         expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
-        expect(world.printed).toEqual(expect.arrayContaining(["    #7 spec: writing the spec (claude-haiku-5-5)", "    #7 spec: 1 test(s) planned, in 5 turns"]));
+        expect(world.printed).toEqual(
+          expect.arrayContaining(["    #7 spec: writing the spec (claude-haiku-5-5)", "    #7 spec: 1 test(s) planned, in 5 turns"]),
+        );
 
         const specComment = world.writes.find((write) => write.body.startsWith("### Greenwright: spec and plan")) ?? { body: "" };
         expect(specComment.body).toContain("# Login works in Firefox");
@@ -889,7 +894,9 @@ agents:
         await runWatch({ ...world.deps, env: { ANTHROPIC_API_KEY: API_KEY }, startProxies: proxies.start, run: intakeSandbox().run }, OPTIONS);
 
         expect(proxies.grants.map((grant) => grant.agent)).toEqual(["intake", "spec-writer-planner", "builder"]);
-        expect(world.printed).toEqual(expect.arrayContaining([expect.stringMatching(/^ {4}#7 build: cloned acme\/shop at 0a1b2c3, the base of spec [0-9a-f]{12}$/)]));
+        expect(world.printed).toEqual(
+          expect.arrayContaining([expect.stringMatching(/^ {4}#7 build: cloned acme\/shop at 0a1b2c3, the base of spec [0-9a-f]{12}$/)]),
+        );
         // The fake clone holds no project, so the build stops there, with the build agent's own reason.
         expect(world.writes.at(-1)?.body).toContain("the build agent failed: ");
         expect(proxies.revoked).toHaveLength(3);

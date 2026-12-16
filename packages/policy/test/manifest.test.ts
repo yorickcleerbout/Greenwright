@@ -19,7 +19,13 @@ describe("parseManifest", () => {
   });
 
   it("lets a deleted file become a folder", () => {
-    const manifest = { ...MANIFEST, files: [{ path: "src", deleted: true }, { path: "src/cart.js", mode: "100644", content: "" }] };
+    const manifest = {
+      ...MANIFEST,
+      files: [
+        { path: "src", deleted: true },
+        { path: "src/cart.js", mode: "100644", content: "" },
+      ],
+    };
     expect(parseManifest(manifest)).toEqual({ ok: true, value: manifest });
   });
 
@@ -34,18 +40,66 @@ describe("parseManifest", () => {
       ["a message with an escape character", { ...MANIFEST, message: "fix \u001B[31m" }, "message: it holds a control character"],
       ["a message that is too long", { ...MANIFEST, message: `fix\n\n${"x".repeat(10_000)}` }, "message: longer than 10000 characters"],
       ["no files", { ...MANIFEST, files: [] }, "files: a commit changes 1 to 100 files"],
-      ["too many files", { ...MANIFEST, files: Array.from({ length: MAX_FILES_PER_MANIFEST + 1 }, (_value, index) => ({ path: `f${index}`, deleted: true })) }, "files: a commit changes 1 to 100 files"],
-      ["a symbolic link", withFile({ path: "link", mode: "120000", content: "/etc/passwd" }), "files.0.mode: 120000 is a symbolic link, which a commit may not add"],
+      [
+        "too many files",
+        { ...MANIFEST, files: Array.from({ length: MAX_FILES_PER_MANIFEST + 1 }, (_value, index) => ({ path: `f${index}`, deleted: true })) },
+        "files: a commit changes 1 to 100 files",
+      ],
+      [
+        "a symbolic link",
+        withFile({ path: "link", mode: "120000", content: "/etc/passwd" }),
+        "files.0.mode: 120000 is a symbolic link, which a commit may not add",
+      ],
       ["a submodule", withFile({ path: "vendor/lib", mode: "160000", content: "abc" }), "files.0.mode: 160000 is a submodule, which a commit may not add"],
       ["another mode", withFile({ path: "a", mode: "100664", content: "" }), "files.0.mode: only 100644 and 100755 are allowed"],
       ["content that is not text", withFile({ path: "a", mode: "100644", content: 42 }), "files.0.content: not a string"],
-      ["a file that is too long", withFile({ path: "a", mode: "100644", content: "x".repeat(MAX_FILE_LENGTH + 1) }), `files.0.content: longer than ${MAX_FILE_LENGTH} characters`],
-      ["a deletion that is not one", withFile({ path: "a", deleted: false }), "files.0: a file is written (path, mode, content) or deleted (path, deleted: true)"],
-      ["a file with both content and deleted", withFile({ path: "a", mode: "100644", content: "", deleted: true }), "files.0: a file is written (path, mode, content) or deleted (path, deleted: true)"],
-      ["the same path twice", { ...MANIFEST, files: [MANIFEST.files[0], { path: "test/cart.test.js", deleted: true }] }, "files.1.path: test/cart.test.js appears twice"],
-      ["paths that differ only in case, which clash on Windows and macOS", { ...MANIFEST, files: [MANIFEST.files[0], { path: "Test/Cart.test.js", deleted: true }] }, "files.1.path: Test/Cart.test.js appears twice"],
-      ["a file inside another file", { ...MANIFEST, files: [{ path: "src", mode: "100644", content: "" }, { path: "src/cart.js", mode: "100644", content: "" }] }, "files.1.path: src/cart.js lies inside the file src"],
-      ["a file where another needs a folder", { ...MANIFEST, files: [{ path: "src/cart.js", mode: "100644", content: "" }, { path: "src", mode: "100644", content: "" }] }, "files.1.path: src would be a file, but src/cart.js lies inside it"],
+      [
+        "a file that is too long",
+        withFile({ path: "a", mode: "100644", content: "x".repeat(MAX_FILE_LENGTH + 1) }),
+        `files.0.content: longer than ${MAX_FILE_LENGTH} characters`,
+      ],
+      [
+        "a deletion that is not one",
+        withFile({ path: "a", deleted: false }),
+        "files.0: a file is written (path, mode, content) or deleted (path, deleted: true)",
+      ],
+      [
+        "a file with both content and deleted",
+        withFile({ path: "a", mode: "100644", content: "", deleted: true }),
+        "files.0: a file is written (path, mode, content) or deleted (path, deleted: true)",
+      ],
+      [
+        "the same path twice",
+        { ...MANIFEST, files: [MANIFEST.files[0], { path: "test/cart.test.js", deleted: true }] },
+        "files.1.path: test/cart.test.js appears twice",
+      ],
+      [
+        "paths that differ only in case, which clash on Windows and macOS",
+        { ...MANIFEST, files: [MANIFEST.files[0], { path: "Test/Cart.test.js", deleted: true }] },
+        "files.1.path: Test/Cart.test.js appears twice",
+      ],
+      [
+        "a file inside another file",
+        {
+          ...MANIFEST,
+          files: [
+            { path: "src", mode: "100644", content: "" },
+            { path: "src/cart.js", mode: "100644", content: "" },
+          ],
+        },
+        "files.1.path: src/cart.js lies inside the file src",
+      ],
+      [
+        "a file where another needs a folder",
+        {
+          ...MANIFEST,
+          files: [
+            { path: "src/cart.js", mode: "100644", content: "" },
+            { path: "src", mode: "100644", content: "" },
+          ],
+        },
+        "files.1.path: src would be a file, but src/cart.js lies inside it",
+      ],
     ])("%s", (_description, manifest, error) => {
       expect(parseManifest(manifest)).toEqual({ ok: false, error });
     });

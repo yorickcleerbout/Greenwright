@@ -28,11 +28,7 @@ export interface Spec {
 export type SpecAnswer = { readonly ok: true; readonly value: Spec } | { readonly ok: false; readonly error: string };
 
 /** A line of text: cleaned, on one line, not empty, at most `max` characters. */
-const line = (max: number) =>
-  z
-    .string()
-    .transform(oneLine)
-    .pipe(z.string().min(1).max(max));
+const line = (max: number) => z.string().transform(oneLine).pipe(z.string().min(1).max(max));
 
 /** Paragraphs: each cleaned onto one line, separated by one blank line; not empty, at most `max` characters. */
 const paragraphs = (max: number) =>
@@ -51,19 +47,20 @@ const Answer = z
   .strictObject({
     title: line(100),
     problem: paragraphs(2000),
-    acceptance_criteria: z.array(z.strictObject({ given: line(400), when: line(400), then: line(400) })).min(1).max(12),
+    acceptance_criteria: z
+      .array(z.strictObject({ given: line(400), when: line(400), then: line(400) }))
+      .min(1)
+      .max(12),
     non_goals: z.array(line(300)).max(8).optional(),
     constraints: z.array(line(300)).max(8).optional(),
   })
-  .transform(
-    (answer): Spec => ({
-      title: answer.title,
-      problem: answer.problem,
-      acceptanceCriteria: answer.acceptance_criteria,
-      nonGoals: answer.non_goals ?? [],
-      constraints: answer.constraints ?? [],
-    }),
-  );
+  .transform((answer): Spec => ({
+    title: answer.title,
+    problem: answer.problem,
+    acceptanceCriteria: answer.acceptance_criteria,
+    nonGoals: answer.non_goals ?? [],
+    constraints: answer.constraints ?? [],
+  }));
 
 /** Reads the model's answer. Never throws. */
 export function parseSpecAnswer(response: unknown): SpecAnswer {

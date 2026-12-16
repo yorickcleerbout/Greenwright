@@ -11,7 +11,8 @@ import { runUntilUsable } from "./answer-repair.js";
 const REVIEW_LIMITS = agentLimits("reviewer");
 
 /** The review, and how many turns the model took. */
-export type ReviewOutcome = { readonly ok: true; readonly value: { readonly review: Review; readonly turns: number } } | { readonly ok: false; readonly error: string };
+export type ReviewOutcome =
+  { readonly ok: true; readonly value: { readonly review: Review; readonly turns: number } } | { readonly ok: false; readonly error: string };
 
 /**
  * Asks `model` for the review of the lens in `input`, reading the pull

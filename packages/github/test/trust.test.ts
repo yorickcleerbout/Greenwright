@@ -66,9 +66,8 @@ describe("findLabelActor", () => {
   });
 });
 
-
 describe("getRepoAccess", () => {
-    it.each([
+  it.each([
     ["triage (which GitHub's legacy field reports as read)", access("triage", { pull: true, triage: true }, "read"), true, false],
     ["write", access("write", { pull: true, triage: true, push: true }, "write"), true, true],
     ["maintain", access("maintain", { pull: true, triage: true, push: true, maintain: true }, "write"), true, true],

@@ -8,7 +8,7 @@ describe("repoConfigToLayer", () => {
     expect(repoConfigToLayer({ version: 1 })).toStrictEqual({ name: "repo config", limits: {} });
   });
 
-    it("maps every setting to its key in Limits", () => {
+  it("maps every setting to its key in Limits", () => {
     const layer = repoConfigToLayer({
       version: 1,
       budgets: { max_tokens_per_issue: 2_000_000, max_cost_usd_per_issue: 12.5, max_runtime_minutes: 60 },

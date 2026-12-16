@@ -18,7 +18,10 @@ function fakeRuntime(failing: readonly string[] = [], address = "10.89.1.2") {
     calls.push(call);
     const fails = failing.some((start) => call.startsWith(start));
     const stdout = args[0] === "inspect" ? `${address}\n` : "";
-    return { ok: true, value: { exitCode: fails ? 125 : 0, stdout, stderr: fails ? "Error: it went wrong\n" : "", timedOut: false, truncated: false } } satisfies ProcessOutcome;
+    return {
+      ok: true,
+      value: { exitCode: fails ? 125 : 0, stdout, stderr: fails ? "Error: it went wrong\n" : "", timedOut: false, truncated: false },
+    } satisfies ProcessOutcome;
   };
   return { run, calls };
 }
@@ -49,13 +52,18 @@ describe("egressProxyArgs", () => {
 });
 
 describe("startEgressProxy", () => {
-    it("shares its scripts from Windows through Podman's machine", async () => {
-      const { run, calls } = fakeRuntime();
-      await startEgressProxy({ command: "podman", platform: "win32" }, run, { ...REQUEST, scripts: "C:\\Users\\Yoric\\AppData\\Local\\Temp\\greenwright-egress" });
-      expect(calls.find((call) => call.startsWith("run "))).toContain("type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-egress,target=/proxy,readonly");
+  it("shares its scripts from Windows through Podman's machine", async () => {
+    const { run, calls } = fakeRuntime();
+    await startEgressProxy({ command: "podman", platform: "win32" }, run, {
+      ...REQUEST,
+      scripts: "C:\\Users\\Yoric\\AppData\\Local\\Temp\\greenwright-egress",
     });
-    
-    it("replaces any earlier proxy, starts it, connects it to the outside, and returns its address", async () => {
+    expect(calls.find((call) => call.startsWith("run "))).toContain(
+      "type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-egress,target=/proxy,readonly",
+    );
+  });
+
+  it("replaces any earlier proxy, starts it, connects it to the outside, and returns its address", async () => {
     const { run, calls } = fakeRuntime();
     expect(await startEgressProxy({ command: "podman" }, run, REQUEST)).toEqual({ ok: true, value: { address: "10.89.1.2" } });
     expect(calls.map((call) => call.split(" ").slice(0, 3).join(" "))).toEqual([

@@ -20,11 +20,7 @@ const InstallationSchema = z.object({
 });
 
 /** Finds the App's installation that covers a repository. Never throws. */
-export async function getRepoInstallation(
-  jwt: string,
-  repo: RepoRef,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Result<Installation>> {
+export async function getRepoInstallation(jwt: string, repo: RepoRef, fetchImpl: typeof fetch = fetch): Promise<Result<Installation>> {
   const response = await callGitHub(fetchImpl, {
     method: "GET",
     path: `/repos/${repo.owner}/${repo.name}/installation`,
@@ -49,7 +45,6 @@ export async function getRepoInstallation(
   return { ok: true, value: { id: parsed.data.id, account: parsed.data.account.login } };
 }
 
-
 /** A permission the App has, e.g. "contents". */
 export type AppPermission = keyof typeof APP_PERMISSIONS;
 
@@ -70,8 +65,6 @@ export interface InstallationToken {
   /** The one repository it can access. */
   readonly repository: string;
 }
-
-
 
 const TokenSchema = z.object({
   // No length rule: GitHub's token format has changed before and may again.
@@ -144,11 +137,7 @@ export async function createInstallationToken(
 
   // Trust, but verify: use the token only if it is exactly as narrow as asked.
   const repositories = answer.repositories ?? [];
-  if (
-    answer.repository_selection === "all" ||
-    repositories.length !== 1 ||
-    repositories[0]?.name.toLowerCase() !== repo.name.toLowerCase()
-  ) {
+  if (answer.repository_selection === "all" || repositories.length !== 1 || repositories[0]?.name.toLowerCase() !== repo.name.toLowerCase()) {
     return refuseAndRevoke(answer.token, "GitHub granted a token for other repositories than asked; refusing to use it", fetchImpl);
   }
   for (const [name, level] of Object.entries(answer.permissions)) {

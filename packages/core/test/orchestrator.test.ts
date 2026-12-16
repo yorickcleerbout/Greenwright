@@ -96,114 +96,126 @@ describe("runStep", () => {
   });
 
   describe("runStep in the other working states", () => {
-  it("blocks the run when the existing tests fail", async () => {
-    const store = await storeWith({ type: "intake.actionable" });
-    const { agents } = recordingAgents({ baseline: async () => ({ green: false, reason: "2 tests fail" }) });
-    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({
-      ok: true,
-      value: { to: { kind: "blocked", reason: "2 tests fail" } },
+    it("blocks the run when the existing tests fail", async () => {
+      const store = await storeWith({ type: "intake.actionable" });
+      const { agents } = recordingAgents({ baseline: async () => ({ green: false, reason: "2 tests fail" }) });
+      expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({
+        ok: true,
+        value: { to: { kind: "blocked", reason: "2 tests fail" } },
+      });
+      store.close();
     });
-    store.close();
-  });
 
-  it("hashes the spec, and waits for approval when the gate is on", async () => {
-    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
-    expect(await runStep(store, SHOP_7, recordingAgents().agents, OPTIONS)).toMatchObject({
-      ok: true,
-      value: { to: { kind: "awaiting-spec-approval", specHash: SPEC_HASH } },
+    it("hashes the spec, and waits for approval when the gate is on", async () => {
+      const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+      expect(await runStep(store, SHOP_7, recordingAgents().agents, OPTIONS)).toMatchObject({
+        ok: true,
+        value: { to: { kind: "awaiting-spec-approval", specHash: SPEC_HASH } },
+      });
+      store.close();
     });
-    store.close();
-  });
 
-  it("goes straight to build when the gate is off", async () => {
-    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
-    expect(await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, specApproval: false })).toMatchObject({
-      ok: true,
-      value: { to: { kind: "build", specHash: SPEC_HASH } },
+    it("goes straight to build when the gate is off", async () => {
+      const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+      expect(await runStep(store, SHOP_7, recordingAgents().agents, { ...OPTIONS, specApproval: false })).toMatchObject({
+        ok: true,
+        value: { to: { kind: "build", specHash: SPEC_HASH } },
+      });
+      store.close();
     });
-    store.close();
-  });
 
-  it.each([
-    ["a test framework to bootstrap", { text: "SPEC.md and PLAN.md", forceApproval: true }, "awaiting-spec-approval"],
-    ["nothing that needs a maintainer", { text: "SPEC.md and PLAN.md", forceApproval: false }, "build"],
-  ] as const)("hashes the text a real spec agent returns, and waits for approval when it says so even with the gate off: %s", async (_description, result, next) => {
-    const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
-    const { agents } = recordingAgents({ specAndPlan: async () => result });
-    expect(await runStep(store, SHOP_7, agents, { ...OPTIONS, specApproval: false })).toMatchObject({
-      ok: true,
-      value: { to: { kind: next, specHash: createHash("sha256").update("SPEC.md and PLAN.md").digest("hex") } },
-    });
-    store.close();
-  });
-
-  it("builds the approved spec, then reviews it", async () => {
-    const store = await storeWith(
-      { type: "intake.actionable" },
-      { type: "baseline.green" },
-      { type: "spec.ready", specHash: SPEC_HASH, needsApproval: false },
-    );
-    const { agents, ran } = recordingAgents({ review: async () => "changes-requested" });
-
-    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: { kind: "review", specHash: SPEC_HASH } } });
-    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: { kind: "build", specHash: SPEC_HASH } } });
-    expect(ran).toEqual(["build", "review"]);
-    store.close();
-  });
-});
-
-describe("runStep with what intake tells the author", () => {
-  it.each([
-    [{ verdict: "needs-info" as const, questions: ["Which page?"] }, { kind: "needs-info", questions: ["Which page?"] }],
-    [{ verdict: "declined" as const, reason: "A support question." }, { kind: "declined", reason: "A support question." }],
-    [{ verdict: "actionable" as const }, { kind: "baseline" }],
-  ])("remembers it with the issue: %o", async (result, state) => {
-    const store = await storeWith();
-    const { agents } = recordingAgents({ intake: async () => result });
-
-    await runStep(store, SHOP_7, agents, OPTIONS);
-    expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state } });
-    store.close();
-  });
-});
-
-describe("runStep when no agent should run", () => {
-  it.each([
-    ["waits for spec approval", [{ type: "intake.actionable" }, { type: "baseline.green" }, { type: "spec.ready", specHash: "a".repeat(64), needsApproval: true }]],
-    ["waits for the reporter", [{ type: "intake.needs-info" }]],
-    ["is cancelled", [{ type: "command.cancel" }]],
-  ] as const)("runs no agent while the issue %s", async (_description, events) => {
-    const store = await storeWith(...events);
-    const { agents, ran } = recordingAgents();
-    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { kind: "idle" } });
-    expect(ran).toEqual([]);
-    store.close();
-  });
-
-  it("records a failed run when an agent throws, remembering where", async () => {
-    const store = await storeWith({ type: "intake.actionable" });
-    const { agents } = recordingAgents({
-      baseline: async () => {
-        throw new Error("the sandbox did not start");
+    it.each([
+      ["a test framework to bootstrap", { text: "SPEC.md and PLAN.md", forceApproval: true }, "awaiting-spec-approval"],
+      ["nothing that needs a maintainer", { text: "SPEC.md and PLAN.md", forceApproval: false }, "build"],
+    ] as const)(
+      "hashes the text a real spec agent returns, and waits for approval when it says so even with the gate off: %s",
+      async (_description, result, next) => {
+        const store = await storeWith({ type: "intake.actionable" }, { type: "baseline.green" });
+        const { agents } = recordingAgents({ specAndPlan: async () => result });
+        expect(await runStep(store, SHOP_7, agents, { ...OPTIONS, specApproval: false })).toMatchObject({
+          ok: true,
+          value: { to: { kind: next, specHash: createHash("sha256").update("SPEC.md and PLAN.md").digest("hex") } },
+        });
+        store.close();
       },
+    );
+
+    it("builds the approved spec, then reviews it", async () => {
+      const store = await storeWith(
+        { type: "intake.actionable" },
+        { type: "baseline.green" },
+        { type: "spec.ready", specHash: SPEC_HASH, needsApproval: false },
+      );
+      const { agents, ran } = recordingAgents({ review: async () => "changes-requested" });
+
+      expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: { kind: "review", specHash: SPEC_HASH } } });
+      expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { to: { kind: "build", specHash: SPEC_HASH } } });
+      expect(ran).toEqual(["build", "review"]);
+      store.close();
     });
-    // .resolves: an agent's exception must become a result, never escape.
-    await expect(runStep(store, SHOP_7, agents, OPTIONS)).resolves.toMatchObject({
-      ok: true,
-      value: { to: { kind: "failed", from: { kind: "baseline" }, reason: "the baseline agent failed: the sandbox did not start" } },
-    });
-    store.close();
   });
 
-  it("does nothing, and runs no agent, while another process holds the issue", async () => {
-    const store = await storeWith();
-    store.acquire(SHOP_7, "other-host:2:ffff", 60_000);
-    const { agents, ran } = recordingAgents();
+  describe("runStep with what intake tells the author", () => {
+    it.each([
+      [
+        { verdict: "needs-info" as const, questions: ["Which page?"] },
+        { kind: "needs-info", questions: ["Which page?"] },
+      ],
+      [
+        { verdict: "declined" as const, reason: "A support question." },
+        { kind: "declined", reason: "A support question." },
+      ],
+      [{ verdict: "actionable" as const }, { kind: "baseline" }],
+    ])("remembers it with the issue: %o", async (result, state) => {
+      const store = await storeWith();
+      const { agents } = recordingAgents({ intake: async () => result });
 
-    expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: false, error: expect.stringContaining("held by other-host") });
-    expect(ran).toEqual([]);
-    store.close();
+      await runStep(store, SHOP_7, agents, OPTIONS);
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state } });
+      store.close();
+    });
   });
+
+  describe("runStep when no agent should run", () => {
+    it.each([
+      [
+        "waits for spec approval",
+        [{ type: "intake.actionable" }, { type: "baseline.green" }, { type: "spec.ready", specHash: "a".repeat(64), needsApproval: true }],
+      ],
+      ["waits for the reporter", [{ type: "intake.needs-info" }]],
+      ["is cancelled", [{ type: "command.cancel" }]],
+    ] as const)("runs no agent while the issue %s", async (_description, events) => {
+      const store = await storeWith(...events);
+      const { agents, ran } = recordingAgents();
+      expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: true, value: { kind: "idle" } });
+      expect(ran).toEqual([]);
+      store.close();
+    });
+
+    it("records a failed run when an agent throws, remembering where", async () => {
+      const store = await storeWith({ type: "intake.actionable" });
+      const { agents } = recordingAgents({
+        baseline: async () => {
+          throw new Error("the sandbox did not start");
+        },
+      });
+      // .resolves: an agent's exception must become a result, never escape.
+      await expect(runStep(store, SHOP_7, agents, OPTIONS)).resolves.toMatchObject({
+        ok: true,
+        value: { to: { kind: "failed", from: { kind: "baseline" }, reason: "the baseline agent failed: the sandbox did not start" } },
+      });
+      store.close();
+    });
+
+    it("does nothing, and runs no agent, while another process holds the issue", async () => {
+      const store = await storeWith();
+      store.acquire(SHOP_7, "other-host:2:ffff", 60_000);
+      const { agents, ran } = recordingAgents();
+
+      expect(await runStep(store, SHOP_7, agents, OPTIONS)).toMatchObject({ ok: false, error: expect.stringContaining("held by other-host") });
+      expect(ran).toEqual([]);
+      store.close();
+    });
   });
 });
 
@@ -235,7 +247,6 @@ describe("runUntilIdle", () => {
   });
 });
 
-
 describe("runStep with the model proxy (Section 8.4)", () => {
   const LIMITS = { maxTokens: 10_000, maxCostUsd: 40 };
 
@@ -254,7 +265,9 @@ describe("runStep with the model proxy (Section 8.4)", () => {
       },
       end: async (access) => {
         calls.push(`end ${access.runId}`);
-        return options.end === "fail" ? { ok: false, error: "the admin server did not answer" } : { ok: true, value: options.usage ?? { tokens: 1500, costUsd: 0.002 } };
+        return options.end === "fail"
+          ? { ok: false, error: "the admin server did not answer" }
+          : { ok: true, value: options.usage ?? { tokens: 1500, costUsd: 0.002 } };
       },
     };
     return { broker, calls, budgets };
@@ -296,7 +309,7 @@ describe("runStep with the model proxy (Section 8.4)", () => {
     store.close();
   });
 
-    it("gives the spec writer a maintainer's revise notes, with the spec they revise", async () => {
+  it("gives the spec writer a maintainer's revise notes, with the spec they revise", async () => {
     const store = await storeWith(
       { type: "intake.actionable" },
       { type: "baseline.green" },

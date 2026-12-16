@@ -53,7 +53,7 @@ export function egressProxyArgs(request: EgressProxyRequest): ContainerArgs {
     return { ok: false, error: "a proxy's instance is 1 to 16 lower-case letters and digits" };
   }
   if (!isMountSource(request.scripts)) {
-    return { ok: false, error: "the proxy's scripts need an absolute path without commas, \"=\" or \".\" segments" };
+    return { ok: false, error: 'the proxy\'s scripts need an absolute path without commas, "=" or "." segments' };
   }
   const refused = request.allowlist.find((name) => !HOST.test(name));
   if (refused !== undefined || request.allowlist.length === 0) {
@@ -91,7 +91,7 @@ const START_TIMEOUT_MS = 60_000;
  * greenwright-egress, where sandboxes reach it. Never throws.
  */
 export async function startEgressProxy(runtime: Runtime, run: RunProcess, request: EgressProxyRequest): Promise<EgressStartOutcome> {
-    // The scripts as the runtime sees them: on Windows, through Podman's machine.
+  // The scripts as the runtime sees them: on Windows, through Podman's machine.
   const scripts = sharedPath(runtime, request.scripts);
   if (!scripts.ok) {
     return { ok: false, error: scripts.error };

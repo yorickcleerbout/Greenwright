@@ -30,7 +30,12 @@ const Posted = z.object({ id: z.number().int().positive() });
  * Posts `review` on pull request `review.pull`, at the commit it reviewed.
  * The token needs pull_requests: write. Never throws.
  */
-export async function postPullReview(token: string, repo: RepoRef, review: PullReviewText, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly id: number }>> {
+export async function postPullReview(
+  token: string,
+  repo: RepoRef,
+  review: PullReviewText,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly id: number }>> {
   if ([review.body, ...review.comments.map((comment) => comment.body)].some((text) => HTML_COMMENT.test(text))) {
     return { ok: false, error: "a review Greenwright writes may not contain HTML comments" };
   }

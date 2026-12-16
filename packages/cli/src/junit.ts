@@ -110,7 +110,11 @@ function read(xml: string): JUnitTest[] {
       at = skipPast(xml, at, "]]>", "a CDATA section");
     } else if (xml.startsWith("<!", at)) {
       // <!DOCTYPE and its declarations: the way to entity expansion and external files.
-      fail(xml.startsWith("<!DOCTYPE", at) ? "the JUnit report has a DOCTYPE, which Greenwright does not read" : "the JUnit report has a declaration Greenwright does not read");
+      fail(
+        xml.startsWith("<!DOCTYPE", at)
+          ? "the JUnit report has a DOCTYPE, which Greenwright does not read"
+          : "the JUnit report has a declaration Greenwright does not read",
+      );
     } else if (xml.startsWith("<?", at)) {
       // The XML declaration, or a processing instruction: neither says anything about tests.
       at = skipPast(xml, at, "?>", "a processing instruction");
@@ -140,7 +144,8 @@ function read(xml: string): JUnitTest[] {
 
       if (open.length === 0) {
         if (rootSeen) fail("the JUnit report has a second element after the end of its root element");
-        if (name !== "testsuites" && name !== "testsuite") fail(`the file is not a JUnit report: its root element is <${name}>, not <testsuites> or <testsuite>`);
+        if (name !== "testsuites" && name !== "testsuite")
+          fail(`the file is not a JUnit report: its root element is <${name}>, not <testsuites> or <testsuite>`);
         rootSeen = true;
       }
 
@@ -239,7 +244,13 @@ function decode(text: string): string {
     }
     const code = decimal === undefined ? Number.parseInt(hex ?? "", 16) : Number.parseInt(decimal, 10);
     // Only characters XML allows: no NUL or other control characters, no surrogates.
-    const allowed = code === 0x9 || code === 0xa || code === 0xd || (code >= 0x20 && code <= 0xd7ff) || (code >= 0xe000 && code <= 0xfffd) || (code >= 0x10000 && code <= 0x10ffff);
+    const allowed =
+      code === 0x9 ||
+      code === 0xa ||
+      code === 0xd ||
+      (code >= 0x20 && code <= 0xd7ff) ||
+      (code >= 0xe000 && code <= 0xfffd) ||
+      (code >= 0x10000 && code <= 0x10ffff);
     if (!allowed) fail(`the JUnit report has a reference to a character XML does not allow (${reference})`);
     return String.fromCodePoint(code);
   });

@@ -44,7 +44,7 @@ describe("callGitHub", () => {
     expect(calls[0]?.init?.body).toBe('{"a":1}');
     expect(new Headers(calls[0]?.init?.headers).get("content-type")).toBe("application/json");
   });
-  
+
   it.each([
     ["no leading slash", "app"],
     ["a parent segment", "/repos/acme/../../user"],
@@ -76,7 +76,6 @@ describe("callGitHub", () => {
     await expect(result).resolves.toEqual({ ok: false, error: "could not reach GitHub: fetch failed" });
   });
 
-  
   it("adds query parameters, encoded so that no value can add another", async () => {
     const { fetchImpl, calls } = fakeFetch(200, "[]");
     await callGitHub(fetchImpl, {
@@ -88,7 +87,6 @@ describe("callGitHub", () => {
     expect(calls[0]?.url).toBe("https://api.github.com/repos/acme/shop/issues?labels=wright&state=open&note=a%26b%3Dc+d");
   });
 
-  
   it("sends an ETag from an earlier answer, and returns the new one", async () => {
     const { fetchImpl, calls } = fakeFetch(200, "[]", { etag: '"new-etag"' });
     const result = await callGitHub(fetchImpl, { method: "GET", path: "/app", token: "t", ifNoneMatch: '"old-etag"' });

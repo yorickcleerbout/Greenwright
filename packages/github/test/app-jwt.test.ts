@@ -59,12 +59,11 @@ describe("createAppJwt", () => {
     for (const clientId of ["Iv23liAbCdEf12345678", "Iv1.0123456789abcdef"]) {
       expect(decode(jwtFrom(createAppJwt(clientId, PRIVATE_KEY, NOW_MS))).payload).toMatchObject({ iss: clientId });
     }
-    for (const notOne of ["", "Iv", "Iv23 li", "ab1234", "Iv23li\"}", `Iv${"x".repeat(80)}`]) {
+    for (const notOne of ["", "Iv", "Iv23 li", "ab1234", 'Iv23li"}', `Iv${"x".repeat(80)}`]) {
       expect(createAppJwt(notOne, PRIVATE_KEY, NOW_MS)).toMatchObject({ ok: false });
     }
   });
 
-  
   describe("refuses what cannot make a valid token, without throwing", () => {
     const ecKey = generateKeyPairSync("ec", {
       namedCurve: "P-256",

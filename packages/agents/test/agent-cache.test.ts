@@ -42,7 +42,10 @@ describe("withCacheBreakpoints", () => {
 
   it("leaves out the instructions when there are none, and marks the last block of instructions given as blocks", () => {
     expect(withCacheBreakpoints({ tools: TOOLS, messages: [TURN_1] })).not.toHaveProperty("system");
-    const blocks = [{ type: "text", text: "One." }, { type: "text", text: "Two." }];
+    const blocks = [
+      { type: "text", text: "One." },
+      { type: "text", text: "Two." },
+    ];
     expect(withCacheBreakpoints({ system: blocks, tools: TOOLS, messages: [TURN_1] }).system).toEqual([blocks[0], { ...blocks[1], ...CACHE }]);
   });
 });

@@ -71,16 +71,13 @@ describe("readPrivateKey", () => {
   });
 
   describe("refuses a key other users could read or own", () => {
-    it.each([0o640, 0o644, 0o604, 0o660, 0o666].map((mode) => [mode.toString(8), mode] as const))(
-      "mode %s",
-      async (_octal, mode) => {
-        const path = await keyFile("app.pem", PEM, mode);
-        expect(await readPrivateKey(path)).toMatchObject({
-          ok: false,
-          errors: [{ message: expect.stringContaining(IS_WINDOWS ? `icacls "${path}"` : `chmod 600 ${path}`) }],
-        });
-      },
-    );
+    it.each([0o640, 0o644, 0o604, 0o660, 0o666].map((mode) => [mode.toString(8), mode] as const))("mode %s", async (_octal, mode) => {
+      const path = await keyFile("app.pem", PEM, mode);
+      expect(await readPrivateKey(path)).toMatchObject({
+        ok: false,
+        errors: [{ message: expect.stringContaining(IS_WINDOWS ? `icacls "${path}"` : `chmod 600 ${path}`) }],
+      });
+    });
 
     // Modes and user ids are Linux and macOS ideas; on Windows, the access
     // control list covers both, and is tested in @greenwright/platform.

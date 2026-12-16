@@ -24,7 +24,10 @@ const TAG = new RegExp(`^v(${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-(${IDENTIFIER}(?
 export function releaseVersion(tag: string): VersionResult {
   const match = TAG.exec(tag);
   if (match === null || match[1] === undefined) {
-    return { ok: false, error: `${JSON.stringify(tag)} is not a release tag: expected v<major>.<minor>.<patch>, optionally with a prerelease part such as v1.0.0-rc.1` };
+    return {
+      ok: false,
+      error: `${JSON.stringify(tag)} is not a release tag: expected v<major>.<minor>.<patch>, optionally with a prerelease part such as v1.0.0-rc.1`,
+    };
   }
   return { ok: true, version: match[1], prerelease: match[2] !== undefined };
 }

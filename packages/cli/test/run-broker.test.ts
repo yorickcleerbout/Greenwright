@@ -28,7 +28,9 @@ function fakeAdmin(options: { issue?: "refuse"; usage?: "fail"; revoke?: "fail" 
     },
     usage: async (runId) => {
       calls.push(`usage ${runId}`);
-      return options.usage === "fail" ? { ok: false, error: "the model proxy's admin server could not be reached" } : { ok: true, value: { tokens: 1500, costUsd: 0.002 } };
+      return options.usage === "fail"
+        ? { ok: false, error: "the model proxy's admin server could not be reached" }
+        : { ok: true, value: { tokens: 1500, costUsd: 0.002 } };
     },
     revoke: async (runId) => {
       calls.push(`revoke ${runId}`);
@@ -39,7 +41,10 @@ function fakeAdmin(options: { issue?: "refuse"; usage?: "fail"; revoke?: "fail" 
 }
 
 /** A broker over `admin`, with a fixed clock and run ids ending in 00000001, 00000002, … */
-function brokerWith(admin: AdminClient, modelFor = (agent: string) => (agent in MODELS ? { ok: true as const, value: MODELS[agent] ?? "" } : { ok: false as const, error: "no model" })) {
+function brokerWith(
+  admin: AdminClient,
+  modelFor = (agent: string) => (agent in MODELS ? { ok: true as const, value: MODELS[agent] ?? "" } : { ok: false as const, error: "no model" }),
+) {
   let next = 0;
   return createProxyBroker({
     admin,
@@ -121,7 +126,8 @@ describe("createProxyBroker", () => {
       const { admin } = fakeAdmin({ revoke: "fail" });
       expect(await brokerWith(admin).end(ACCESS)).toEqual({
         ok: false,
-        error: "could not revoke the token of run acme-shop-7-00000001 (it expires at the end of the run's time limit): the model proxy's admin server could not be reached",
+        error:
+          "could not revoke the token of run acme-shop-7-00000001 (it expires at the end of the run's time limit): the model proxy's admin server could not be reached",
       });
     });
   });

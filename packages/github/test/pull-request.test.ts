@@ -20,7 +20,7 @@ function fakeGitHub(routes: Record<string, { status: number; body?: unknown }>) 
 }
 
 describe("openPullRequest", () => {
-  it("asks for pull_requests: write and contents: read, without which GitHub cannot read the branch (\"not all refs are readable\")", () => {
+  it('asks for pull_requests: write and contents: read, without which GitHub cannot read the branch ("not all refs are readable")', () => {
     expect(PULL_REQUEST_PERMISSIONS).toEqual({ pull_requests: "write", contents: "read" });
   });
 
@@ -58,7 +58,10 @@ describe("openPullRequest", () => {
         status: 422,
         body: {
           message: "Validation Failed",
-          errors: [{ resource: "PullRequest", code: "custom", message: "No commits between main and greenwright/issue-12\n\u001B[31m" }, { resource: "PullRequest", field: "base", code: "invalid" }],
+          errors: [
+            { resource: "PullRequest", code: "custom", message: "No commits between main and greenwright/issue-12\n\u001B[31m" },
+            { resource: "PullRequest", field: "base", code: "invalid" },
+          ],
         },
       },
     });

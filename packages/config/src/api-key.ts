@@ -28,10 +28,7 @@ const MAX_KEY_FILE_SIZE = 1024;
  * from ~/.greenwright/anthropic.key. No error ever contains the key, or a
  * part of it. Never throws.
  */
-export async function readAnthropicKey(
-  env: Readonly<Record<string, string | undefined>>,
-  options: KeyFileOptions = {},
-): Promise<ConfigResult<ApiKey>> {
+export async function readAnthropicKey(env: Readonly<Record<string, string | undefined>>, options: KeyFileOptions = {}): Promise<ConfigResult<ApiKey>> {
   const fail = (path: string, message: string): ConfigResult<ApiKey> => ({ ok: false, errors: [{ path, message }] });
 
   const fromEnvironment = env[ANTHROPIC_KEY_VARIABLE];
@@ -53,5 +50,7 @@ export async function readAnthropicKey(
   }
   // A trailing line break is how most editors and `echo` end a file.
   const key = read.text.replace(/\r?\n$/, "");
-  return API_KEY.test(key) ? { ok: true, value: { key, source: "file" } } : fail(path, "does not contain an API key (one line of printable characters, without spaces)");
+  return API_KEY.test(key)
+    ? { ok: true, value: { key, source: "file" } }
+    : fail(path, "does not contain an API key (one line of printable characters, without spaces)");
 }

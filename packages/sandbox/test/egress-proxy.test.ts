@@ -67,13 +67,17 @@ async function talk(port: number, request: string, untilText?: string): Promise<
 describe("createEgressProxy", () => {
   it("opens a tunnel to an allowed registry, and passes bytes both ways", async () => {
     const proxy = await proxyWith([PUBLIC]);
-    const answer = await talk(proxy.port, "CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\n\r\nhello through the tunnel", "hello through the tunnel");
+    const answer = await talk(
+      proxy.port,
+      "CONNECT registry.npmjs.org:443 HTTP/1.1\r\nHost: registry.npmjs.org:443\r\n\r\nhello through the tunnel",
+      "hello through the tunnel",
+    );
 
     expect(answer).toBe("HTTP/1.1 200 Connection Established\r\n\r\nhello through the tunnel");
     expect(proxy.opened).toEqual([`${PUBLIC}:443`]);
     expect(proxy.decisions).toEqual([{ target: "registry.npmjs.org:443", allowed: true, reason: "allowed registry" }]);
   });
-  
+
   it.each([
     ["a host that is not on the list", "CONNECT example.com:443 HTTP/1.1\r\n\r\n"],
     ["a registry on another port", "CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n"],

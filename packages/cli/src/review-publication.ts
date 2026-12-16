@@ -83,7 +83,12 @@ function labelOf(lens: ReviewLens, finding: ReviewFinding): string {
  * other finding goes in the body, after each lens's verdict. Nothing to post
  * (undefined) when no reviewer found anything: the check runs say enough.
  */
-export function combinedReview(reviews: readonly LensReview[], diff: readonly { readonly path: string; readonly patch?: string }[], pull: number, headSha: string): PullReviewText | undefined {
+export function combinedReview(
+  reviews: readonly LensReview[],
+  diff: readonly { readonly path: string; readonly patch?: string }[],
+  pull: number,
+  headSha: string,
+): PullReviewText | undefined {
   if (reviews.every(({ review }) => review.findings.length === 0)) {
     return undefined;
   }
@@ -93,7 +98,11 @@ export function combinedReview(reviews: readonly LensReview[], diff: readonly { 
   for (const { lens, review } of reviews) {
     for (const finding of review.findings) {
       if (finding.line !== undefined && shown.get(finding.path)?.has(finding.line) === true) {
-        comments.push({ path: finding.path, line: finding.line, body: `${labelOf(lens, finding)}: ${plainMarkdown(finding.title)}\n\n${plainMarkdown(finding.detail)}` });
+        comments.push({
+          path: finding.path,
+          line: finding.line,
+          body: `${labelOf(lens, finding)}: ${plainMarkdown(finding.title)}\n\n${plainMarkdown(finding.detail)}`,
+        });
       } else {
         elsewhere.push(`- ${labelOf(lens, finding)} ${codePath(finding.path, finding.line)}: ${plainMarkdown(finding.title)}`);
       }

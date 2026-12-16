@@ -194,11 +194,20 @@ export function createModelProxy(options: ModelProxyOptions): ModelProxy {
         const failure =
           upstreamResponse === undefined
             ? {}
-            : { status: upstreamResponse.status, retryAfter: upstreamResponse.headers.get("retry-after"), shouldRetry: upstreamResponse.headers.get("x-should-retry") };
+            : {
+                status: upstreamResponse.status,
+                retryAfter: upstreamResponse.headers.get("retry-after"),
+                shouldRetry: upstreamResponse.headers.get("x-should-retry"),
+              };
         const delay = upstreamResponse?.ok ? undefined : retryDelay(failure, retry, now() - firstAttempt, random());
         if (delay === undefined) break;
         const what = upstreamResponse === undefined ? "the provider could not be reached" : `the provider answered HTTP ${upstreamResponse.status}`;
-        log({ status: upstreamResponse?.status ?? 502, reason: `${what}: trying again in ${delay / 1000} s (retry ${retry} of ${PROVIDER_RETRIES.maxRetries})`, ...who, model });
+        log({
+          status: upstreamResponse?.status ?? 502,
+          reason: `${what}: trying again in ${delay / 1000} s (retry ${retry} of ${PROVIDER_RETRIES.maxRetries})`,
+          ...who,
+          model,
+        });
         // The failed answer is not needed; reading it to the end frees its connection.
         await upstreamResponse?.arrayBuffer().catch(() => undefined);
         await sleep(delay);

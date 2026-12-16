@@ -23,7 +23,10 @@ function fakeRuntime(stdout: string | string[], exitCode = 0) {
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false } };
+    const answer: ProcessOutcome = {
+      ok: true,
+      value: { exitCode, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false },
+    };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000001" }, calls };
@@ -55,7 +58,10 @@ describe("writeSpec", () => {
 
   it("passes on why the run gave no answer", async () => {
     const { deps } = fakeRuntime(JSON.stringify({ error: "turns" }));
-    expect(await writeSpec(deps, WORKSPACE, ACCESS, ISSUE, "claude-sonnet-5-5")).toEqual({ ok: false, error: "the spec-writer agent did not answer within 25 turns" });
+    expect(await writeSpec(deps, WORKSPACE, ACCESS, ISSUE, "claude-sonnet-5-5")).toEqual({
+      ok: false,
+      error: "the spec-writer agent did not answer within 25 turns",
+    });
   });
 
   it("asks again, with the reason, when the spec cannot be used, instead of failing the run", async () => {

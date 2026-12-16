@@ -6,7 +6,8 @@ import { writePlan } from "../src/planner.js";
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
 const ACCESS = { runId: "acme-shop-7-00000002", token: "gwr_test-only-run-token", modelUrl: "http://10.89.0.7:8080" };
 const WORKSPACE = process.platform === "win32" ? "C:\\runs\\7f3a9c\\workspace" : "/srv/runs/7f3a9c/workspace";
-const SPEC_MD = "# Discount codes\n\n## Acceptance criteria\n\n### AC1\n\n- **Given** a cart of 50.00\n- **When** SAVE10 is applied\n- **Then** the total is 45.00\n";
+const SPEC_MD =
+  "# Discount codes\n\n## Acceptance criteria\n\n### AC1\n\n- **Given** a cart of 50.00\n- **When** SAVE10 is applied\n- **Then** the total is 45.00\n";
 const PLAN = {
   tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "assertion: total equals 45.00 but was 50.00" }],
   estimate: { tokens: 300_000, minutes: 20 },
@@ -22,7 +23,10 @@ function fakeRuntime(stdout: string | string[]) {
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false } };
+    const answer: ProcessOutcome = {
+      ok: true,
+      value: { exitCode: 0, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false },
+    };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000002" }, calls };

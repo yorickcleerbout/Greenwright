@@ -91,7 +91,10 @@ function withoutToken(text: string, token: string): string {
  * Clones `request.repo` into a new, private workspace. On any failure the
  * folder is removed again, and the error never contains the token. Never throws.
  */
-export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRequest): Promise<{ readonly ok: true; readonly value: Workspace } | { readonly ok: false; readonly error: string }> {
+export async function prepareWorkspace(
+  deps: WorkspaceDeps,
+  request: WorkspaceRequest,
+): Promise<{ readonly ok: true; readonly value: Workspace } | { readonly ok: false; readonly error: string }> {
   if (request.commit !== undefined && !COMMIT_ID.test(request.commit)) {
     return { ok: false, error: `"${request.commit.slice(0, 80)}" is not a full commit id` };
   }
@@ -148,11 +151,11 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
         : await fetchCommit(deps.run, allowed, env, url, workspace, request.commit);
     if (!clone.ok || clone.value.exitCode !== 0 || clone.value.timedOut) {
       await remove();
-      const why = clone.ok ? (clone.value.timedOut ? "it took too long" : clone.value.stderr.trim().split("\n").at(-1) ?? "") : clone.error;
+      const why = clone.ok ? (clone.value.timedOut ? "it took too long" : (clone.value.stderr.trim().split("\n").at(-1) ?? "")) : clone.error;
       return { ok: false, error: `could not clone ${request.repo}: ${withoutToken(why, request.token)}` };
     }
 
-     const head = await deps.run("git", ["-C", workspace, "rev-parse", "HEAD"], { timeoutMs: 30_000, env: gitEnv(emptyConfig) });
+    const head = await deps.run("git", ["-C", workspace, "rev-parse", "HEAD"], { timeoutMs: 30_000, env: gitEnv(emptyConfig) });
     const commit = head.ok ? head.value.stdout.trim() : "";
     if (!COMMIT_ID.test(commit) || (request.commit !== undefined && commit !== request.commit)) {
       await remove();
@@ -161,7 +164,10 @@ export async function prepareWorkspace(deps: WorkspaceDeps, request: WorkspaceRe
     return { ok: true, value: { dir, workspace, dependencies, commit, remove } };
   } catch (error) {
     await remove();
-    return { ok: false, error: `could not prepare a workspace for ${request.repo}: ${withoutToken(error instanceof Error ? error.message : String(error), request.token)}` };
+    return {
+      ok: false,
+      error: `could not prepare a workspace for ${request.repo}: ${withoutToken(error instanceof Error ? error.message : String(error), request.token)}`,
+    };
   }
 }
 

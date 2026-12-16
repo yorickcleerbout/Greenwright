@@ -40,7 +40,7 @@ describe("containerArgs properties", () => {
         const network = options[options.indexOf("--network") + 1];
         expect(["none", "greenwright-model", "greenwright-egress"]).toContain(network);
 
-                // Every mount has exactly its own keys: a path can never add an option.
+        // Every mount has exactly its own keys: a path can never add an option.
         for (const mount of options.filter((_arg, index) => options[index - 1] === "--mount")) {
           const keys = mount.split(",").map((part) => part.split("=")[0]);
           expect(keys.slice(0, 3)).toEqual(["type", "source", "target"]);

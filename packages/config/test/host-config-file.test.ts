@@ -71,9 +71,7 @@ describe("writeNewHostConfig", () => {
 
 describe("privateKeyPathFrom", () => {
   it("uses GREENWRIGHT_PRIVATE_KEY_PATH when it is set", () => {
-    expect(privateKeyPathFrom({ GREENWRIGHT_PRIVATE_KEY_PATH: "/srv/keys/app.pem" }, "~/.greenwright/app.pem")).toBe(
-      "/srv/keys/app.pem",
-    );
+    expect(privateKeyPathFrom({ GREENWRIGHT_PRIVATE_KEY_PATH: "/srv/keys/app.pem" }, "~/.greenwright/app.pem")).toBe("/srv/keys/app.pem");
   });
 
   it.each([

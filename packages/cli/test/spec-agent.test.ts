@@ -19,7 +19,10 @@ const SPEC = {
   problem: "Codes do nothing.",
   acceptance_criteria: [{ given: "a cart of 50.00", when: "SAVE10 is applied", then: "the total is 45.00" }],
 };
-const PLAN = { tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "assertion: 45.00 but was 50.00" }], estimate: { tokens: 300_000, minutes: 20 } };
+const PLAN = {
+  tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "assertion: 45.00 but was 50.00" }],
+  estimate: { tokens: 300_000, minutes: 20 },
+};
 
 let home: string;
 beforeEach(async () => {
@@ -34,7 +37,12 @@ const loopOutput = (answer: object | string) =>
   JSON.stringify({
     status: 200,
     turns: 4,
-    body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }] },
+    body: {
+      type: "message",
+      role: "assistant",
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: typeof answer === "string" ? answer : JSON.stringify(answer) }],
+    },
   });
 
 interface World {
@@ -127,7 +135,11 @@ describe("the spec agent", () => {
 
   it.each([
     ["the issue's author has no write access", { authorCanWrite: false }, "the issue's author cannot write to the repository"],
-    ["the plan bootstraps a test framework", { plan: { ...PLAN, bootstrap: { framework: "node:test", reason: "No tests yet." } } }, "the plan adds a test framework"],
+    [
+      "the plan bootstraps a test framework",
+      { plan: { ...PLAN, bootstrap: { framework: "node:test", reason: "No tests yet." } } },
+      "the plan adds a test framework",
+    ],
   ])("forces the approval gate on when %s", async (_description, world, why) => {
     const fake = fakeWorld(world);
     const result = await createSpecAgent(fake.deps)({ repo: "acme/shop", number: 7, run: RUN });

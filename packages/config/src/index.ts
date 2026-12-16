@@ -26,5 +26,6 @@ export { listRepoInHostConfig, unlistRepoInHostConfig } from "./repo-listing.js"
 export type { Provider } from "./repo-listing.js";
 export { addRepoToHostConfig, removeRepoFromHostConfig } from "./host-config-update.js";
 export { ANTHROPIC_KEY_VARIABLE, DEFAULT_ANTHROPIC_KEY_PATH, readAnthropicKey } from "./api-key.js";
-export type { ApiKey } from "./api-key.js";export { configFields, configReference } from "./config-reference.js";
+export type { ApiKey } from "./api-key.js";
+export { configFields, configReference } from "./config-reference.js";
 export type { ConfigField } from "./config-reference.js";

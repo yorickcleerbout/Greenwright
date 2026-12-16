@@ -6,7 +6,9 @@ const show: Styler = (format, text) => `<${[format].flat().join("+")}>${text}</>
 
 describe("paint", () => {
   it("colours the sign a line starts with, and leaves the rest and unknown lines as they are", () => {
-    expect(paint("✓ Model proxy and egress proxy running (rootless podman)", show)).toBe("<green+bold>✓</> Model proxy and egress proxy running (rootless podman)");
+    expect(paint("✓ Model proxy and egress proxy running (rootless podman)", show)).toBe(
+      "<green+bold>✓</> Model proxy and egress proxy running (rootless podman)",
+    );
     expect(paint("✗ Proxies: the egress proxy did not start", show)).toBe("<red+bold>✗</> Proxies: the egress proxy did not start");
     expect(paint("! The repository's config changed, but cannot be used", show)).toBe("<yellow+bold>!</> The repository's config changed, but cannot be used");
     expect(paint("⚠ budget at 80%", show)).toBe("<yellow+bold>⚠</> budget at 80%");
@@ -30,12 +32,12 @@ describe("paint", () => {
   });
 
   it("dims the stage of an agent's line, and colours a cycle's phase, a pushed commit and a refused attempt", () => {
-    expect(paint("    #6 build: cycle 1 of 10, red: truncate(\"a\", 0) returns \"\"", show)).toBe(
+    expect(paint('    #6 build: cycle 1 of 10, red: truncate("a", 0) returns ""', show)).toBe(
       '    <cyan+bold>#6</> <gray>build:</> cycle 1 of 10, <red+bold>● red</>: truncate("a", 0) returns ""',
     );
     expect(paint("    #6 build: cycle 1 of 10, green: x", show)).toBe("    <cyan+bold>#6</> <gray>build:</> cycle 1 of 10, <green+bold>● green</>: x");
     expect(paint("    #6 build: cycle 1 of 10, refactor: x", show)).toBe("    <cyan+bold>#6</> <gray>build:</> cycle 1 of 10, <blue+bold>● refactor</>: x");
-    expect(paint("    #6 build: pushed d4d29bc: test(red): truncate(\"a\", 0)", show)).toBe(
+    expect(paint('    #6 build: pushed d4d29bc: test(red): truncate("a", 0)', show)).toBe(
       '    <cyan+bold>#6</> <gray>build:</> <green>pushed</> <yellow>d4d29bc</>: test(red): truncate("a", 0)',
     );
     expect(paint("    #3 build: attempt 2 refused by the verifier: src/cart.test.js is a test file", show)).toBe(

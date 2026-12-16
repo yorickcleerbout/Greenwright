@@ -65,6 +65,9 @@ describe("checkManifest", () => {
   });
 
   it("names every problem, not only the first", () => {
-    expect(checkManifest(writing(".gitmodules", "yarn.lock", "src/ok.js"), POLICY)).toEqual([".gitmodules is protected (.gitmodules)", "yarn.lock is a lockfile: only a dependency install may change it"]);
+    expect(checkManifest(writing(".gitmodules", "yarn.lock", "src/ok.js"), POLICY)).toEqual([
+      ".gitmodules is protected (.gitmodules)",
+      "yarn.lock is a lockfile: only a dependency install may change it",
+    ]);
   });
 });

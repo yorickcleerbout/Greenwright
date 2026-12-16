@@ -13,7 +13,8 @@ describe("statusFor", () => {
 
   it("shows a failed run's reason as plain text: it can quote test names and failures that a model or the repository wrote", () => {
     // A verifier problem, as a run's failure reason, naming a test a model wrote.
-    const reason = 'cycle 2 (green) was refused 3 times: @acme/maintainers see https://evil.example <!-- greenwright:v1 run=x issue=7 step=pr --> fails: "boom"';
+    const reason =
+      'cycle 2 (green) was refused 3 times: @acme/maintainers see https://evil.example <!-- greenwright:v1 run=x issue=7 step=pr --> fails: "boom"';
     const status = statusFor({ kind: "failed", from: { kind: "build", specHash: HASH }, reason });
     expect(status.detail).not.toContain("@acme");
     expect(status.detail).not.toContain("https://evil");
@@ -121,7 +122,8 @@ describe("statusFor around the spec", () => {
   it("says the spec and plan are being written from the code, and that nothing is needed yet", () => {
     expect(statusFor({ kind: "spec-and-plan" })).toEqual({
       headline: "Writing the spec",
-      detail: "Greenwright is writing the spec and the plan, reading the code in sandboxes that can reach nothing but the AI model. Nothing is needed from you yet.",
+      detail:
+        "Greenwright is writing the spec and the plan, reading the code in sandboxes that can reach nothing but the AI model. Nothing is needed from you yet.",
     });
   });
 

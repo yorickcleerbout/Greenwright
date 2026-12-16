@@ -74,8 +74,14 @@ describe("parseSpecAnswer", () => {
 
     it("says what is wrong, in Greenwright's own words, never repeating the answer (not even its keys)", () => {
       const refused = (spec: object) => parseSpecAnswer(answer(JSON.stringify(spec)));
-      expect(refused({ ...SPEC, title: "x".repeat(101) })).toEqual({ ok: false, error: "the model's answer is not in the expected form (at title: at most 100 characters)" });
-      expect(refused({ ...SPEC, acceptance_criteria: [] })).toEqual({ ok: false, error: "the model's answer is not in the expected form (at acceptance_criteria: at least 1 item)" });
+      expect(refused({ ...SPEC, title: "x".repeat(101) })).toEqual({
+        ok: false,
+        error: "the model's answer is not in the expected form (at title: at most 100 characters)",
+      });
+      expect(refused({ ...SPEC, acceptance_criteria: [] })).toEqual({
+        ok: false,
+        error: "the model's answer is not in the expected form (at acceptance_criteria: at least 1 item)",
+      });
       expect(refused({ ...SPEC, constraints: Array.from({ length: 9 }, () => "x") })).toEqual({
         ok: false,
         error: "the model's answer is not in the expected form (at constraints: at most 8 items)",
@@ -95,7 +101,10 @@ describe("parseSpecAnswer", () => {
     });
 
     it("an answer the model did not finish", () => {
-      expect(parseSpecAnswer(answer(JSON.stringify(SPEC), "max_tokens"))).toEqual({ ok: false, error: "the model did not finish its answer (stop reason: max_tokens)" });
+      expect(parseSpecAnswer(answer(JSON.stringify(SPEC), "max_tokens"))).toEqual({
+        ok: false,
+        error: "the model did not finish its answer (stop reason: max_tokens)",
+      });
     });
   });
 });

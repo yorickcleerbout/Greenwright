@@ -47,11 +47,7 @@ export function mergeLimits(host: Limits, layers: readonly Layer[]): MergeResult
 }
 
 /** Applies one layer's request for one key, if the layer sets that key. */
-function applyLayerToKey<K extends keyof Limits>(
-  limits: Limits,
-  layer: Layer,
-  key: K,
-): { limits: Limits; ignored?: IgnoredRequest } {
+function applyLayerToKey<K extends keyof Limits>(limits: Limits, layer: Layer, key: K): { limits: Limits; ignored?: IgnoredRequest } {
   const requested = layer.limits[key];
   if (requested === undefined) {
     return { limits };

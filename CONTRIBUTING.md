@@ -13,6 +13,7 @@ pnpm install
 pnpm test            # every package's tests
 pnpm typecheck       # every package's types
 pnpm test:coverage   # the tests, with coverage (HTML report in coverage/)
+pnpm format          # format the code (pnpm format:check only checks)
 ```
 
 ### Linux and macOS
@@ -39,7 +40,7 @@ Greenwright builds changes test first, and so do we. Each behaviour is one cycle
 
 Write `test(<package>): …` for a red commit and `feat(<package>): …` or `fix(<package>): …` for its green, with the same description, so the history reads in pairs. Keep the subject to 72 characters. Documentation changes are `docs: …`.
 
-Code style, in short: complete code with comments that say *why*; small functions that never throw where a result type fits; no new dependency in `core`, `policy`, `proxy` or `github` without a good reason in the pull request.
+Code style: the code is formatted by [Prettier](https://prettier.io/) with the settings in [.prettierrc.json](.prettierrc.json) (lines up to 160 characters, trailing commas), and type-checked by TypeScript in its strictest practical settings ([tsconfig.base.json](tsconfig.base.json)); CI checks both. Run `pnpm format` before you commit, or let your editor's Prettier extension do it. Beyond what the tools check: complete code with comments that say *why*; small functions that never throw where a result type fits; no new dependency in `core`, `policy`, `proxy` or `github` without a good reason in the pull request.
 
 When you change a config schema or its notes, run `pnpm docs:config` and commit the regenerated [docs/config-reference.md](docs/config-reference.md); a test fails until you do.
 

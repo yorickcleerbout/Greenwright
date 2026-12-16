@@ -48,7 +48,7 @@ export async function runCheck(deps: CheckDeps, options: CheckOptions = {}): Pro
   if (app.value.installations_count !== undefined) {
     print(`  Installed on ${app.value.installations_count} account(s); install it from ${app.value.html_url}/installations/new`);
   }
-  
+
   const { repo } = options;
   if (repo === undefined) {
     return 0;
@@ -76,8 +76,7 @@ export async function runCheck(deps: CheckDeps, options: CheckOptions = {}): Pro
     return 1;
   }
   print(
-    `✓ A token limited to ${fullName} with metadata: read works ` +
-      `(valid until ${new Date(token.value.expiresAtMs).toISOString()}; kept in memory only)`,
+    `✓ A token limited to ${fullName} with metadata: read works ` + `(valid until ${new Date(token.value.expiresAtMs).toISOString()}; kept in memory only)`,
   );
 
   // Greenwright's checks only stop a merge when the default branch requires
@@ -115,7 +114,9 @@ function describeRules(branch: string, rules: BranchRules, appId: number): strin
   } else if (fromAnywhere(TDD_CHECK)) {
     lines.push(`! ${branch} requires ${TDD_CHECK} from any source: choose this App as its source in the ruleset, or anyone who can write a status can pass it`);
   } else {
-    lines.push(`! ${branch} does not require ${TDD_CHECK} from this App: a pull request whose tests were not built first could be merged. Add a ruleset (docs/setup.md, step 7)`);
+    lines.push(
+      `! ${branch} does not require ${TDD_CHECK} from this App: a pull request whose tests were not built first could be merged. Add a ruleset (docs/setup.md, step 7)`,
+    );
   }
 
   const reviewers = rules.requiredChecks

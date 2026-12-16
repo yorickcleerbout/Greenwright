@@ -31,6 +31,7 @@ export function agentDefinition(name: AgentName): AgentDefinition {
 /** The turns and reading budget of an agent that runs the agent loop. */
 export function agentLimits(name: Exclude<AgentName, "intake">): { readonly maxTurns: number; readonly readBudget: number } {
   const { maxTurns, readBudget } = agentDefinition(name);
-  if (maxTurns === undefined || readBudget === undefined) throw new Error(`greenwright's agent definition is broken: ${name}.md has no max_turns and read_budget`);
+  if (maxTurns === undefined || readBudget === undefined)
+    throw new Error(`greenwright's agent definition is broken: ${name}.md has no max_turns and read_budget`);
   return { maxTurns, readBudget };
 }

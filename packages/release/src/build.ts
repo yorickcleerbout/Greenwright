@@ -124,7 +124,12 @@ async function readSources(root: string): Promise<Source[]> {
       dependencies?: Record<string, string>;
       exports?: Record<string, string>;
     };
-    sources.push({ folder, name: manifest.name, exports: manifest.exports ?? {}, ...(manifest.dependencies === undefined ? {} : { dependencies: manifest.dependencies }) });
+    sources.push({
+      folder,
+      name: manifest.name,
+      exports: manifest.exports ?? {},
+      ...(manifest.dependencies === undefined ? {} : { dependencies: manifest.dependencies }),
+    });
   }
   return sources;
 }
@@ -139,7 +144,12 @@ async function shippedFiles(folder: string): Promise<string[]> {
       const inner = await readdir(join(folder, entry.name), { recursive: true, withFileTypes: true });
       for (const file of inner) {
         // Links are never followed: the package holds only the workspace's own files.
-        if (file.isFile()) files.push(join(file.parentPath, file.name).slice(folder.length + 1).replaceAll("\\", "/"));
+        if (file.isFile())
+          files.push(
+            join(file.parentPath, file.name)
+              .slice(folder.length + 1)
+              .replaceAll("\\", "/"),
+          );
       }
     }
   }

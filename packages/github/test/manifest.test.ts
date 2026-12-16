@@ -30,14 +30,7 @@ describe("buildManifest", () => {
         checks: "write",
         metadata: "read",
       },
-      default_events: [
-        "issues",
-        "issue_comment",
-        "pull_request",
-        "pull_request_review",
-        "pull_request_review_comment",
-        "check_run",
-      ],
+      default_events: ["issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment", "check_run"],
     });
   });
 
@@ -45,7 +38,6 @@ describe("buildManifest", () => {
     expect(manifest.default_permissions).not.toHaveProperty(permission);
   });
 });
-
 
 describe("appName", () => {
   it("names the App after its owner", () => {
@@ -58,7 +50,6 @@ describe("appName", () => {
     expect(name.length).toBeLessThanOrEqual(34);
   });
 });
-
 
 describe("registrationPage", () => {
   const action = "https://github.com/settings/apps/new?state=s3cr3t";
@@ -78,19 +69,18 @@ describe("registrationPage", () => {
     // Reading the attribute back the way a browser would gives the exact manifest.
     const value = /name="manifest" value="([^"]*)"/.exec(page)?.[1] ?? "";
     expect(value).not.toBe("");
-    const decoded = value
-      .replaceAll("&quot;", '"')
-      .replaceAll("&#39;", "'")
-      .replaceAll("&lt;", "<")
-      .replaceAll("&gt;", ">")
-      .replaceAll("&amp;", "&");
+    const decoded = value.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
     expect(JSON.parse(decoded)).toEqual(manifest);
   });
 });
 
 describe("the registration pages' design", () => {
   const action = "https://github.com/settings/apps/new?state=s3cr3t";
-  const pages = () => [registrationPage(buildManifest("Greenwright (acme)", 43_210), action), registrationDonePage(), registrationRefusedPage("the state did not match")];
+  const pages = () => [
+    registrationPage(buildManifest("Greenwright (acme)", 43_210), action),
+    registrationDonePage(),
+    registrationRefusedPage("the state did not match"),
+  ];
 
   it("are styled by one stylesheet, which the Content-Security-Policy allows by the hash given for it", () => {
     expect(REGISTRATION_STYLE.length).toBeGreaterThan(500);

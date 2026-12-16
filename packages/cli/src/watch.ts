@@ -159,7 +159,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     return 1;
   }
   const store = opened.value;
-    // Started once the limits are known, when every agent has a model; stopped
+  // Started once the limits are known, when every agent has a model; stopped
   // however watching ends.
   let proxies: RunningProxies | undefined;
 
@@ -178,9 +178,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 
     // The stand-ins, until startRuns gives intake its real agent.
     let agents: Agents = deps.agents ?? createStubAgents();
-    
 
-     // Tokens are minted on demand and reused while fresh (Step 10): one that
+    // Tokens are minted on demand and reused while fresh (Step 10): one that
     // can only read issues for listing and checking, one that can only read
     // files for the repository's config, and one that can write issues, used
     // only for the status comment and reactions.
@@ -224,8 +223,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       } else {
         failures += 1;
       }
-      const waitMs =
-        failures === 0 ? options.intervalMs : Math.min(FIRST_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
+      const waitMs = failures === 0 ? options.intervalMs : Math.min(FIRST_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
       if (problem !== undefined) {
         print(`✗ ${problem}; trying again in ${Math.round(waitMs / 1000)}s`);
       }
@@ -235,7 +233,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
     print("Stopped watching.");
     return 0;
 
-        /**
+    /**
      * Once every agent has a model, starts both proxies and returns how agent
      * runs reach their models (Section 8.4): a run token per run, within what
      * is left of the issue's limits. Until then, the agents are the stand-ins
@@ -281,7 +279,6 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         runTimeoutMs: limits.maxRuntimeMinutes * 60_000,
       });
 
-      
       // The real agents replace their stand-ins, the reviewers too.
       // Tests that give their own agents keep them.
       const intakeModel = modelOf(hostConfig, "intake", limits.allowedProviders);
@@ -344,7 +341,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
           writeSpecComment: async (number, text) => {
             const token = await tokens.get(repo, { issues: "write" });
             const run = randomBytes(4).toString("hex");
-            const written = token.ok ? await upsertMarkedComment({ token: token.value.token, repo, issue: number, appSlug }, run, "spec", text, deps.fetch) : token;
+            const written = token.ok
+              ? await upsertMarkedComment({ token: token.value.token, repo, issue: number, appSlug }, run, "spec", text, deps.fetch)
+              : token;
             return written.ok ? { ok: true, value: undefined } : written;
           },
           print,
@@ -465,7 +464,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       const others = comments.value.filter((comment) => comment.author !== `${appSlug}[bot]`);
       const { author, title, body } = read.value;
-      return { ok: true, value: { repo: fullName, number, author, title, body, comments: others.map((comment) => ({ author: comment.author, body: comment.body })) } };
+      return {
+        ok: true,
+        value: { repo: fullName, number, author, title, body, comments: others.map((comment) => ({ author: comment.author, body: comment.body })) },
+      };
     }
 
     /**
@@ -474,8 +476,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
      * (worth trying again) or the config cannot be used.
      */
     async function readLimits(): Promise<
-      | { readonly ok: true; readonly value: MergeResult }
-      | { readonly ok: false; readonly error: string; readonly unreadable: boolean }
+      { readonly ok: true; readonly value: MergeResult } | { readonly ok: false; readonly error: string; readonly unreadable: boolean }
     > {
       const reader = await tokens.get(repo, { contents: "read" });
       if (!reader.ok) {
@@ -596,7 +597,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
      * keeps its status comment up to date. Returns false when something
      * failed that is worth retrying.
      */
-        /**
+    /**
      * Handles one labelled issue: checks the label of an issue that is not
      * tracked yet, lets the agents work on a tracked one until it waits, and
      * keeps its status comment up to date. Returns false when something
@@ -649,21 +650,21 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         return false;
       }
 
-    // Commands written since last time. Read after the agents have run, so
-    // that an approval written while the spec was being written finds the
-    // issue at the gate it is meant for.
-    const commands = await readCommands(key, readToken, issue.author);
-    if (commands === undefined) {
-      return false;
-    }
-    if (commands.moved) {
-      state = await advance(key);
-      if (state === undefined) {
+      // Commands written since last time. Read after the agents have run, so
+      // that an approval written while the spec was being written finds the
+      // issue at the gate it is meant for.
+      const commands = await readCommands(key, readToken, issue.author);
+      if (commands === undefined) {
         return false;
       }
-    }
+      if (commands.moved) {
+        state = await advance(key);
+        if (state === undefined) {
+          return false;
+        }
+      }
 
-          // With the proxies, the status shows the cost so far, which only grows
+      // With the proxies, the status shows the cost so far, which only grows
       // when agents run; it is compared too, so a new cost is never left out.
       const usage = runs === undefined ? undefined : store.get(key);
       const shown = usage?.ok === true ? usage.value?.usage : undefined;
@@ -681,7 +682,6 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         written.set(issue.number, status);
       }
       return ok;
-    
     }
 
     /**
@@ -759,17 +759,13 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       return run.value.state;
     }
 
-        /**
+    /**
      * Reads the issue's new comments and carries out the /wright commands in
      * them, oldest first. Returns whether any command moved the issue and
      * whether someone asked for the status, or undefined after printing why
      * the comments could not be read (they are then read again next time).
      */
-    async function readCommands(
-      key: IssueKey,
-      readToken: string,
-      issueAuthor: string,
-    ): Promise<{ moved: boolean; statusRequested: boolean } | undefined> {
+    async function readCommands(key: IssueKey, readToken: string, issueAuthor: string): Promise<{ moved: boolean; statusRequested: boolean } | undefined> {
       const stored = store.get(key);
       if (!stored.ok || stored.value === undefined) {
         print(`✗ #${key.number}: ${stored.ok ? "not tracked" : stored.error}`);
@@ -824,7 +820,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       const who = printable(comment.author);
       const parsed = parseCommand(comment.body);
-            if (!parsed.ok) {
+      if (!parsed.ok) {
         if (parsed.error.reason !== "no-command") {
           return { ...nothing, reaction: "confused", note: `  #${key.number}: could not read the command from ${who} (${parsed.error.reason})` };
         }
@@ -880,8 +876,8 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         print(`✗ #${issueNumber}: could not react to comment ${commentId}: ${reacted.error}`);
       }
     }
-    
- /** Writes the issue's status comment, with the cost so far when it is known, while holding its lease. */
+
+    /** Writes the issue's status comment, with the cost so far when it is known, while holding its lease. */
     async function writeStatus(key: IssueKey, state: IssueState, usage: Usage | undefined): Promise<boolean> {
       const lease = store.acquire(key, holder, LEASE_MS);
       if (!lease.ok) {
@@ -898,7 +894,10 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         const target = { token: token.value.token, repo, issue: key.number, appSlug };
         const stored = store.get(key);
         // What the store knows of the issue, kept in the comment (ADR-0007).
-        const record = stored.ok && stored.value !== undefined ? encodeIssueRecord({ state, commentCursor: stored.value.commentCursor, usage: stored.value.usage }) : undefined;
+        const record =
+          stored.ok && stored.value !== undefined
+            ? encodeIssueRecord({ state, commentCursor: stored.value.commentCursor, usage: stored.value.usage })
+            : undefined;
         const result = await upsertStatusComment(target, run, statusFor(state, usage, stepOptions.runs?.limits), deps.fetch, record);
         if (!result.ok) {
           print(`✗ #${key.number}: ${result.error}`);
@@ -918,7 +917,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
         notes.set(issue.number, text);
       }
     }
-    } finally {
+  } finally {
     // However watching ends, the proxies are removed (with them, every run
     // token they issued) and the database is closed properly.
     if (proxies !== undefined) {
@@ -932,9 +931,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
 /** The model the host config gives `agent`, if the repository allows its provider; for the run broker. */
 function modelOf(config: HostConfig, agent: Parameters<typeof agentModel>[1], allowedProviders: readonly string[]) {
   const model = agentModel(config, agent, allowedProviders);
-  return model.ok
-    ? { ok: true as const, value: model.value.model }
-    : { ok: false as const, error: model.errors.map((error) => error.message).join("; ") };
+  return model.ok ? { ok: true as const, value: model.value.model } : { ok: false as const, error: model.errors.map((error) => error.message).join("; ") };
 }
 
 /** One line about an issue; everything that came from GitHub is made safe to print. */

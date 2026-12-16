@@ -8,9 +8,7 @@ import { positiveAmount, positiveInteger } from "./values.js";
 export const PROVIDERS = ["anthropic", "openai", "gemini", "openai-compatible"] as const;
 
 /** "owner/name", in the characters GitHub allows for account and repository names. */
-const RepoName = z
-  .string()
-  .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'expected a repository as "owner/name"');
+const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'expected a repository as "owner/name"');
 
 /** Whether `repo` is a repository name as the host config takes one. */
 export function isRepoName(repo: string): boolean {
@@ -73,72 +71,79 @@ const AgentSettings = z.strictObject({ model: ModelName });
  * default: the host config is the ceiling for every repository, so each
  * value in it is written down on purpose (`greenwright init` writes them all).
  */
-export const HostConfigSchema = z.strictObject({
-  version: z.literal(1),
-  github: z.strictObject({
-    app_id: positiveInteger,
-    /** The App's client ID, from the manifest exchange; optional, for Apps made before Greenwright kept it. */
-    client_id: z.string().regex(/^Iv[A-Za-z0-9.-]{2,62}$/, "must be the App's client ID, which starts with Iv").optional(),
-    private_key_path: z.string().min(1),
-  }),
-  limits: z.strictObject({
-    max_tokens_per_issue: positiveInteger,
-    max_cost_usd_per_issue: positiveAmount,
-    max_runtime_minutes: positiveInteger,
-  }),
-  gates: z.strictObject({
-    spec_approval: z.boolean(),
-  }),
-  tdd: z.strictObject({
-    enforce: z.enum(TDD_ENFORCEMENT),
-  }),
-  policy: z.strictObject({
-    protected_paths: z.array(z.string().min(1)),
-  }),
+export const HostConfigSchema = z
+  .strictObject({
+    version: z.literal(1),
+    github: z.strictObject({
+      app_id: positiveInteger,
+      /** The App's client ID, from the manifest exchange; optional, for Apps made before Greenwright kept it. */
+      client_id: z
+        .string()
+        .regex(/^Iv[A-Za-z0-9.-]{2,62}$/, "must be the App's client ID, which starts with Iv")
+        .optional(),
+      private_key_path: z.string().min(1),
+    }),
+    limits: z.strictObject({
+      max_tokens_per_issue: positiveInteger,
+      max_cost_usd_per_issue: positiveAmount,
+      max_runtime_minutes: positiveInteger,
+    }),
+    gates: z.strictObject({
+      spec_approval: z.boolean(),
+    }),
+    tdd: z.strictObject({
+      enforce: z.enum(TDD_ENFORCEMENT),
+    }),
+    policy: z.strictObject({
+      protected_paths: z.array(z.string().min(1)),
+    }),
     /**
-   * The models this machine may use, with their prices. Optional, so a config
-   * written before models existed stays valid; agents cannot run without it.
-   */
-  models: z.record(ModelName, ModelSettings).optional(),
+     * The models this machine may use, with their prices. Optional, so a config
+     * written before models existed stays valid; agents cannot run without it.
+     */
+    models: z.record(ModelName, ModelSettings).optional(),
     /**
-   * The Node.js image both proxies run on (Section 8.4), pinned by digest so
-   * it cannot change under the same name. Needed once every agent has a model.
-   */
-  proxies: z
-    .strictObject({
-      image: z.string().regex(PINNED_IMAGE, "must be an image pinned by digest, such as docker.io/library/node@sha256:<64 hexadecimal digits>"),
-    })
-    .optional(),
-  /** Which model each agent uses; every model named here must be in `models`. */
-  agents: z.strictObject(Object.fromEntries(AGENTS.map((agent) => [agent, AgentSettings.optional()])) as Record<AgentName, z.ZodOptional<typeof AgentSettings>>).optional(),
-  repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
-    // GitHub ignores case in repository names. Two entries that differ only in
-    // case would make it unclear which settings apply, so that is an error.
-    const seen = new Set<string>();
-    for (const name of Object.keys(repos)) {
-      const key = name.toLowerCase();
-      if (seen.has(key)) {
+     * The Node.js image both proxies run on (Section 8.4), pinned by digest so
+     * it cannot change under the same name. Needed once every agent has a model.
+     */
+    proxies: z
+      .strictObject({
+        image: z.string().regex(PINNED_IMAGE, "must be an image pinned by digest, such as docker.io/library/node@sha256:<64 hexadecimal digits>"),
+      })
+      .optional(),
+    /** Which model each agent uses; every model named here must be in `models`. */
+    agents: z
+      .strictObject(Object.fromEntries(AGENTS.map((agent) => [agent, AgentSettings.optional()])) as Record<AgentName, z.ZodOptional<typeof AgentSettings>>)
+      .optional(),
+    repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
+      // GitHub ignores case in repository names. Two entries that differ only in
+      // case would make it unclear which settings apply, so that is an error.
+      const seen = new Set<string>();
+      for (const name of Object.keys(repos)) {
+        const key = name.toLowerCase();
+        if (seen.has(key)) {
+          context.addIssue({
+            code: "custom",
+            path: [name],
+            message: `"${name}" is listed twice (GitHub repository names ignore case)`,
+          });
+        }
+        seen.add(key);
+      }
+    }),
+  })
+  .superRefine((config, context) => {
+    // An agent can only use a model the host has prices for.
+    for (const [agent, settings] of Object.entries(config.agents ?? {})) {
+      if (settings !== undefined && !Object.hasOwn(config.models ?? {}, settings.model)) {
         context.addIssue({
           code: "custom",
-          path: [name],
-          message: `"${name}" is listed twice (GitHub repository names ignore case)`,
+          path: ["agents", agent, "model"],
+          message: `the model ${settings.model} is not in the models section`,
         });
       }
-      seen.add(key);
     }
-  }),
-}).superRefine((config, context) => {
-  // An agent can only use a model the host has prices for.
-  for (const [agent, settings] of Object.entries(config.agents ?? {})) {
-    if (settings !== undefined && !Object.hasOwn(config.models ?? {}, settings.model)) {
-      context.addIssue({
-        code: "custom",
-        path: ["agents", agent, "model"],
-        message: `the model ${settings.model} is not in the models section`,
-      });
-    }
-  }
-});
+  });
 
 /** The TypeScript type of a valid host config, derived from the schema. */
 export type HostConfig = z.infer<typeof HostConfigSchema>;
@@ -153,7 +158,6 @@ export function parseHostConfig(text: string): ConfigResult<HostConfig> {
   return parseYamlWith(HostConfigSchema, text);
 }
 
-
 /**
  * The host's limits for one repository, as the starting point for mergeLimits.
  * Returns undefined for a repository the host does not list: Greenwright then
@@ -162,7 +166,7 @@ export function parseHostConfig(text: string): ConfigResult<HostConfig> {
  * Stub: lists no repository at all.
  */
 export function hostLimitsFor(config: HostConfig, repo: string): Limits | undefined {
-    // GitHub treats "Acme/Shop" and "acme/shop" as the same repository, so the
+  // GitHub treats "Acme/Shop" and "acme/shop" as the same repository, so the
   // lookup ignores case. Object.entries only lists the object's own keys, so
   // names like "constructor" or "__proto__" can never match something inherited.
   const wanted = repo.toLowerCase();
@@ -181,7 +185,6 @@ export function hostLimitsFor(config: HostConfig, repo: string): Limits | undefi
     protectedPaths: config.policy.protected_paths,
   };
 }
-
 
 /** A model's prices, in the shape the model proxy counts with. */
 export interface ModelPriceTable {
@@ -258,11 +261,13 @@ export function agentModel(config: HostConfig, agent: AgentName, allowedProvider
     return { ok: false, errors: [{ path, message: `the model ${model} is not in the models section` }] };
   }
   if (!allowedProviders.includes(settings.provider)) {
-    return { ok: false, errors: [{ path, message: `the ${agent} agent's model ${model} is served by ${settings.provider}, which this repository does not allow` }] };
+    return {
+      ok: false,
+      errors: [{ path, message: `the ${agent} agent's model ${model} is served by ${settings.provider}, which this repository does not allow` }],
+    };
   }
   return { ok: true, value: { model, provider: settings.provider } };
 }
-
 
 /**
  * Whether every agent has a model: then watch runs the agents through the

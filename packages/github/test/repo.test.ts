@@ -10,10 +10,7 @@ describe("parseRepo", () => {
     expect(parseRepo(text)).toEqual({ ok: true, value: repo });
   });
 
-  it.each(["shop", "acme/", "/shop", "acme/shop/issues", "acme/..", "acme/.", "-acme/shop", "acme/sh op", "acme/shop?x=1"])(
-    "refuses %j",
-    (text) => {
-      expect(parseRepo(text)).toMatchObject({ ok: false });
-    },
-  );
+  it.each(["shop", "acme/", "/shop", "acme/shop/issues", "acme/..", "acme/.", "-acme/shop", "acme/sh op", "acme/shop?x=1"])("refuses %j", (text) => {
+    expect(parseRepo(text)).toMatchObject({ ok: false });
+  });
 });

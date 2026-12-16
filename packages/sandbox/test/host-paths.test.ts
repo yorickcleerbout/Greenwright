@@ -15,7 +15,9 @@ describe("runtimePath", () => {
   });
 
   it("keeps the folder names Windows gives users and short paths: spaces, accents and ~", () => {
-    expect(runtimePath("C:\\Users\\Jan Peeters\\AppData\\Local\\Temp\\greenwright-x", "win32")).toMatchObject({ value: "/mnt/c/Users/Jan Peeters/AppData/Local/Temp/greenwright-x" });
+    expect(runtimePath("C:\\Users\\Jan Peeters\\AppData\\Local\\Temp\\greenwright-x", "win32")).toMatchObject({
+      value: "/mnt/c/Users/Jan Peeters/AppData/Local/Temp/greenwright-x",
+    });
     expect(runtimePath("C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\g", "win32")).toMatchObject({ value: "/mnt/c/Users/RUNNER~1/AppData/Local/Temp/g" });
     expect(runtimePath("C:\\Users\\Zoë\\work", "win32")).toMatchObject({ value: "/mnt/c/Users/Zoë/work" });
   });
@@ -23,10 +25,10 @@ describe("runtimePath", () => {
   it.each([
     ["a network share", "\\\\fileserver\\share\\repo"],
     ["a relative path", "repo\\src"],
-    ["a \"..\" segment", "C:\\Users\\Yoric\\..\\Administrator"],
+    ['a ".." segment', "C:\\Users\\Yoric\\..\\Administrator"],
     ["an empty folder name", "C:\\Users\\\\Yoric"],
     ["a comma, which would end the --mount option", "C:\\Users\\Yoric\\a,target=\\etc"],
-    ["a double quote", "C:\\Users\\Yoric\\\"x"],
+    ["a double quote", 'C:\\Users\\Yoric\\"x'],
   ])("refuses %s on Windows", (_description, path) => {
     expect(runtimePath(path, "win32")).toMatchObject({ ok: false });
   });

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { parsePlanAnswer } from "../src/index.js";
 
 /** A Messages response with `text` as its answer. */
-const answer = (text: string, stop_reason: string | null = "end_turn") => ({ type: "message", role: "assistant", stop_reason, content: [{ type: "text", text }] });
+const answer = (text: string, stop_reason: string | null = "end_turn") => ({
+  type: "message",
+  role: "assistant",
+  stop_reason,
+  content: [{ type: "text", text }],
+});
 
 const PLAN = {
   tests: [

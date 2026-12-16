@@ -22,9 +22,7 @@ describe("listLabelledIssues", () => {
     const { fetchImpl, calls } = fakeFetch(200, []);
     await listLabelledIssues("token-for-tests", SHOP, "wright", undefined, fetchImpl);
 
-    expect(calls[0]?.url).toBe(
-      "https://api.github.com/repos/acme/shop/issues?labels=wright&state=open&sort=created&direction=asc&per_page=100",
-    );
+    expect(calls[0]?.url).toBe("https://api.github.com/repos/acme/shop/issues?labels=wright&state=open&sort=created&direction=asc&per_page=100");
     expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer token-for-tests");
   });
 

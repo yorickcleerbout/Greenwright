@@ -11,7 +11,9 @@ describe("describeModelFailure", () => {
   });
 
   it("gives the model proxy's own reason for refusing a request, which is Greenwright's own text", () => {
-    expect(describeModelFailure(429, proxy("the run's budget of 10 USD is spent"))).toBe("the model proxy refused the request: the run's budget of 10 USD is spent");
+    expect(describeModelFailure(429, proxy("the run's budget of 10 USD is spent"))).toBe(
+      "the model proxy refused the request: the run's budget of 10 USD is spent",
+    );
     expect(describeModelFailure(429, proxy("the run has 9000 tokens left, fewer than max_tokens 32000"))).toBe(
       "the model proxy refused the request: the run has 9000 tokens left, fewer than max_tokens 32000",
     );

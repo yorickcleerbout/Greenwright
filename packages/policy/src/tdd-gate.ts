@@ -309,17 +309,28 @@ export function checkPhaseRun(phase: TddPhase, run: PhaseRun, context: PhaseRunC
 }
 
 /** The tests that passed in `before` and are not in `tests` any more (`gone`), or skipped now, each with the problem it is. */
-function stoppedTests(tests: readonly TddTest[], before: readonly TddTest[] | undefined): { readonly name: string; readonly gone: boolean; readonly problem: string }[] {
+function stoppedTests(
+  tests: readonly TddTest[],
+  before: readonly TddTest[] | undefined,
+): { readonly name: string; readonly gone: boolean; readonly problem: string }[] {
   const now = new Map(tests.map((test) => [test.name, test.outcome]));
   return (before ?? [])
     .filter((test) => test.outcome === "passed")
     .flatMap((test): { readonly name: string; readonly gone: boolean; readonly problem: string }[] => {
       const outcome = now.get(test.name);
       if (outcome === undefined) {
-        return [{ name: test.name, gone: true, problem: `${test.name} passed before this commit and is not in the run any more: a commit may not stop a test from running` }];
+        return [
+          {
+            name: test.name,
+            gone: true,
+            problem: `${test.name} passed before this commit and is not in the run any more: a commit may not stop a test from running`,
+          },
+        ];
       }
       if (outcome === "skipped") {
-        return [{ name: test.name, gone: false, problem: `${test.name} passed before this commit and is skipped now: a commit may not stop a test from running` }];
+        return [
+          { name: test.name, gone: false, problem: `${test.name} passed before this commit and is skipped now: a commit may not stop a test from running` },
+        ];
       }
       return [];
     });

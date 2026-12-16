@@ -37,7 +37,7 @@ describe("specRequest", () => {
     expect(SPEC_SYSTEM).not.toContain("SAVE10");
     expect(data).not.toHaveProperty("revision");
   });
-  
+
   it("hands over a maintainer's revise notes and the spec they revise as data too", () => {
     const revision = { notes: "Split AC2 in two.", previous: "# Discount codes\n" };
     const last = specRequest(ISSUE, "claude-sonnet-5-5", revision).messages[0].content.split("\n").at(-1) ?? "";

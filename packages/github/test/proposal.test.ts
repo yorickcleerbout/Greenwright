@@ -83,7 +83,10 @@ describe("proposeFile", () => {
   });
 
   it("reports GitHub's refusal to add the file", async () => {
-    const github = fakeGitHub({ ...FRESH, [`PUT ${API}/contents/.greenwright/config.yml`]: { status: 403, body: { message: "Resource not accessible by integration" } } });
+    const github = fakeGitHub({
+      ...FRESH,
+      [`PUT ${API}/contents/.greenwright/config.yml`]: { status: 403, body: { message: "Resource not accessible by integration" } },
+    });
     expect(await proposeFile("token", SHOP, PROPOSAL, github.fetchImpl)).toMatchObject({
       ok: false,
       error: expect.stringContaining("HTTP 403"),

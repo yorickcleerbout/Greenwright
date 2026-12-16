@@ -85,7 +85,6 @@ describe("createTokenStore", () => {
     });
   });
 
-  
   it("asks GitHub once when two callers want the same token at the same moment", async () => {
     const github = fakeGitHub();
     const store = createTokenStore(github.mint, github.now);

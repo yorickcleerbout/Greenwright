@@ -23,7 +23,11 @@ describe("readPages", () => {
     const read = await readPages(list.fetchImpl, REQUEST);
     expect(read).toEqual({ ok: true, value: { status: 200, items: Array.from({ length: 250 }, (_, index) => index + 1), etag: '"page-1"' } });
     // The first page without a page number, as GitHub's default: the same request as before paging.
-    expect(list.asked.map((ask) => [ask.page, ask.perPage])).toEqual([[null, "100"], ["2", "100"], ["3", "100"]]);
+    expect(list.asked.map((ask) => [ask.page, ask.perPage])).toEqual([
+      [null, "100"],
+      ["2", "100"],
+      ["3", "100"],
+    ]);
   });
 
   it("reads one more page after a full last one, to be sure it was the last", async () => {
@@ -50,7 +54,10 @@ describe("readPages", () => {
 
   it("refuses a list longer than ten pages rather than read a part of it as the whole", async () => {
     const huge = listOf(1001);
-    expect(await readPages(huge.fetchImpl, REQUEST)).toEqual({ ok: false, error: "GitHub's list at /repos/acme/shop/issues/7/comments has more than 1000 items" });
+    expect(await readPages(huge.fetchImpl, REQUEST)).toEqual({
+      ok: false,
+      error: "GitHub's list at /repos/acme/shop/issues/7/comments has more than 1000 items",
+    });
     expect(huge.asked).toHaveLength(MAX_PAGES);
   });
 

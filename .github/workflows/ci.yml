@@ -50,6 +50,11 @@ jobs:
       - name: Type-check
         run: pnpm typecheck
 
+      # The code style: Prettier's, with .prettierrc.json (CONTRIBUTING.md).
+      - name: Check the code's format
+        if: matrix.node == '24'
+        run: pnpm format:check
+
       - name: Test
         if: matrix.node != '24'
         run: pnpm test

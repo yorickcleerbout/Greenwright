@@ -8,7 +8,15 @@ const USER = "S-1-5-21-1004336348-1177238915-682003330-1001";
 const PATH = "C:\\Users\\Yoric\\.greenwright\\app.pem";
 
 /** A report as the script prints it, for a list that inherits from its folder (a new file). */
-const INHERITED = JSON.stringify({ user: USER, owner: USER, protected: false, rules: [{ sid: USER, type: "Allow" }, { sid: "S-1-5-32-545", type: "Allow" }] });
+const INHERITED = JSON.stringify({
+  user: USER,
+  owner: USER,
+  protected: false,
+  rules: [
+    { sid: USER, type: "Allow" },
+    { sid: "S-1-5-32-545", type: "Allow" },
+  ],
+});
 const PRIVATE = JSON.stringify({ user: USER, owner: USER, protected: true, rules: [{ sid: USER, type: "Allow" }] });
 
 /** A fake Windows: PowerShell answers with `reports` in turn, icacls with `icaclsExit`. Records every call. */
@@ -37,7 +45,7 @@ describe("readAcl", () => {
     expect(JSON.stringify(call?.args)).not.toContain("Yoric");
   });
 
-    it("encodes the script as UTF-16LE in base64, as PowerShell expects", () => {
+  it("encodes the script as UTF-16LE in base64, as PowerShell expects", () => {
     expect(Buffer.from(encodeCommand(ACL_SCRIPT), "base64").toString("utf16le")).toBe(ACL_SCRIPT);
     expect(ACL_SCRIPT).toContain("$env:GREENWRIGHT_ACL_PATH");
   });

@@ -111,6 +111,6 @@ export type RepoConfig = z.infer<typeof RepoConfigSchema>;
  * Reads the text of .greenwright/config.yml and validates it.
  * Never throws: every outcome is a ConfigResult.
  */
-   export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
-     return parseYamlWith(RepoConfigSchema, text);
-   }
+export function parseRepoConfig(text: string): ConfigResult<RepoConfig> {
+  return parseYamlWith(RepoConfigSchema, text);
+}

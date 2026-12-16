@@ -13,13 +13,26 @@ describe("planRequest", () => {
   });
 
   it("asks for a test list with failure signatures tied to the criteria, and says what to answer with", () => {
-    for (const text of ["AGENTS.md", "red-green-refactor", "AC1", "failure", "tests", "files", "risks", "dependencies", "exempt", "bootstrap", "estimate", "untrusted"]) {
+    for (const text of [
+      "AGENTS.md",
+      "red-green-refactor",
+      "AC1",
+      "failure",
+      "tests",
+      "files",
+      "risks",
+      "dependencies",
+      "exempt",
+      "bootstrap",
+      "estimate",
+      "untrusted",
+    ]) {
       expect(PLAN_SYSTEM).toContain(text);
     }
   });
 
   it("asks only for new tests the builder writes: the existing suite is checked on every commit anyway", () => {
-    expect(PLAN_SYSTEM).toContain("Every test is a new automated test that fails before the change; never list \"the existing tests still pass\"");
+    expect(PLAN_SYSTEM).toContain('Every test is a new automated test that fails before the change; never list "the existing tests still pass"');
     expect(PLAN_SYSTEM).toContain("or running the suite as a test: the verifier checks that on every commit.");
   });
 

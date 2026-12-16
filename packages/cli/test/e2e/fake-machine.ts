@@ -136,7 +136,9 @@ async function runChecks(workspace: string): Promise<{ xml: string; failed: bool
         cases.push(`<testcase classname="${classname}" name="${name}"/>`);
       } else {
         failed = true;
-        cases.push(`<testcase classname="${classname}" name="${name}"><failure type="AssertionError" message="expected ${path} to contain ${needle}"/></testcase>`);
+        cases.push(
+          `<testcase classname="${classname}" name="${name}"><failure type="AssertionError" message="expected ${path} to contain ${needle}"/></testcase>`,
+        );
       }
     }
   }

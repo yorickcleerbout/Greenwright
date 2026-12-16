@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "format": "prettier --write \"**/*.{ts,mjs,js}\"",
+    "format:check": "prettier --check \"**/*.{ts,mjs,js}\"",
     "typecheck": "pnpm -r --parallel typecheck",
     "greenwright": "tsx packages/cli/src/main.ts",
     "docs:config": "tsx scripts/write-config-reference.ts",
@@ -19,6 +21,7 @@
     "@types/node": "24.19.4",
     "@vitest/coverage-v8": "4.1.12",
     "fast-check": "4.11.0",
+    "prettier": "3.10.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vitest": "4.1.12"

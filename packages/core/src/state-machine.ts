@@ -48,9 +48,7 @@ export type IssueEvent =
   | { readonly type: "run.failed"; readonly reason: string };
 
 /** The new state, or why the event does not apply to the current state. */
-export type Transition =
-  | { readonly ok: true; readonly state: IssueState }
-  | { readonly ok: false; readonly error: string };
+export type Transition = { readonly ok: true; readonly state: IssueState } | { readonly ok: false; readonly error: string };
 
 /** States after which nothing more happens: the run is over. */
 const FINISHED: ReadonlySet<IssueState["kind"]> = new Set(["merged", "declined", "cancelled"]);
@@ -83,9 +81,7 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       break;
     case "spec-and-plan":
       if (event.type === "spec.ready") {
-        return event.needsApproval
-          ? to({ kind: "awaiting-spec-approval", specHash: event.specHash })
-          : to({ kind: "build", specHash: event.specHash });
+        return event.needsApproval ? to({ kind: "awaiting-spec-approval", specHash: event.specHash }) : to({ kind: "build", specHash: event.specHash });
       }
       break;
     case "awaiting-spec-approval":

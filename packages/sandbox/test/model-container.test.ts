@@ -62,12 +62,14 @@ describe("modelProxyArgs", () => {
 });
 
 describe("startModelProxy", () => {
-    it("shares its scripts from Windows through Podman's machine", async () => {
+  it("shares its scripts from Windows through Podman's machine", async () => {
     const { run, calls } = fakeRuntime();
     await startModelProxy({ command: "podman", platform: "win32" }, run, { ...REQUEST, scripts: "C:\\Users\\Yoric\\AppData\\Local\\Temp\\greenwright-model" });
-    expect(calls.find((call) => call.startsWith("run "))).toContain("type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-model,target=/proxy,readonly");
+    expect(calls.find((call) => call.startsWith("run "))).toContain(
+      "type=bind,source=/mnt/c/Users/Yoric/AppData/Local/Temp/greenwright-model,target=/proxy,readonly",
+    );
   });
-  
+
   it("replaces any earlier proxy and its secrets, connects it to greenwright-model, and finds both of its endpoints", async () => {
     const { run, calls, inputs } = fakeRuntime();
     expect(await startModelProxy({ command: "podman" }, run, REQUEST)).toEqual({
@@ -111,7 +113,9 @@ describe("startModelProxy", () => {
       "secret create greenwright-anthropic-key-a1b2c3d4e5 -",
       "secret rm greenwright-admin-secret-a1b2c3d4e5",
       "secret create greenwright-admin-secret-a1b2c3d4e5 -",
-      expect.stringMatching(/^run --detach --name greenwright-model-proxy-a1b2c3d4e5 .*--secret greenwright-anthropic-key-a1b2c3d4e5,type=env,target=GREENWRIGHT_ANTHROPIC_KEY /),
+      expect.stringMatching(
+        /^run --detach --name greenwright-model-proxy-a1b2c3d4e5 .*--secret greenwright-anthropic-key-a1b2c3d4e5,type=env,target=GREENWRIGHT_ANTHROPIC_KEY /,
+      ),
       "network connect greenwright-model greenwright-model-proxy-a1b2c3d4e5",
       expect.stringMatching(/ greenwright-model-proxy-a1b2c3d4e5$/),
       "port greenwright-model-proxy-a1b2c3d4e5 8081/tcp",
@@ -119,7 +123,11 @@ describe("startModelProxy", () => {
 
     const stopped = fakeRuntime();
     await stopModelProxy({ command: "podman" }, stopped.run, "a1b2c3d4e5");
-    expect(stopped.calls).toEqual(["rm --force greenwright-model-proxy-a1b2c3d4e5", "secret rm greenwright-anthropic-key-a1b2c3d4e5", "secret rm greenwright-admin-secret-a1b2c3d4e5"]);
+    expect(stopped.calls).toEqual([
+      "rm --force greenwright-model-proxy-a1b2c3d4e5",
+      "secret rm greenwright-anthropic-key-a1b2c3d4e5",
+      "secret rm greenwright-admin-secret-a1b2c3d4e5",
+    ]);
 
     // A name that could reach another container, or none, is refused before anything runs.
     for (const instance of ["", "../x", "A1B2", "a".repeat(17), "a b"]) {

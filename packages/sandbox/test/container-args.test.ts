@@ -56,7 +56,15 @@ describe("containerArgs", () => {
       profile === "install"
         ? { profile, name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps" }
         : profile === "verifier"
-          ? { profile, name: "greenwright-verify-1", image: IMAGE, command: ["npm", "test"], workspace: "/srv/ws", dependencies: "/srv/deps", outputs: "/srv/out" }
+          ? {
+              profile,
+              name: "greenwright-verify-1",
+              image: IMAGE,
+              command: ["npm", "test"],
+              workspace: "/srv/ws",
+              dependencies: "/srv/deps",
+              outputs: "/srv/out",
+            }
           : BUILDER;
     expect(valueOf(argsOf(request), "--network")).toBe(network);
   });
@@ -150,7 +158,11 @@ describe("containerArgs", () => {
     it.each([
       ["a baseline without an outputs folder", { profile: "baseline", dependencies: "/srv/deps" }, "the baseline profile needs the outputs"],
       ["an outputs folder for a profile that has none", { outputs: "/srv/out" }, "the builder profile does not mount the outputs"],
-      ["an outputs path with a comma", { profile: "baseline", dependencies: "/srv/deps", outputs: "/srv/out,readonly=false" }, "the baseline profile needs the outputs"],
+      [
+        "an outputs path with a comma",
+        { profile: "baseline", dependencies: "/srv/deps", outputs: "/srv/out,readonly=false" },
+        "the baseline profile needs the outputs",
+      ],
     ])("refuses %s", (_description, change, error) => {
       const attempt = { ...BUILDER, workspace: "/srv/ws", ...change } as SandboxRequest;
       expect(containerArgs(attempt)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
@@ -158,7 +170,14 @@ describe("containerArgs", () => {
 
     it("refuses to mount a workspace into a profile that has none", () => {
       expect(
-        containerArgs({ profile: "install", name: "greenwright-install-1", image: IMAGE, command: ["npm", "ci"], dependencies: "/srv/deps", workspace: "/srv/ws" }),
+        containerArgs({
+          profile: "install",
+          name: "greenwright-install-1",
+          image: IMAGE,
+          command: ["npm", "ci"],
+          dependencies: "/srv/deps",
+          workspace: "/srv/ws",
+        }),
       ).toMatchObject({ ok: false, error: "the install profile does not mount the workspace" });
     });
   });

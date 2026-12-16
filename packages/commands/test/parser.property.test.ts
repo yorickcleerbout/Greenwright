@@ -8,9 +8,9 @@ const SPEC_HASH = /^[0-9a-f]{12,64}$/;
 const commentLine = fc.oneof(
   fc.string({ unit: "binary", maxLength: 80 }),
   fc.constantFrom("```", "~~~", "````", "```ts", "> quoted", "    indented", ""),
-  fc.constantFrom("retry", "cancel", "status", "approve", "revise", "deploy").chain((name) =>
-    fc.string({ unit: "binary", maxLength: 40 }).map((rest) => `/wright ${name} ${rest}`),
-  ),
+  fc
+    .constantFrom("retry", "cancel", "status", "approve", "revise", "deploy")
+    .chain((name) => fc.string({ unit: "binary", maxLength: 40 }).map((rest) => `/wright ${name} ${rest}`)),
 );
 
 /** A whole comment made of such lines, joined with a mix of line endings. */
@@ -58,9 +58,7 @@ describe("parseCommand properties", () => {
     const command: fc.Arbitrary<Command> = fc.oneof(
       fc.constantFrom<Command>({ name: "retry" }, { name: "cancel" }, { name: "status" }),
       fc.stringMatching(SPEC_HASH).map((specHash): Command => ({ name: "approve", specHash })),
-      fc
-        .array(sentence, { minLength: 1, maxLength: 5 })
-        .map((lines): Command => ({ name: "revise", notes: lines.join("\n") })),
+      fc.array(sentence, { minLength: 1, maxLength: 5 }).map((lines): Command => ({ name: "revise", notes: lines.join("\n") })),
     );
     const render = (c: Command): string => {
       switch (c.name) {
@@ -85,16 +83,14 @@ describe("parseCommand properties", () => {
     // Letters mixed with characters that are easy to get wrong: tabs,
     // non-breaking spaces, zero-width spaces and Unicode line separators.
     const tricky = fc.constantFrom(" ", "\t", "\u00a0", "\u200b", "\u2028", "\u2029", "\u0085");
-    const args = fc
-    .array(fc.oneof(fc.constantFrom("a", "b", "1", "f"), tricky), { maxLength: 20 })
-    .map((chars) => chars.join(""));
+    const args = fc.array(fc.oneof(fc.constantFrom("a", "b", "1", "f"), tricky), { maxLength: 20 }).map((chars) => chars.join(""));
     const name = fc.constantFrom("retry", "cancel", "status", "approve", "revise");
 
     fc.assert(
-    fc.property(name, args, (commandName, rest) => {
+      fc.property(name, args, (commandName, rest) => {
         const result = parseCommand(`/wright ${commandName} ${rest}`);
         expect(result).not.toMatchObject({ ok: false, error: { reason: "unknown-command" } });
-    }),
+      }),
     );
   });
 });

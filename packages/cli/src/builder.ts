@@ -17,8 +17,7 @@ export interface BuiltPhase {
 
 /** The phase, or why it cannot be committed; `problems` lists what the diff policy found, for the builder's next attempt. */
 export type BuildOutcome =
-  | { readonly ok: true; readonly value: BuiltPhase }
-  | { readonly ok: false; readonly error: string; readonly problems?: readonly string[] };
+  { readonly ok: true; readonly value: BuiltPhase } | { readonly ok: false; readonly error: string; readonly problems?: readonly string[] };
 
 /**
  * More room than the planner: the builder reads the code, writes it, and

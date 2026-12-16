@@ -13,14 +13,7 @@ import {
   readHostConfig,
   readPrivateKey,
 } from "@greenwright/config";
-import {
-  createAppMinter,
-  createTokenStore,
-  getDefaultBranch,
-  proposeFile,
-  readRepoFile,
-  type RepoRef,
-} from "@greenwright/github";
+import { createAppMinter, createTokenStore, getDefaultBranch, proposeFile, readRepoFile, type RepoRef } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
 
 /** Where a repository keeps its Greenwright settings (Section 9.2). */
@@ -129,7 +122,7 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
       : `✓ ${CONFIG_PATH} is already proposed in pull request #${proposed.value.number}: ${proposed.value.url}`,
   );
   print(`  Review and merge it, then run greenwright repo add ${fullName} again to check it.`);
-    return listOnThisHost();
+  return listOnThisHost();
 
   /** Lists the repository in the host config, unless it is listed already; returns the exit code. */
   async function listOnThisHost(): Promise<number> {

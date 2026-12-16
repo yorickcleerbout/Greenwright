@@ -1,0 +1,4 @@
+# Built and generated output; never formatted by hand.
+dist/
+coverage/
+.greenwright-out/

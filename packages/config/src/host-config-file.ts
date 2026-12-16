@@ -67,7 +67,7 @@ export function renderHostConfig(settings: { readonly appId: number; readonly cl
     "",
     "# Once every agent has a model, watch runs the model proxy and the egress proxy",
     "# on this Node.js image, pinned by digest (podman image inspect --format",
-    "# \"{{.Digest}}\" docker.io/library/node:24-alpine). For example:",
+    '# "{{.Digest}}" docker.io/library/node:24-alpine). For example:',
     "#",
     "# proxies:",
     "#   image: docker.io/library/node@sha256:<the 64 hexadecimal digits>",
@@ -84,11 +84,7 @@ export function renderHostConfig(settings: { readonly appId: number; readonly cl
  * Saves a first host config, for `greenwright init`. Never replaces an
  * existing one. Never throws: every outcome is a ConfigResult with the path.
  */
-export async function writeNewHostConfig(
-  configuredPath: string,
-  text: string,
-  options: { readonly home?: string } = {},
-): Promise<ConfigResult<string>> {
+export async function writeNewHostConfig(configuredPath: string, text: string, options: { readonly home?: string } = {}): Promise<ConfigResult<string>> {
   const path = resolveHomePath(configuredPath, options.home ?? homedir());
   if (path === undefined) {
     return { ok: false, errors: [{ path: "", message: `"${configuredPath}" must be an absolute path or start with ~/` }] };
@@ -119,7 +115,6 @@ export function privateKeyPathFrom(env: Readonly<Record<string, string | undefin
   // An empty variable counts as unset: `VAR= greenwright ...` is a common way to clear one.
   return override !== undefined && override !== "" ? override : configured;
 }
-
 
 /** Reads and validates the host config file. Never throws. */
 export async function readHostConfig(

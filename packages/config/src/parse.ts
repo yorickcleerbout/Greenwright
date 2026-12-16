@@ -11,10 +11,7 @@ export const MAX_CONFIG_LENGTH = 65_536;
  * on YAML errors, no aliases, and every problem reported with its path.
  * Never throws: every outcome is a ConfigResult.
  */
-export function parseYamlWith<Schema extends z.ZodType>(
-  schema: Schema,
-  text: string,
-): ConfigResult<z.output<Schema>> {
+export function parseYamlWith<Schema extends z.ZodType>(schema: Schema, text: string): ConfigResult<z.output<Schema>> {
   // Check the size before doing any work on the text.
   if (text.length > MAX_CONFIG_LENGTH) {
     return {

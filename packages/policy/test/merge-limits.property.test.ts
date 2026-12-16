@@ -51,9 +51,7 @@ describe("mergeLimits properties", () => {
         if (host.specApproval) {
           expect(limits.specApproval).toBe(true);
         }
-        expect(TDD_ENFORCEMENT.indexOf(limits.tddEnforce)).toBeGreaterThanOrEqual(
-          TDD_ENFORCEMENT.indexOf(host.tddEnforce),
-        );
+        expect(TDD_ENFORCEMENT.indexOf(limits.tddEnforce)).toBeGreaterThanOrEqual(TDD_ENFORCEMENT.indexOf(host.tddEnforce));
         expect(limits.allowedProviders.every((p) => host.allowedProviders.includes(p))).toBe(true);
         expect(host.protectedPaths.every((p) => limits.protectedPaths.includes(p))).toBe(true);
       }),

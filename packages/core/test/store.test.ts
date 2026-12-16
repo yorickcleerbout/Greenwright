@@ -407,7 +407,7 @@ describe("openStore", () => {
     });
   });
 
-    describe("usage", () => {
+  describe("usage", () => {
     it("adds what each agent run used to the issue's total", async () => {
       const store = await mustOpen(":memory:");
       store.track(SHOP_7);

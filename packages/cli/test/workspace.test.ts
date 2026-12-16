@@ -60,7 +60,6 @@ describe("prepareWorkspace", () => {
     expect(clone?.env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0", GIT_LFS_SKIP_SMUDGE: "1" });
   });
 
-  
   it("gives git an empty file of its own as its global configuration, on every system", async () => {
     const git = fakeGit();
     await prepareWorkspace({ run: git.run, home, randomId: () => "00000001" }, REQUEST);
@@ -101,7 +100,18 @@ describe("prepareWorkspace", () => {
     /** A repository with one commit, as a bare remote; returns its file:// address and the commit. */
     async function remoteRepository(): Promise<{ url: string; commit: string }> {
       const source = join(home, "source");
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: source, env: { ...process.env, GIT_CONFIG_GLOBAL: "", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+      const git = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd: source,
+          env: {
+            ...process.env,
+            GIT_CONFIG_GLOBAL: "",
+            GIT_AUTHOR_NAME: "t",
+            GIT_AUTHOR_EMAIL: "t@example.com",
+            GIT_COMMITTER_NAME: "t",
+            GIT_COMMITTER_EMAIL: "t@example.com",
+          },
+        });
       execFileSync("git", ["init", "--quiet", source]);
       await writeFile(join(source, "package.json"), '{ "name": "shop" }\n');
       git("add", ".");
@@ -115,7 +125,7 @@ describe("prepareWorkspace", () => {
       const remote = await remoteRepository();
       const prepared = await prepareWorkspace({ run: runProcess, home, remoteUrl: () => remote.url, protocols: ["file"] }, REQUEST);
 
-        // The error first, so a failing clone says why.
+      // The error first, so a failing clone says why.
       expect(prepared.ok ? "" : prepared.error).toBe("");
       expect(prepared).toMatchObject({ ok: true, value: { commit: remote.commit } });
       if (!prepared.ok) return;
@@ -130,12 +140,26 @@ describe("prepareWorkspace", () => {
     it("checks out exactly the commit it is given, when one is, even after the branch has moved on", async () => {
       const remote = await remoteRepository();
       const source = join(home, "source");
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: source, env: { ...process.env, GIT_CONFIG_GLOBAL: "", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } });
+      const git = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd: source,
+          env: {
+            ...process.env,
+            GIT_CONFIG_GLOBAL: "",
+            GIT_AUTHOR_NAME: "t",
+            GIT_AUTHOR_EMAIL: "t@example.com",
+            GIT_COMMITTER_NAME: "t",
+            GIT_COMMITTER_EMAIL: "t@example.com",
+          },
+        });
       await writeFile(join(source, "package.json"), '{ "name": "shop", "version": "2.0.0" }\n');
       git("commit", "--quiet", "-am", "second");
       git("push", "--quiet", join(home, "remote.git"), "HEAD");
 
-      const prepared = await prepareWorkspace({ run: runProcess, home, remoteUrl: () => remote.url, protocols: ["file"] }, { ...REQUEST, commit: remote.commit });
+      const prepared = await prepareWorkspace(
+        { run: runProcess, home, remoteUrl: () => remote.url, protocols: ["file"] },
+        { ...REQUEST, commit: remote.commit },
+      );
       expect(prepared.ok ? "" : prepared.error).toBe("");
       expect(prepared).toMatchObject({ ok: true, value: { commit: remote.commit } });
       if (!prepared.ok) return;

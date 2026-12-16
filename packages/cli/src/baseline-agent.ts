@@ -62,7 +62,10 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
     if (!token.ok) {
       throw new Error(token.error);
     }
-    const prepared = await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token: token.value });
+    const prepared = await prepareWorkspace(
+      { run: deps.run, home: deps.home, ...deps.workspace },
+      { repo: issue.repo, number: issue.number, token: token.value },
+    );
     if (!prepared.ok) {
       throw new Error(prepared.error);
     }
@@ -150,7 +153,9 @@ function describeRed(results: TestResults): string {
  * The repository's config in the clone, or undefined when it has none. Read
  * like every file of the clone: without following a link, and bounded.
  */
-export async function readConfig(workspace: string): Promise<{ readonly ok: true; readonly value: RepoConfig | undefined } | { readonly ok: false; readonly error: string }> {
+export async function readConfig(
+  workspace: string,
+): Promise<{ readonly ok: true; readonly value: RepoConfig | undefined } | { readonly ok: false; readonly error: string }> {
   // A character takes at most four bytes in UTF-8; parseRepoConfig checks the exact length.
   const read = await readRegularFile(join(workspace, CONFIG_FILE), MAX_CONFIG_LENGTH * 4);
   switch (read.kind) {

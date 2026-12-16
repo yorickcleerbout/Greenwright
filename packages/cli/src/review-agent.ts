@@ -53,13 +53,23 @@ export function createReviewAgent(deps: ReviewAgentDeps): Agents["review"] {
     // Only a build of this spec, as the build agent pushes it, is reviewed.
     const run = specHash.slice(0, 12);
     const branch = valueOf(await deps.readBranch(issue.number, base));
-    const built = branch !== undefined && branch.ahead && branch.complete && lastPushedStep(branch.commits.map((commit) => commit.message), run, tests.length) !== undefined;
+    const built =
+      branch !== undefined &&
+      branch.ahead &&
+      branch.complete &&
+      lastPushedStep(
+        branch.commits.map((commit) => commit.message),
+        run,
+        tests.length,
+      ) !== undefined;
     if (branch === undefined || !built) {
       throw new Error(`there is no build of spec ${run} on greenwright/issue-${issue.number} to review`);
     }
 
     const token = valueOf(await deps.readToken());
-    const workspace = valueOf(await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }));
+    const workspace = valueOf(
+      await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }),
+    );
     try {
       await writeBranchFiles(deps.readFiles, workspace.workspace, branch);
       // The reviewers the repository names, from its config at the base (a protected path, so the build cannot change it).

@@ -47,7 +47,12 @@ export function createProxyBroker(options: ProxyBrokerOptions): RunBroker {
       // 9f3a1c2e". The admin server accepts lower-case letters, digits and
       // "-", at most 64 of them; a long repository name is shortened.
       const tail = `-${issue.number}-${randomId()}`;
-      const slug = issue.repo.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, MAX_RUN_ID - tail.length).replace(/-+$/, "");
+      const slug = issue.repo
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, MAX_RUN_ID - tail.length)
+        .replace(/-+$/, "");
       const runId = `${slug === "" ? "run" : slug}${tail}`;
 
       const token = await options.admin.issue({

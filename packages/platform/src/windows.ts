@@ -32,7 +32,7 @@ export const ACL_SCRIPT = [
   "  $path = $env:GREENWRIGHT_ACL_PATH",
   "  if ([System.IO.Directory]::Exists($path)) { $acl = [System.IO.Directory]::GetAccessControl($path) } else { $acl = [System.IO.File]::GetAccessControl($path) }",
   "  $type = [System.Security.Principal.SecurityIdentifier]",
-  "  $rules = @(foreach ($rule in $acl.GetAccessRules($true, $true, $type)) { '{\"sid\":\"' + $rule.IdentityReference.Value + '\",\"type\":\"' + $rule.AccessControlType + '\"}' })",
+  '  $rules = @(foreach ($rule in $acl.GetAccessRules($true, $true, $type)) { \'{"sid":"\' + $rule.IdentityReference.Value + \'","type":"\' + $rule.AccessControlType + \'"}\' })',
   "  $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
   "  $protected = if ($acl.AreAccessRulesProtected) { 'true' } else { 'false' }",
   "  [Console]::Out.Write('{\"user\":\"' + $user + '\",\"owner\":\"' + $acl.GetOwner($type).Value + '\",\"protected\":' + $protected + ',\"rules\":[' + ($rules -join ',') + ']}')",
@@ -54,7 +54,10 @@ const firstLine = (text: string) => text.trim().split(/\r?\n/)[0] ?? "";
  * The access control list of `path`, every account as a SID. Never throws;
  * an answer that is not exactly as expected is an error, never "private".
  */
-export async function readAcl(path: string, exec: Exec = execFileProcess): Promise<{ readonly ok: true; readonly value: AclReport } | { readonly ok: false; readonly message: string }> {
+export async function readAcl(
+  path: string,
+  exec: Exec = execFileProcess,
+): Promise<{ readonly ok: true; readonly value: AclReport } | { readonly ok: false; readonly message: string }> {
   const result = await exec(
     "powershell.exe",
     ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodeCommand(ACL_SCRIPT)],

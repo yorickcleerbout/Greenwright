@@ -23,10 +23,7 @@ describe("registrationUrl", () => {
     });
   });
 
-  it.each(["../../evil", "acme/settings", "", "-acme", "a".repeat(40)])(
-    "refuses %j as an organization name",
-    (name) => {
-      expect(registrationUrl({ kind: "organization", name }, "s3cr3t")).toMatchObject({ ok: false });
-    },
-  );
+  it.each(["../../evil", "acme/settings", "", "-acme", "a".repeat(40)])("refuses %j as an organization name", (name) => {
+    expect(registrationUrl({ kind: "organization", name }, "s3cr3t")).toMatchObject({ ok: false });
+  });
 });

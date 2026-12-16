@@ -22,11 +22,7 @@ let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "greenwright-repo-add-"));
   await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
-  await writeNewHostConfig(
-    "~/.greenwright/config.yml",
-    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }),
-    { home },
-  );
+  await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }), { home });
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
@@ -62,7 +58,10 @@ function fakeGitHub(config: string | undefined, { installed = true } = {}) {
       if (url === "https://api.github.com/app/installations/4242/access_tokens") {
         const permissions = (body as { permissions: Record<string, string> }).permissions;
         return reply(201, {
-          token: `test-token:${Object.entries(permissions).map(([name, level]) => `${name}=${level}`).sort().join(",")}`,
+          token: `test-token:${Object.entries(permissions)
+            .map(([name, level]) => `${name}=${level}`)
+            .sort()
+            .join(",")}`,
           expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
           permissions: { metadata: "read", ...permissions },
           repository_selection: "selected",
@@ -136,7 +135,7 @@ describe("runRepoAdd", () => {
     expect(await runRepoAdd(github.deps, SHOP)).toBe(1);
     expect(github.printed[0]).toContain("not installed on acme/shop");
   });
-  
+
   describe("the host's half of the double opt-in", () => {
     it.each([
       ["a repository that has a valid config", "version: 1\n"],

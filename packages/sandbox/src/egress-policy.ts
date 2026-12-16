@@ -57,7 +57,6 @@ export function isAllowedDestination(destination: Destination, allowlist: readon
   return allowlist.some((allowed) => allowed.toLowerCase().replace(/\.$/, "") === destination.host);
 }
 
-
 /**
  * Addresses that are not on the public internet: this machine, private and
  * shared networks, link-local (including cloud metadata services at

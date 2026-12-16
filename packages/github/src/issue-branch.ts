@@ -51,7 +51,13 @@ const Blob = z.object({ encoding: z.literal("base64"), content: z.string() });
  * The issue's branch, greenwright/issue-<n>, compared with `base`, or
  * undefined when there is none. The token needs contents: read. Never throws.
  */
-export async function readIssueBranch(token: string, repo: RepoRef, issue: number, base: string, fetchImpl: typeof fetch = fetch): Promise<Result<IssueBranch | undefined>> {
+export async function readIssueBranch(
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  base: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<IssueBranch | undefined>> {
   const root = `/repos/${repo.owner}/${repo.name}`;
   const branch = branchFor(issue);
   const ref = await callGitHub(fetchImpl, { method: "GET", path: `${root}/git/ref/heads/${branch}`, token });
@@ -111,7 +117,13 @@ export async function readIssueBranch(token: string, repo: RepoRef, issue: numbe
  * links, no submodules), as UTF-8 text, the way a commit manifest holds
  * them. The token needs contents: read. Never throws.
  */
-export async function readFilesAt(token: string, repo: RepoRef, commit: string, paths: readonly string[], fetchImpl: typeof fetch = fetch): Promise<Result<readonly CommittedFile[]>> {
+export async function readFilesAt(
+  token: string,
+  repo: RepoRef,
+  commit: string,
+  paths: readonly string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<readonly CommittedFile[]>> {
   const root = `/repos/${repo.owner}/${repo.name}`;
   const short = commit.slice(0, 7);
   const read = await callGitHub(fetchImpl, { method: "GET", path: `${root}/git/commits/${commit}`, token });

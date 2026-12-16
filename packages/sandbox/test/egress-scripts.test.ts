@@ -26,7 +26,10 @@ function startProxy(): Promise<{ port: number; lines: string[] }> {
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout?.on("data", (chunk: Buffer) => {
-      for (const line of chunk.toString("utf8").split("\n").filter((entry) => entry !== "")) {
+      for (const line of chunk
+        .toString("utf8")
+        .split("\n")
+        .filter((entry) => entry !== "")) {
         lines.push(line);
         const entry = JSON.parse(line) as { listening?: number };
         if (entry.listening !== undefined) {

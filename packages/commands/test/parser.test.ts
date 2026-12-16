@@ -14,41 +14,41 @@ describe("parseCommand", () => {
       expect(parseCommand(body)).toEqual({ ok: false, error: { reason: "no-command" } });
     });
   });
-  
-  describe("recognises commands without arguments", () => {
-      it.each(["retry", "cancel", "status"] as const)("/wright %s", (name) => {
-          expect(parseCommand(`/wright ${name}`)).toEqual({ ok: true, command: { name } });
-      });
 
-      it("finds the command on any line of a longer comment", () => {
-          const body = "Thanks for the update.\n/wright retry\nLet's see if it works now.";
-          expect(parseCommand(body)).toEqual({ ok: true, command: { name: "retry" } });
-      });
+  describe("recognises commands without arguments", () => {
+    it.each(["retry", "cancel", "status"] as const)("/wright %s", (name) => {
+      expect(parseCommand(`/wright ${name}`)).toEqual({ ok: true, command: { name } });
+    });
+
+    it("finds the command on any line of a longer comment", () => {
+      const body = "Thanks for the update.\n/wright retry\nLet's see if it works now.";
+      expect(parseCommand(body)).toEqual({ ok: true, command: { name: "retry" } });
+    });
   });
 
   describe("reports unknown commands", () => {
-      it("names the unknown command", () => {
-          expect(parseCommand("/wright deploy")).toEqual({
-              ok: false,
-              error: { reason: "unknown-command", name: "deploy" },
-          });
+    it("names the unknown command", () => {
+      expect(parseCommand("/wright deploy")).toEqual({
+        ok: false,
+        error: { reason: "unknown-command", name: "deploy" },
       });
+    });
 
-      it("treats a bare /wright as an unknown, empty command", () => {
-          expect(parseCommand("/wright")).toEqual({
-              ok: false,
-              error: { reason: "unknown-command", name: "" },
-          });
+    it("treats a bare /wright as an unknown, empty command", () => {
+      expect(parseCommand("/wright")).toEqual({
+        ok: false,
+        error: { reason: "unknown-command", name: "" },
       });
+    });
   });
 
   describe("rejects arguments on commands that take none", () => {
-      it.each(["retry", "cancel", "status"] as const)("/wright %s now", (name) => {
-          expect(parseCommand(`/wright ${name} now`)).toMatchObject({
-              ok: false,
-              error: { reason: "invalid-arguments", name },
-          });
+    it.each(["retry", "cancel", "status"] as const)("/wright %s now", (name) => {
+      expect(parseCommand(`/wright ${name} now`)).toMatchObject({
+        ok: false,
+        error: { reason: "invalid-arguments", name },
       });
+    });
   });
 
   describe("/wright approve", () => {
@@ -93,12 +93,7 @@ describe("parseCommand", () => {
     });
 
     it("includes the lines after the command, but not the lines before it", () => {
-      const body = [
-        "Thanks, nearly there.",
-        "/wright revise Two changes:",
-        "- split the second test",
-        "- rename total to subtotal",
-      ].join("\n");
+      const body = ["Thanks, nearly there.", "/wright revise Two changes:", "- split the second test", "- rename total to subtotal"].join("\n");
       expect(parseCommand(body)).toEqual({
         ok: true,
         command: {

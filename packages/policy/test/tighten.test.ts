@@ -10,7 +10,7 @@ describe("tightenMaximum", () => {
     expect(tightenMaximum(100, 40)).toEqual({ value: 40 });
   });
 
-   it("ignores a higher limit and reports it", () => {
+  it("ignores a higher limit and reports it", () => {
     expect(tightenMaximum(100, 250)).toEqual({ value: 100, ignored: 250 });
   });
 

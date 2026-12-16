@@ -31,7 +31,13 @@ export async function writeSpec(
   revision?: { readonly notes: string; readonly previous?: string },
 ): Promise<{ readonly ok: true; readonly value: WrittenSpec } | { readonly ok: false; readonly error: string }> {
   // An answer that cannot be used goes back to the model with the reason.
-  const ran = await runUntilUsable(deps, { profile: "spec-writer", workspace, limits: SPEC_LIMITS }, access, specRequest(issue, model, revision), parseSpecAnswer);
+  const ran = await runUntilUsable(
+    deps,
+    { profile: "spec-writer", workspace, limits: SPEC_LIMITS },
+    access,
+    specRequest(issue, model, revision),
+    parseSpecAnswer,
+  );
   if (!ran.ok) {
     return ran.refused === true ? { ok: false, error: `the spec writer's answer cannot be used: ${ran.error}` } : ran;
   }

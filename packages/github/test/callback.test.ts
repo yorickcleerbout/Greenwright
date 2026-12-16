@@ -30,7 +30,6 @@ describe("checkCallback", () => {
     expect(checkCallback(callback(query), state)).toMatchObject({ ok: false });
   });
 
-  
   it.each([
     ["no code", `state=${state}`],
     ["an empty code", `code=&state=${state}`],

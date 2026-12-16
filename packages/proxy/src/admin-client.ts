@@ -67,7 +67,9 @@ export function createAdminClient(baseUrl: string, secret: string, fetchImpl: ty
       if (!answer.ok) {
         return answer;
       }
-      return answer.value.status === 204 ? { ok: true, value: undefined } : { ok: false, error: `the model proxy did not end the run (HTTP ${answer.value.status})` };
+      return answer.value.status === 204
+        ? { ok: true, value: undefined }
+        : { ok: false, error: `the model proxy did not end the run (HTTP ${answer.value.status})` };
     },
   };
 }

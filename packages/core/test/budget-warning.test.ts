@@ -24,6 +24,8 @@ describe("budgetWarning", () => {
 
   it("says nothing below 80%, and shows at most 100% when a run went past the limit", () => {
     expect(budgetWarning({ tokens: 0, costUsd: 0 }, { tokens: 2_399_999, costUsd: 31.99 }, LIMITS)).toBeUndefined();
-    expect(budgetWarning({ tokens: 0, costUsd: 0 }, { tokens: 3_100_000, costUsd: 1 }, LIMITS)).toMatch(/^100% of this issue's budget is used: 3,100,000 of 3,000,000 tokens/);
+    expect(budgetWarning({ tokens: 0, costUsd: 0 }, { tokens: 3_100_000, costUsd: 1 }, LIMITS)).toMatch(
+      /^100% of this issue's budget is used: 3,100,000 of 3,000,000 tokens/,
+    );
   });
 });

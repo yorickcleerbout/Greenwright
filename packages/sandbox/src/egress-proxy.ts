@@ -32,11 +32,7 @@ const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
 const CONNECT_TIMEOUT_MS = 5_000;
 
 /** Connects to the first of `addresses` that accepts, or undefined when none does. */
-async function connectToAny(
-  addresses: readonly string[],
-  port: number,
-  connect: (address: string, port: number) => Socket,
-): Promise<Socket | undefined> {
+async function connectToAny(addresses: readonly string[], port: number, connect: (address: string, port: number) => Socket): Promise<Socket | undefined> {
   for (const address of addresses) {
     const socket = connect(address, port);
     const connected = await new Promise<boolean>((resolve) => {
@@ -59,8 +55,7 @@ async function connectToAny(
 }
 
 /** All addresses for a name, from the system's resolver. */
-const resolveAll = async (host: string): Promise<readonly string[]> =>
-  (await dnsLookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
+const resolveAll = async (host: string): Promise<readonly string[]> => (await dnsLookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
 
 /**
  * Creates the proxy server; the caller decides where it listens. Every
@@ -102,7 +97,7 @@ export function createEgressProxy(options: EgressProxyOptions): Server {
         refuse("the name does not resolve", "502 Bad Gateway");
         return;
       }
-       // Every address must be public: a name on the list must never lead into
+      // Every address must be public: a name on the list must never lead into
       // this machine or its networks, whatever its DNS says.
       const [address] = addresses;
       // Every address must be public: a name on the list must never lead into

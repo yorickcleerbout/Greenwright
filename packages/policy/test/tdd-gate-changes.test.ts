@@ -14,7 +14,16 @@ const TEST = write("src/discount.test.ts", "test('SAVE10', () => expect(total(ca
 
 describe("isTestPath", () => {
   it("knows tests by the default test paths: *.test.*, *.spec.* and test, tests and __tests__ folders", () => {
-    const paths = ["src/cart.test.ts", "src/cart.spec.js", "test/cart.js", "packages/shop/tests/helpers.py", "src/__tests__/cart.jsx", "src/cart.ts", "src/testing.ts", "docs/latest.md"];
+    const paths = [
+      "src/cart.test.ts",
+      "src/cart.spec.js",
+      "test/cart.js",
+      "packages/shop/tests/helpers.py",
+      "src/__tests__/cart.jsx",
+      "src/cart.ts",
+      "src/testing.ts",
+      "docs/latest.md",
+    ];
     expect(paths.filter((path) => isTestPath(path, DEFAULT_TEST_PATHS))).toEqual(paths.slice(0, 5));
   });
 
@@ -43,7 +52,10 @@ describe("checkPhaseChanges: red", () => {
     expect(checkPhaseChanges("red", commit("test(red): x", meta), before, RULES)).toEqual([
       'src/cart.test.ts: a test may not read test files ("./cart.test.ts"): when the spec replaces or removes an old test, change that test in this commit instead, and add no test that checks it',
     ]);
-    const helper = write("src/discount.test.ts", 'import { cart } from "./fixtures.test.ts";\ntest(\'SAVE10\', () => expect(total(cart, "SAVE10")).toBe(45));\n');
+    const helper = write(
+      "src/discount.test.ts",
+      'import { cart } from "./fixtures.test.ts";\ntest(\'SAVE10\', () => expect(total(cart, "SAVE10")).toBe(45));\n',
+    );
     expect(checkPhaseChanges("red", commit("test(red): x", helper), before, RULES)).toEqual([]);
   });
 

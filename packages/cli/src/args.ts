@@ -42,7 +42,6 @@ export function parseInitArgs(args: readonly string[]): Result<InitOptions> {
   return { ok: true, value: { owner, login } };
 }
 
-
 /** What `greenwright check` was asked to do. */
 export interface CheckOptions {
   /** Also check that Greenwright can act on this repository. */
@@ -63,7 +62,6 @@ export function parseCheckArgs(args: readonly string[]): Result<CheckOptions> {
   const repo = parseRepo(values.repo);
   return repo.ok ? { ok: true, value: { repo: repo.value } } : repo;
 }
-
 
 /** Polling more often than this gains nothing and only uses up GitHub's patience. */
 const MIN_INTERVAL_SECONDS = 10;
@@ -147,7 +145,6 @@ export function parseRepoArgs(args: readonly string[]): Result<RepoCommand> {
   return repo.ok ? { ok: true, value: { action, repo: repo.value } } : repo;
 }
 
-
 /** What `greenwright sandbox ...` was asked to do. */
 export type SandboxCommand =
   | { readonly command: "test" | "test-egress"; readonly image: string }
@@ -199,7 +196,7 @@ export function parseSandboxArgs(args: readonly string[]): Result<SandboxCommand
     return { ok: true, value: { command: subcommand, image: values.image } };
   }
 
-    // Without --model, the intake agent's model from the host config is used;
+  // Without --model, the intake agent's model from the host config is used;
   // without prices, the model's prices from the host config.
   const model = values.model;
   if (model !== undefined && !MODEL_NAME.test(model)) {

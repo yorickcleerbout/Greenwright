@@ -32,11 +32,7 @@ export interface Plan {
 export type PlanAnswer = { readonly ok: true; readonly value: Plan } | { readonly ok: false; readonly error: string };
 
 /** A line of text: cleaned, on one line, not empty, at most `max` characters. */
-const line = (max: number) =>
-  z
-    .string()
-    .transform(oneLine)
-    .pipe(z.string().min(1).max(max));
+const line = (max: number) => z.string().transform(oneLine).pipe(z.string().min(1).max(max));
 
 /** A whole number from 1 to `max`. */
 const count = (max: number) => z.number().int().min(1).max(max);
@@ -49,24 +45,28 @@ const Answer = z
       .max(20),
     files: z.array(line(200)).max(30).optional(),
     risks: z.array(line(300)).max(10).optional(),
-    dependencies: z.array(z.strictObject({ name: line(100), reason: line(300) })).max(10).optional(),
-    exempt: z.array(z.strictObject({ task: line(300), reason: line(300) })).max(10).optional(),
+    dependencies: z
+      .array(z.strictObject({ name: line(100), reason: line(300) }))
+      .max(10)
+      .optional(),
+    exempt: z
+      .array(z.strictObject({ task: line(300), reason: line(300) }))
+      .max(10)
+      .optional(),
     bootstrap: z.strictObject({ framework: line(100), reason: line(300) }).optional(),
     // Generous upper bounds: an estimate is shown to the maintainer, and the
     // budgets, not the estimate, stop a run.
     estimate: z.strictObject({ tokens: count(20_000_000), minutes: count(1440) }),
   })
-  .transform(
-    (answer): Plan => ({
-      tests: answer.tests,
-      files: answer.files ?? [],
-      risks: answer.risks ?? [],
-      dependencies: answer.dependencies ?? [],
-      exempt: answer.exempt ?? [],
-      ...(answer.bootstrap === undefined ? {} : { bootstrap: answer.bootstrap }),
-      estimate: answer.estimate,
-    }),
-  );
+  .transform((answer): Plan => ({
+    tests: answer.tests,
+    files: answer.files ?? [],
+    risks: answer.risks ?? [],
+    dependencies: answer.dependencies ?? [],
+    exempt: answer.exempt ?? [],
+    ...(answer.bootstrap === undefined ? {} : { bootstrap: answer.bootstrap }),
+    estimate: answer.estimate,
+  }));
 
 /** Reads the model's answer for a spec with `criteria` acceptance criteria. Never throws. */
 export function parsePlanAnswer(response: unknown, criteria: number): PlanAnswer {

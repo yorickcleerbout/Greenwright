@@ -19,7 +19,13 @@ const style = (format: string | readonly string[], text: string) =>
   // The choice is made above, so styleText need not check the stream again.
   styleText(format as Parameters<typeof styleText>[0], text, { validateStream: false });
 const print = choice.colour
-  ? (text: string) => console.log(text.split("\n").map((line) => paint(line, style)).join("\n"))
+  ? (text: string) =>
+      console.log(
+        text
+          .split("\n")
+          .map((line) => paint(line, style))
+          .join("\n"),
+      )
   : (text: string) => console.log(text);
 
 // Ctrl+C, a service manager's stop, a closed terminal: `watch` handles them

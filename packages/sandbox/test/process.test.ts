@@ -19,7 +19,8 @@ describe("runProcess", () => {
   });
 
   it("hands the program its input on stdin, and nothing else", async () => {
-    const read = 'let text = ""; process.stdin.on("data", (chunk) => (text += chunk)); process.stdin.on("end", () => process.stdout.write(`${text.length}:${text}`));';
+    const read =
+      'let text = ""; process.stdin.on("data", (chunk) => (text += chunk)); process.stdin.on("end", () => process.stdout.write(`${text.length}:${text}`));';
     const input = '{"token":"gwr_test","request":"' + "x".repeat(200_000) + '"}';
     const result = await runProcess(process.execPath, ["-e", read], { timeoutMs: 10_000, input, maxOutputBytes: 1024 * 1024 });
     expect(result).toMatchObject({ ok: true, value: { exitCode: 0, stdout: `${input.length}:${input}` } });

@@ -77,7 +77,9 @@ describe("verifyPhase", () => {
       feedback: "",
     });
     expect(calls[0]?.join(" ")).toContain("--name greenwright-verifier-00000004");
-    expect(await readFile(join(folders.workspace, "src", "discount.test.js"), "utf8")).toBe(RED.files[0] && "content" in RED.files[0] ? RED.files[0].content : "");
+    expect(await readFile(join(folders.workspace, "src", "discount.test.js"), "utf8")).toBe(
+      RED.files[0] && "content" in RED.files[0] ? RED.files[0].content : "",
+    );
   });
 
   it("accepts a red commit that changes only tests and whose new test passes already, saying the cycle needs no green commit", async () => {

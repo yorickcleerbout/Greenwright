@@ -41,7 +41,12 @@ const Created = z.object({ id: z.number().int().positive(), html_url: z.string()
  * the one GitHub shows and rulesets use, so publishing again (a retry, a
  * re-review) needs no clean-up. Never throws.
  */
-export async function publishCheckRun(token: string, repo: RepoRef, check: CheckRunText, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly id: number; readonly url: string }>> {
+export async function publishCheckRun(
+  token: string,
+  repo: RepoRef,
+  check: CheckRunText,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly id: number; readonly url: string }>> {
   const root = `/repos/${repo.owner}/${repo.name}`;
   const output = (annotations: readonly CheckAnnotation[]) => ({
     title: check.title,
@@ -96,9 +101,13 @@ export interface PublishedFinding {
 
 const REVIEW_PREFIX = "greenwright / review: ";
 const CheckRuns = z.object({
-  check_runs: z.array(z.object({ id: z.number().int().positive(), name: z.string(), conclusion: z.string().nullable(), app: z.object({ slug: z.string() }).nullable() })),
+  check_runs: z.array(
+    z.object({ id: z.number().int().positive(), name: z.string(), conclusion: z.string().nullable(), app: z.object({ slug: z.string() }).nullable() }),
+  ),
 });
-const Annotations = z.array(z.object({ path: z.string(), start_line: z.number().int(), annotation_level: z.string(), title: z.string().nullable(), message: z.string() }));
+const Annotations = z.array(
+  z.object({ path: z.string(), start_line: z.number().int(), annotation_level: z.string(), title: z.string().nullable(), message: z.string() }),
+);
 
 /**
  * The blocking findings on `headSha`: the failure-level annotations of the
@@ -108,9 +117,20 @@ const Annotations = z.array(z.object({ path: z.string(), start_line: z.number().
  * the structured findings a review fix works from (Section 7.3), never the
  * text of a comment. The token needs checks: read. Never throws.
  */
-export async function readReviewFindings(token: string, repo: RepoRef, headSha: string, appSlug: string, fetchImpl: typeof fetch = fetch): Promise<Result<readonly PublishedFinding[]>> {
+export async function readReviewFindings(
+  token: string,
+  repo: RepoRef,
+  headSha: string,
+  appSlug: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<readonly PublishedFinding[]>> {
   const root = `/repos/${repo.owner}/${repo.name}`;
-  const listed = await callGitHub(fetchImpl, { method: "GET", path: `${root}/commits/${headSha}/check-runs`, token, query: { filter: "latest", per_page: "100" } });
+  const listed = await callGitHub(fetchImpl, {
+    method: "GET",
+    path: `${root}/commits/${headSha}/check-runs`,
+    token,
+    query: { filter: "latest", per_page: "100" },
+  });
   if (!listed.ok) {
     return listed;
   }

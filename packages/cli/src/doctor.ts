@@ -144,7 +144,7 @@ async function checkStore(home: string, report: Report): Promise<void> {
     return;
   }
   opened.value.close();
-    if (process.platform === "win32") {
+  if (process.platform === "win32") {
     const privacy = await checkWindowsPrivate(path, "file");
     if (privacy.ok) {
       report.good(`Store ${DEFAULT_STORE_PATH} opens, and is readable by its owner only`);
@@ -159,7 +159,6 @@ async function checkStore(home: string, report: Report): Promise<void> {
     report.good(`Store ${DEFAULT_STORE_PATH} opens, and is readable by its owner only`);
   }
 }
-
 
 /** Every agent needs a model; the host config already makes sure each named model has prices. */
 function checkAgents(config: HostConfig, report: Report): void {

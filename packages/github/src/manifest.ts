@@ -18,14 +18,7 @@ export const APP_PERMISSIONS = {
 } as const;
 
 /** The events Greenwright subscribes to, for when webhooks are switched on later. */
-export const APP_EVENTS = [
-  "issues",
-  "issue_comment",
-  "pull_request",
-  "pull_request_review",
-  "pull_request_review_comment",
-  "check_run",
-] as const;
+export const APP_EVENTS = ["issues", "issue_comment", "pull_request", "pull_request_review", "pull_request_review_comment", "check_run"] as const;
 
 /** The manifest fields Greenwright sends, in GitHub's own (snake_case) names. */
 export interface GitHubAppManifest {
@@ -60,8 +53,6 @@ export function buildManifest(name: string, callbackPort: number): GitHubAppMani
     default_events: APP_EVENTS,
   };
 }
-
-
 
 /** GitHub's limit for App names; GitHub's own page also lets the user edit the name. */
 const MAX_APP_NAME_LENGTH = 34;

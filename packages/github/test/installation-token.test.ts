@@ -46,7 +46,6 @@ describe("createInstallationToken", () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ repositories: ["shop"], permissions: { issues: "write" } });
   });
 
-  
   describe("refuses to ask for more than the App has, without calling GitHub", () => {
     it.each([
       ["no permissions at all (GitHub would grant everything)", {}],

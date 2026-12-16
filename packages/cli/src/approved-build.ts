@@ -29,14 +29,15 @@ export interface ApprovedSpec {
  * hashes to `specHash`: never the issue thread, never an edited comment.
  * Throws with the reason otherwise.
  */
-export async function readApprovedSpec(
-  read: (number: number) => Promise<Result<string | undefined>>,
-  number: number,
-  specHash: string,
-): Promise<ApprovedSpec> {
+export async function readApprovedSpec(read: (number: number) => Promise<Result<string | undefined>>, number: number, specHash: string): Promise<ApprovedSpec> {
   const body = valueOf(await read(number));
   const files = body === undefined ? undefined : readSpecComment(body);
-  if (files === undefined || createHash("sha256").update(files.spec + files.plan, "utf8").digest("hex") !== specHash) {
+  if (
+    files === undefined ||
+    createHash("sha256")
+      .update(files.spec + files.plan, "utf8")
+      .digest("hex") !== specHash
+  ) {
     throw new Error(`the approved spec ${specHash.slice(0, 12)} is not in the spec comment any more; ask for a new one with /wright retry`);
   }
   const plan = readPlan(files.plan);
@@ -56,7 +57,12 @@ export async function writeBranchFiles(
   workspace: string,
   branch: IssueBranch,
 ): Promise<void> {
-  const written = valueOf(await readFiles(branch.head, branch.changed.filter((file) => !file.removed).map((file) => file.path)));
+  const written = valueOf(
+    await readFiles(
+      branch.head,
+      branch.changed.filter((file) => !file.removed).map((file) => file.path),
+    ),
+  );
   const removed = branch.changed.filter((file) => file.removed).map((file) => ({ path: file.path, deleted: true as const }));
   valueOf(await applyManifest(workspace, { message: "the branch's head", files: [...written, ...removed] }));
 }
