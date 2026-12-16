@@ -1,6 +1,6 @@
 # Contributing to Greenwright
 
-Thank you for helping. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). This page covers the setup on each system, how a change is built here, and what a pull request needs to be merged. For how Greenwright itself works, read [ARCHITECTURE.md](ARCHITECTURE.md) first; the decisions behind it are in [docs/adr](docs/adr).
+Thank you for helping. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). This page covers the setup on each system, how a change is built here, and what a pull request needs to be merged. For how Greenwright itself works, read [ARCHITECTURE.md](ARCHITECTURE.md) first; the decisions behind it are in [docs/adr](docs/adr). Who decides what is in [GOVERNANCE.md](GOVERNANCE.md), and what is planned in the [roadmap](docs/roadmap.md).
 
 ## Set up
 
