@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostLimitsFor, listRepoInHostConfig, parseHostConfig, renderHostConfig } from "../src/index.js";
+import { hostLimitsFor, listRepoInHostConfig, parseHostConfig, renderHostConfig, unlistRepoInHostConfig } from "../src/index.js";
 
 const FIRST = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" });
 
@@ -36,5 +36,41 @@ describe("listRepoInHostConfig", () => {
     ["a name that is not owner/name", FIRST, "not a repo"],
   ])("refuses %s", (_description, text, repo) => {
     expect(listRepoInHostConfig(text, repo, ["anthropic"])).toMatchObject({ ok: false });
+  });
+});
+describe("unlistRepoInHostConfig", () => {
+  const listed = (repos: readonly string[]) =>
+    repos.reduce((text, repo) => {
+      const result = listRepoInHostConfig(text, repo, ["anthropic"]);
+      return result.ok ? result.value.text : text;
+    }, FIRST);
+
+  it("takes the repository out, in any case, and keeps every comment and the other repositories", () => {
+    const text = listed(["acme/shop", "acme/billing"]);
+    const result = unlistRepoInHostConfig(text, "Acme/Shop");
+    expect(result).toMatchObject({ ok: true, value: { removed: true } });
+
+    const edited = result.ok ? result.value.text : "";
+    for (const line of FIRST.split("\n").filter((line) => line.startsWith("#"))) {
+      expect(edited).toContain(line);
+    }
+    const parsed = parseHostConfig(edited);
+    expect(parsed.ok && parsed.value.repos).toEqual({ "acme/billing": { allowed_providers: ["anthropic"] } });
+
+    // A repository that is not listed: nothing changes.
+    expect(unlistRepoInHostConfig(edited, "acme/shop")).toEqual({ ok: true, value: { text: edited, removed: false } });
+  });
+
+  it("leaves a valid config with no repositories when it takes out the last one", () => {
+    const result = unlistRepoInHostConfig(listed(["acme/shop"]), "acme/shop");
+    const parsed = result.ok ? parseHostConfig(result.value.text) : result;
+    expect(parsed.ok && parsed.value.repos).toEqual({});
+  });
+
+  it.each([
+    ["a host config that is not valid", "version: 2\n", "acme/shop"],
+    ["a name that is not owner/name", FIRST, "not a repo"],
+  ])("refuses %s", (_description, text, repo) => {
+    expect(unlistRepoInHostConfig(text, repo)).toMatchObject({ ok: false });
   });
 });

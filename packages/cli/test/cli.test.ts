@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { addRepoToHostConfig, readHostConfig, renderHostConfig, writeNewHostConfig } from "@greenwright/config";
 import { describe, expect, it } from "vitest";
 import { commandDeps, runCli, type CliDeps } from "../src/cli.js";
 
@@ -137,10 +138,10 @@ describe("runCli", () => {
     });
   });
 
-  describe("repo add", () => {
+  describe("repo add and repo remove", () => {
     it.each([
       ["no repo command", ["repo"]],
-      ["another repo command", ["repo", "remove", "acme/shop"]],
+      ["another repo command", ["repo", "delete", "acme/shop"]],
       ["no repository", ["repo", "add"]],
       ["two repositories", ["repo", "add", "acme/shop", "acme/billing"]],
       ["something that is not owner/name", ["repo", "add", "not-a-repo"]],
@@ -154,6 +155,42 @@ describe("runCli", () => {
       const { deps, printed } = recordingDeps();
       expect(await runCli(["repo", "add", "acme/shop"], deps)).toBe(1);
       expect(printed.join("\n")).toContain("run greenwright init first");
+    });
+
+    it("runs repo remove, which takes the repository out of this machine's list, without calling GitHub, and says what it leaves", async () => {
+      const home = await mkdtemp(join(tmpdir(), "greenwright-repo-remove-"));
+      try {
+        await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }), { home });
+        await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home });
+        const { deps, printed } = recordingDeps();
+
+        expect(await runCli(["repo", "remove", "Acme/Shop"], { ...deps, home })).toBe(0);
+        expect(printed).toEqual([
+          "✓ Took Acme/Shop out of ~/.greenwright/config.yml: watch no longer works on it on this machine",
+          "  Left as they are: its .greenwright/config.yml, its issues and pull requests, and the App's access to it on GitHub",
+          "  (to end that too, remove the repository from the App: GitHub → Settings → Applications → Configure).",
+        ]);
+        const config = await readHostConfig("~/.greenwright/config.yml", { home });
+        expect(config.ok && config.value.repos).toEqual({});
+
+        printed.length = 0;
+        expect(await runCli(["repo", "remove", "acme/shop"], { ...deps, home })).toBe(0);
+        expect(printed).toEqual(["✓ acme/shop is not listed in ~/.greenwright/config.yml: there is nothing to take out"]);
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    });
+
+    it("runs repo remove, which reports a missing setup, and refuses it without exactly one owner/name", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["repo", "remove", "acme/shop"], deps)).toBe(1);
+      expect(printed.join("\n")).toContain("run greenwright init first");
+
+      for (const args of [["repo", "remove"], ["repo", "remove", "acme/shop", "acme/billing"], ["repo", "remove", "not-a-repo"]]) {
+        printed.length = 0;
+        expect(await runCli(args, deps)).toBe(2);
+        expect(printed[0]).toMatch(/^✗ /);
+      }
     });
   });
   

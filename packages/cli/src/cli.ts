@@ -7,6 +7,7 @@ import { runCheck } from "./check.js";
 import { runWatch, type WatchDeps } from "./watch.js";
 import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
+import { runRepoRemove } from "./repo-remove.js";
 import { runSandboxTest } from "./sandbox-test.js";
 import { runEgressTest } from "./egress-test.js";
 import { runModelTest } from "./model-test.js";
@@ -47,6 +48,7 @@ const USAGE = [
   "  greenwright doctor                            check the whole setup on this machine",
   "  greenwright repo add <owner/name>             check a repository's Greenwright config,",
   "                                                or propose one in a pull request",
+  "  greenwright repo remove <owner/name>          stop working on a repository on this machine",
   "  greenwright sandbox test --image <image@sha256:...>",
   "                                                check that the sandbox holds on this machine",
   "  greenwright sandbox test-egress --image <node-image@sha256:...>",
@@ -111,7 +113,7 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
       deps.print(USAGE);
       return 2;
     }
-    return runRepoAdd(deps, repo.value);
+    return repo.value.action === "add" ? runRepoAdd(deps, repo.value.repo) : runRepoRemove(deps, repo.value.repo);
   }
 
   if (command === "sandbox") {

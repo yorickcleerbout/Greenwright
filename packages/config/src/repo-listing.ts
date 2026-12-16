@@ -2,7 +2,7 @@
 // opt-in (Section 9.2). A repository is served only when the host lists it
 // AND the repository has its own .greenwright/config.yml.
 import { isMap, parseDocument } from "yaml";
-import { PROVIDERS, hostLimitsFor, parseHostConfig } from "./host-config.js";
+import { PROVIDERS, hostLimitsFor, isRepoName, parseHostConfig } from "./host-config.js";
 import type { ConfigResult } from "./result.js";
 
 /** A model provider the host allows for a repository. */
@@ -41,4 +41,39 @@ export function listRepoInHostConfig(
   // And only a config Greenwright accepts is ever returned.
   const checked = parseHostConfig(edited);
   return checked.ok ? { ok: true, value: { text: edited, added: true } } : checked;
+}
+
+/**
+ * The host config `text` with `repo` taken out of `repos:`, keeping every
+ * comment and every other repository; `removed` is false when it was not
+ * listed (in any case). The host's half of the opt-in is withdrawn: watch
+ * refuses the repository from then on, whatever it holds. Never throws.
+ */
+export function unlistRepoInHostConfig(text: string, repo: string): ConfigResult<{ readonly text: string; readonly removed: boolean }> {
+  const current = parseHostConfig(text);
+  if (!current.ok) {
+    return current;
+  }
+  if (!isRepoName(repo)) {
+    return { ok: false, errors: [{ path: "", message: `"${repo}" is not owner/name` }] };
+  }
+  // The key as the file spells it: listed as "Acme/Shop", asked for as "acme/shop".
+  const key = Object.keys(current.value.repos).find((listed) => listed.toLowerCase() === repo.toLowerCase());
+  if (key === undefined) {
+    return { ok: true, value: { text, removed: false } };
+  }
+
+  const document = parseDocument(text);
+  document.deleteIn(["repos", key]);
+  const repos = document.get("repos", true);
+  if (isMap(repos) && repos.items.length === 0) {
+    // An empty block map would read as nothing at all ("repos:", null): an
+    // empty map is written as {}, as init writes it.
+    repos.flow = true;
+  }
+  const edited = document.toString();
+
+  // And only a config Greenwright accepts is ever returned.
+  const checked = parseHostConfig(edited);
+  return checked.ok ? { ok: true, value: { text: edited, removed: true } } : checked;
 }

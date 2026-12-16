@@ -22,9 +22,9 @@ export {
 export { DEFAULT_GREENWRIGHT_DIRECTORY, checkPrivateDirectory } from "./directory.js";
 export type { DirectoryOptions, Finding } from "./directory.js";
 export { DEFAULT_REPO_CONFIG } from "./default-repo-config.js";
-export { listRepoInHostConfig } from "./repo-listing.js";
+export { listRepoInHostConfig, unlistRepoInHostConfig } from "./repo-listing.js";
 export type { Provider } from "./repo-listing.js";
-export { addRepoToHostConfig } from "./host-config-update.js";
+export { addRepoToHostConfig, removeRepoFromHostConfig } from "./host-config-update.js";
 export { ANTHROPIC_KEY_VARIABLE, DEFAULT_ANTHROPIC_KEY_PATH, readAnthropicKey } from "./api-key.js";
 export type { ApiKey } from "./api-key.js";export { configFields, configReference } from "./config-reference.js";
 export type { ConfigField } from "./config-reference.js";
