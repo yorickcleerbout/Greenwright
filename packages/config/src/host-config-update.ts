@@ -1,10 +1,11 @@
-// Changing the host config after `greenwright init`: listing a repository.
-// The file is only ever replaced as a whole, with a valid config.
+// Changing the host config after `greenwright init`: listing a repository,
+// and taking one out. The file is only ever replaced as a whole, with a
+// valid config.
 import { randomBytes } from "node:crypto";
 import { readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createNewFile, describeOpenError, resolveHomePath } from "./files.js";
-import { listRepoInHostConfig, type Provider } from "./repo-listing.js";
+import { listRepoInHostConfig, unlistRepoInHostConfig, type Provider } from "./repo-listing.js";
 import type { ConfigResult } from "./result.js";
 
 /**
@@ -19,7 +20,43 @@ export async function addRepoToHostConfig(
   providers: readonly Provider[],
   options: { readonly home?: string } = {},
 ): Promise<ConfigResult<{ readonly added: boolean }>> {
-  const fail = (message: string): ConfigResult<{ readonly added: boolean }> => ({ ok: false, errors: [{ path: "", message }] });
+  const edited = await editHostConfig(configuredPath, options, (text) => {
+    const listed = listRepoInHostConfig(text, repo, providers);
+    return listed.ok ? { ok: true, value: { text: listed.value.text, changed: listed.value.added } } : listed;
+  });
+  return edited.ok ? { ok: true, value: { added: edited.value.changed } } : edited;
+}
+
+/**
+ * Takes `repo` out of the host config file (in any case), keeping its
+ * comments and every other repository, replaced in one step as above.
+ * `removed` is false, and the file untouched, when it was not listed.
+ * Never throws.
+ */
+export async function removeRepoFromHostConfig(
+  configuredPath: string,
+  repo: string,
+  options: { readonly home?: string } = {},
+): Promise<ConfigResult<{ readonly removed: boolean }>> {
+  const edited = await editHostConfig(configuredPath, options, (text) => {
+    const unlisted = unlistRepoInHostConfig(text, repo);
+    return unlisted.ok ? { ok: true, value: { text: unlisted.value.text, changed: unlisted.value.removed } } : unlisted;
+  });
+  return edited.ok ? { ok: true, value: { removed: edited.value.changed } } : edited;
+}
+
+/**
+ * Reads the host config, has `edit` change its text, and, when it changed,
+ * replaces the file in one step: the new text goes to a new private file
+ * with a random name next to it (rename only replaces in one step within one
+ * file system), which is then renamed over the old one.
+ */
+async function editHostConfig(
+  configuredPath: string,
+  options: { readonly home?: string },
+  edit: (text: string) => ConfigResult<{ readonly text: string; readonly changed: boolean }>,
+): Promise<ConfigResult<{ readonly changed: boolean }>> {
+  const fail = (message: string): ConfigResult<{ readonly changed: boolean }> => ({ ok: false, errors: [{ path: "", message }] });
   const path = resolveHomePath(configuredPath, options.home ?? homedir());
   if (path === undefined) {
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
@@ -33,18 +70,16 @@ export async function addRepoToHostConfig(
     return fail(code === "ENOENT" ? `${path} does not exist; run greenwright init first` : describeOpenError(path, error));
   }
 
-  const listed = listRepoInHostConfig(text, repo, providers);
-  if (!listed.ok) {
-    return listed;
+  const edited = edit(text);
+  if (!edited.ok) {
+    return edited;
   }
-  if (!listed.value.added) {
-    return { ok: true, value: { added: false } };
+  if (!edited.value.changed) {
+    return { ok: true, value: { changed: false } };
   }
 
-  // A new file with a random name in the same directory (rename only replaces
-  // in one step within one file system), created private and never reused.
   const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-  const error = await createNewFile(temporary, listed.value.text, 0o600, "a host config");
+  const error = await createNewFile(temporary, edited.value.text, 0o600, "a host config");
   if (error !== undefined) {
     return fail(error);
   }
@@ -54,13 +89,5 @@ export async function addRepoToHostConfig(
     await rm(temporary, { force: true });
     return fail(describeOpenError(path, renameError));
   }
-  return { ok: true, value: { added: true } };
-}
-
-export async function removeRepoFromHostConfig(
-  _configuredPath: string,
-  _repo: string,
-  _options: { readonly home?: string } = {},
-): Promise<ConfigResult<{ readonly removed: boolean }>> {
-  return { ok: true, value: { removed: false } };
+  return { ok: true, value: { changed: true } };
 }
