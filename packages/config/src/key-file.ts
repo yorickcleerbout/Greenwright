@@ -29,10 +29,7 @@ function fail(message: string): ConfigResult<string> {
  * Reads the GitHub App private key named in the host config, after checking
  * that the file is safe to use. Never throws: every outcome is a ConfigResult.
  */
-export async function readPrivateKey(
-  configuredPath: string,
-  options: KeyFileOptions = {},
-): Promise<ConfigResult<string>> {
+export async function readPrivateKey(configuredPath: string, options: KeyFileOptions = {}): Promise<ConfigResult<string>> {
   const path = resolveHomePath(configuredPath, options.home ?? homedir());
   if (path === undefined) {
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
@@ -47,7 +44,6 @@ export async function readPrivateKey(
     return fail(`${path} does not contain a PEM private key (a public key or certificate is not enough)`);
   }
   return { ok: true, value: read.text };
-
 }
 
 /**
@@ -59,11 +55,7 @@ export async function readPrivateKey(
  * Saves a new private key at the configured path, for `greenwright init`.
  * Never throws: every outcome is a ConfigResult with the resolved path.
  */
-export async function writeNewPrivateKey(
-  configuredPath: string,
-  pem: string,
-  options: KeyFileOptions = {},
-): Promise<ConfigResult<string>> {
+export async function writeNewPrivateKey(configuredPath: string, pem: string, options: KeyFileOptions = {}): Promise<ConfigResult<string>> {
   const path = resolveHomePath(configuredPath, options.home ?? homedir());
   if (path === undefined) {
     return fail(`"${configuredPath}" must be an absolute path or start with ~/`);
@@ -76,5 +68,4 @@ export async function writeNewPrivateKey(
 
   const error = await createNewFile(path, pem, 0o600, "a private key");
   return error === undefined ? { ok: true, value: path } : fail(error);
-
 }

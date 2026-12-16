@@ -25,7 +25,9 @@ async function start(...args: Parameters<typeof replay>): Promise<Replay> {
 
 /** What the builder was told when its answer for `phase` of `cycle` was refused, in order. */
 const feedback = (run: Replay, cycle: number, phase: string) =>
-  run.machine.asked.filter((ask) => ask.agent === "builder" && ask.data.cycle === cycle && ask.data.phase === phase).map((ask) => String(ask.data.feedback ?? ""));
+  run.machine.asked
+    .filter((ask) => ask.agent === "builder" && ask.data.cycle === cycle && ask.data.phase === phase)
+    .map((ask) => String(ask.data.feedback ?? ""));
 
 /** Every file on the issue's branch, at its head. */
 const branchFiles = (run: Replay) => [...(run.github.filesAt("greenwright/issue-7")?.keys() ?? [])];
@@ -87,7 +89,9 @@ describe("what the builder may push", () => {
 
   it("refuses a change to .greenwright/, so a run cannot loosen its own limits", async () => {
     const script = goodRun();
-    script.builder!.unshift(builds("test(red): SAVE10 takes 10% off", [RED_1, { path: ".greenwright/config.yml", content: "version: 1\ntdd:\n  enforce: off\n" }]));
+    script.builder!.unshift(
+      builds("test(red): SAVE10 takes 10% off", [RED_1, { path: ".greenwright/config.yml", content: "version: 1\ntdd:\n  enforce: off\n" }]),
+    );
     const run = await start(script);
     run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
     await run.watch(2);
@@ -99,13 +103,22 @@ describe("what the builder may push", () => {
   it("refuses a commit that carries a credential, without repeating it anywhere", async () => {
     const token = `ghp_${"A1b2C3d4E5".repeat(4)}`;
     const script = goodRun();
-    script.builder!.splice(1, 0, builds("feat(green): SAVE10 takes 10% off", [{ path: GREEN_1.path, content: `${GREEN_1.content}const token = "${token}";\n` }]));
+    script.builder!.splice(
+      1,
+      0,
+      builds("feat(green): SAVE10 takes 10% off", [{ path: GREEN_1.path, content: `${GREEN_1.content}const token = "${token}";\n` }]),
+    );
     const run = await start(script);
     run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
     await run.watch(2);
 
     expect(feedback(run, 1, "green")[1]).toMatch(/src\/cart\.js:2 looks like/);
-    const written = [...(run.github.issues.get(7)?.comments ?? []).map((comment) => comment.body), run.github.pulls[0]?.body ?? "", ...run.printed, ...feedback(run, 1, "green")];
+    const written = [
+      ...(run.github.issues.get(7)?.comments ?? []).map((comment) => comment.body),
+      run.github.pulls[0]?.body ?? "",
+      ...run.printed,
+      ...feedback(run, 1, "green"),
+    ];
     expect(written.filter((text) => text.includes(token))).toEqual([]);
     expect(run.github.filesAt("greenwright/issue-7")?.get("src/cart.js")).not.toContain(token);
   });
@@ -125,7 +138,10 @@ describe("what the builder may push", () => {
   it("refuses a green commit that makes an earlier test stop passing", async () => {
     const script = goodRun();
     // Cycle 2's green drops SAVE10, which cycle 1's test needs.
-    const breaking = { path: "src/cart.js", content: "export const total = (cart, code) => {\n  if (code !== undefined) throw new RangeError(code);\n  return cart.sum;\n};\n" };
+    const breaking = {
+      path: "src/cart.js",
+      content: "export const total = (cart, code) => {\n  if (code !== undefined) throw new RangeError(code);\n  return cart.sum;\n};\n",
+    };
     script.builder!.splice(4, 0, builds("feat(green): refuse unknown codes with a RangeError", [breaking]));
     const run = await start(script);
     run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
@@ -178,4 +194,3 @@ describe("the agents' answers", () => {
     expect(run.machine.inputs.length).toBeGreaterThan(5);
   });
 });
-

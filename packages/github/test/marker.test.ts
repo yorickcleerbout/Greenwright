@@ -4,7 +4,6 @@ import { findMarker, renderMarker, findOwnMarker } from "../src/index.js";
 const MARKER = { run: "7f3a9c", issue: 42, step: "spec.r2" };
 const TEXT = "<!-- greenwright:v1 run=7f3a9c issue=42 step=spec.r2 -->";
 
-
 describe("findMarker", () => {
   it("finds the marker in a comment, wherever it is", () => {
     expect(findMarker(`## Spec ready\n\nPlease review.\n\n${TEXT}`)).toEqual(MARKER);

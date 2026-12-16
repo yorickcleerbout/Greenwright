@@ -27,7 +27,11 @@ const EXPECTED: Readonly<Record<Runtime["command"], { inspect: string; wanted: s
 export type NetworkState = "ready" | "missing" | "wrong";
 
 /** The state of one network, or why it could not be asked. */
-async function stateOf(runtime: Runtime, run: RunProcess, name: string): Promise<{ readonly ok: true; readonly value: NetworkState } | { readonly ok: false; readonly error: string }> {
+async function stateOf(
+  runtime: Runtime,
+  run: RunProcess,
+  name: string,
+): Promise<{ readonly ok: true; readonly value: NetworkState } | { readonly ok: false; readonly error: string }> {
   const expected = EXPECTED[runtime.command];
   const inspected = await run(runtime.command, ["network", "inspect", "--format", expected.inspect, name], { timeoutMs: NETWORK_TIMEOUT_MS });
   if (!inspected.ok) {
@@ -43,7 +47,10 @@ async function stateOf(runtime: Runtime, run: RunProcess, name: string): Promise
  * How each sandbox network stands, for `greenwright doctor`: nothing is
  * created or changed. Never throws.
  */
-export async function checkNetworks(runtime: Runtime, run: RunProcess): Promise<{ readonly ok: true; readonly value: Readonly<Record<string, NetworkState>> } | { readonly ok: false; readonly error: string }> {
+export async function checkNetworks(
+  runtime: Runtime,
+  run: RunProcess,
+): Promise<{ readonly ok: true; readonly value: Readonly<Record<string, NetworkState>> } | { readonly ok: false; readonly error: string }> {
   const states: Record<string, NetworkState> = {};
   for (const name of Object.values(NETWORKS)) {
     const state = await stateOf(runtime, run, name);

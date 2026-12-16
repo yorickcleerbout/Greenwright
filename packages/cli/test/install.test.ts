@@ -29,7 +29,10 @@ function fakeRuntime(outcome: Partial<{ exitCode: number; timedOut: boolean; std
   const calls: (readonly string[])[] = [];
   const run: RunProcess = async (_command, args) => {
     calls.push(args);
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: outcome.exitCode ?? 0, stdout: "", stderr: outcome.stderr ?? "", timedOut: outcome.timedOut ?? false, truncated: false } };
+    const answer: ProcessOutcome = {
+      ok: true,
+      value: { exitCode: outcome.exitCode ?? 0, stdout: "", stderr: outcome.stderr ?? "", timedOut: outcome.timedOut ?? false, truncated: false },
+    };
     return answer;
   };
   // The runtime of this system, so folders are shared as they would be here (on Windows, under /mnt).
@@ -81,7 +84,11 @@ describe("installDependencies", () => {
   });
 
   it.each([
-    ["an install that fails, with its last line, cleaned", { exitCode: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/no-such-package\u001B[0m\n\n" }, "npm could not install the dependencies (exit code 1): npm error 404 Not Found - GET https://registry.npmjs.org/no-such-package[0m"],
+    [
+      "an install that fails, with its last line, cleaned",
+      { exitCode: 1, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/no-such-package\u001B[0m\n\n" },
+      "npm could not install the dependencies (exit code 1): npm error 404 Not Found - GET https://registry.npmjs.org/no-such-package[0m",
+    ],
     ["an install that takes too long", { timedOut: true }, "npm took too long to install the dependencies"],
     [
       "a crash with the line that names the error, not Node.js's version line after its stack",

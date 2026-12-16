@@ -48,7 +48,7 @@ export function createAppJwt(appId: number | string, privateKeyPem: string, nowM
 
   // A JWT is three base64url parts joined by dots: header.payload.signature.
   const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-    const payload = base64url(
+  const payload = base64url(
     JSON.stringify({
       iat: now - BACKDATE_SECONDS,
       exp: now + LIFETIME_SECONDS,

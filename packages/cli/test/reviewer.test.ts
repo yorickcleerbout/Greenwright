@@ -17,7 +17,11 @@ const REVIEW = { verdict: "pass", summary: "Does what the spec asks.", findings:
 
 /** The agent loop's output: the model's final answer `answer`. */
 const loopOutput = (answer: unknown) =>
-  JSON.stringify({ status: 200, turns: 9, body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answer) }] } });
+  JSON.stringify({
+    status: 200,
+    turns: 9,
+    body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(answer) }] },
+  });
 
 /** A fake runtime whose sandbox prints `stdout`, recording what it was given. */
 function fakeRuntime(stdout: string | string[]) {
@@ -25,7 +29,10 @@ function fakeRuntime(stdout: string | string[]) {
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false } };
+    const answer: ProcessOutcome = {
+      ok: true,
+      value: { exitCode: 0, stdout: outputs.length > 1 ? (outputs.shift() ?? "") : (outputs[0] ?? ""), stderr: "", timedOut: false, truncated: false },
+    };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000006" }, calls };
@@ -49,7 +56,7 @@ describe("reviewWithLens", () => {
     const { deps } = fakeRuntime(loopOutput({ ...REVIEW, verdict: "changes-requested" }));
     expect(await reviewWithLens(deps, WORKSPACE, ACCESS, INPUT, "claude-opus-5-5")).toEqual({
       ok: false,
-      error: 'the correctness reviewer\'s answer cannot be used: the review\'s verdict is "changes-requested", but none of its findings is blocking',
+      error: "the correctness reviewer's answer cannot be used: the review's verdict is \"changes-requested\", but none of its findings is blocking",
     });
   });
 

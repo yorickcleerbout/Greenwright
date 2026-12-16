@@ -27,7 +27,7 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
  * Never throws: every outcome is a ParseResult.
  */
 export function parseCommand(body: string): ParseResult {
-   // Check the size before doing any work on the text.
+  // Check the size before doing any work on the text.
   if (body.length > MAX_BODY_LENGTH) {
     return fail({ reason: "too-long" });
   }
@@ -90,11 +90,7 @@ function findCommandLines(lines: readonly string[]): CommandLine[] {
  */
 function closesFence(line: string, openFence: string): boolean {
   const fence = FENCE_CLOSE.exec(line)?.[1];
-  return (
-    fence !== undefined &&
-    fence.charAt(0) === openFence.charAt(0) &&
-    fence.length >= openFence.length
-  );
+  return fence !== undefined && fence.charAt(0) === openFence.charAt(0) && fence.length >= openFence.length;
 }
 
 /**

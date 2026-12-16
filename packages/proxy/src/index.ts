@@ -10,5 +10,6 @@ export type { AdminOptions } from "./admin.js";
 export { MODEL_ADMIN_PORT, MODEL_PROXY_PORT, writeModelProxyScripts } from "./model-scripts.js";
 export type { ScriptsOutcome } from "./model-scripts.js";
 export { createAdminClient } from "./admin-client.js";
-export type { AdminClient, AdminResult } from "./admin-client.js";export { PROVIDER_RETRIES, retryDelay } from "./retry.js";
+export type { AdminClient, AdminResult } from "./admin-client.js";
+export { PROVIDER_RETRIES, retryDelay } from "./retry.js";
 export type { ProviderFailure, RetryPolicy } from "./retry.js";

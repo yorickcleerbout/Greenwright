@@ -88,7 +88,7 @@ describe("createModelProxy", () => {
     expect(logged).not.toContain(world.token);
     expect(logged).not.toContain("Hello");
   });
-  
+
   describe("refuses, without reaching the provider", () => {
     it.each([
       ["a request without a run token", { "x-api-key": "" }, REQUEST, 401],

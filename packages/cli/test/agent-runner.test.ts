@@ -5,7 +5,12 @@ import { runAgent } from "../src/agent-runner.js";
 
 const NODE = `docker.io/library/node@sha256:${"e".repeat(64)}`;
 const ACCESS = { runId: "acme-shop-7-00000001", token: "gwr_test-only-run-token", modelUrl: "http://10.89.0.7:8080" };
-const REQUEST = { model: "claude-sonnet-5-5", max_tokens: 8192, system: "You write specs.", messages: [{ role: "user" as const, content: "The issue, as data." }] as const };
+const REQUEST = {
+  model: "claude-sonnet-5-5",
+  max_tokens: 8192,
+  system: "You write specs.",
+  messages: [{ role: "user" as const, content: "The issue, as data." }] as const,
+};
 const FINAL = { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "{}" }] };
 const WORKSPACE = process.platform === "win32" ? "C:\\runs\\7f3a9c\\workspace" : "/srv/runs/7f3a9c/workspace";
 
@@ -14,7 +19,10 @@ function fakeRuntime(stdout: string, outcome: Partial<{ exitCode: number; timedO
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: outcome.exitCode ?? 0, stdout, stderr: "", timedOut: outcome.timedOut ?? false, truncated: false } };
+    const answer: ProcessOutcome = {
+      ok: true,
+      value: { exitCode: outcome.exitCode ?? 0, stdout, stderr: "", timedOut: outcome.timedOut ?? false, truncated: false },
+    };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const, platform: process.platform }, image: NODE, randomId: () => "00000001" }, calls };
@@ -31,7 +39,9 @@ describe("runAgent", () => {
     const shared = runtimePath(WORKSPACE, process.platform);
     expect(args.join(" ")).toContain("--name greenwright-spec-writer-00000001");
     expect(args.join(" ")).toContain("--network greenwright-model");
-    expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toEqual([`type=bind,source=${shared.ok ? shared.value : "?"},target=/workspace,readonly`]);
+    expect(args.filter((_arg, index) => args[index - 1] === "--mount")).toEqual([
+      `type=bind,source=${shared.ok ? shared.value : "?"},target=/workspace,readonly`,
+    ]);
     expect(args.join(" ")).toContain("--env GREENWRIGHT_MODEL_URL=http://10.89.0.7:8080");
     // The loop's code comes on stdin: as an argument it made the command line
     // longer than the 32,767 characters Windows allows (ENAMETOOLONG).

@@ -41,7 +41,9 @@ async function fileAt(path: string, maxBytes: number): Promise<"missing" | "file
 }
 
 /** The Node.js project in `workspace`, or why Greenwright cannot install it. Never throws. */
-export async function detectNodeProject(workspace: string): Promise<{ readonly ok: true; readonly value: NodeProject } | { readonly ok: false; readonly error: string }> {
+export async function detectNodeProject(
+  workspace: string,
+): Promise<{ readonly ok: true; readonly value: NodeProject } | { readonly ok: false; readonly error: string }> {
   const manifest = await fileAt(join(workspace, "package.json"), MAX_MANIFEST_BYTES);
   if (manifest === "missing") {
     return { ok: false, error: "there is no package.json at the repository's root: Greenwright serves Node.js repositories so far" };

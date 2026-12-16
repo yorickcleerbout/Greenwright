@@ -60,8 +60,6 @@ function clip(text: string, max: number): string {
 /** The instructions, from agents/intake.md: fixed, and the only instructions the model is given. */
 export const INTAKE_SYSTEM = AGENT.instructions;
 
-
-
 /** The request that asks `model` to judge `issue`. */
 export function intakeRequest(issue: IntakeIssue, model: string): MessagesRequest {
   const content = [

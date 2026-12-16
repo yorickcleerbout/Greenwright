@@ -6,7 +6,6 @@ import type { Result } from "./result.js";
 /** Who will own the App: the signed-in user, or one of their organizations. */
 export type AppOwner = { readonly kind: "user" } | { readonly kind: "organization"; readonly name: string };
 
-
 /** GitHub's rules for account names: letters, digits and single hyphens, at most 39 characters. */
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
@@ -29,7 +28,6 @@ export function registrationUrl(owner: AppOwner, state: string): Result<string> 
   url.searchParams.set("state", state);
   return { ok: true, value: url.toString() };
 }
-
 
 /**
  * The pages' one stylesheet: Greenwright's brand (light and dark), with
@@ -99,9 +97,7 @@ function page(title: string, body: string): string {
  * all the manifest flow needs.
  */
 export function registrationPage(manifest: GitHubAppManifest, actionUrl: string): string {
-  const rows = PERMISSIONS.map(
-    ([name, level, why]) => `<tr><th scope="row">${name}</th><td>${why}<span class="level">${level}</span></td></tr>`,
-  ).join("");
+  const rows = PERMISSIONS.map(([name, level, why]) => `<tr><th scope="row">${name}</th><td>${why}<span class="level">${level}</span></td></tr>`).join("");
   return page(
     "Create your Greenwright GitHub App",
     [
@@ -143,10 +139,5 @@ export function registrationRefusedPage(reason: string): string {
  * would be read as HTML (the classic cross-site scripting bug).
  */
 function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }

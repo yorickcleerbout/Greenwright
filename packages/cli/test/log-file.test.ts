@@ -20,7 +20,7 @@ describe("openLogFile", () => {
     const opened = await openLogFile("~/logs/watch.log", { home, now: at("2026-12-15T10:41:00.000Z") });
     expect(opened).toMatchObject({ ok: true });
     if (!opened.ok) return;
-    opened.value.write("Watching acme/shop for issues labelled \"wright\"");
+    opened.value.write('Watching acme/shop for issues labelled "wright"');
     // A line of several lines gets the time on each, so every line can be searched by it.
     opened.value.write("Usage:\n  greenwright watch --repo <owner/name>");
     opened.value.close();

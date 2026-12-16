@@ -13,7 +13,7 @@ export interface GitHubRequest {
   readonly body?: unknown;
   /** Query parameters, encoded by URLSearchParams so that no value can break out of its parameter. */
   readonly query?: Readonly<Record<string, string>>;
-    /** An ETag from an earlier answer: GitHub answers 304 Not Modified if nothing changed since. */
+  /** An ETag from an earlier answer: GitHub answers 304 Not Modified if nothing changed since. */
   readonly ifNoneMatch?: string;
 }
 
@@ -65,7 +65,7 @@ export async function callGitHub(fetchImpl: typeof fetch, request: GitHubRequest
     headers["If-None-Match"] = request.ifNoneMatch;
   }
 
-   // The path was checked above; the query is added by URLSearchParams, which
+  // The path was checked above; the query is added by URLSearchParams, which
   // encodes every character that could start a new parameter ("&", "=", "#").
   const url = new URL(`${API}${request.path}`);
   for (const [name, value] of Object.entries(request.query ?? {})) {

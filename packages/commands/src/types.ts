@@ -22,6 +22,4 @@ export type ParseError =
   | { readonly reason: "too-long" };
 
 /** The parser never throws: it always returns one of these two shapes. */
-export type ParseResult =
-  | { readonly ok: true; readonly command: Command }
-  | { readonly ok: false; readonly error: ParseError };
+export type ParseResult = { readonly ok: true; readonly command: Command } | { readonly ok: false; readonly error: ParseError };

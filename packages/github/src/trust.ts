@@ -8,7 +8,6 @@ import { isGitHubLogin } from "./registration.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
-
 const IssueEvent = z.object({
   event: z.string(),
   // null when the account that acted was deleted.
@@ -20,13 +19,7 @@ const IssueEvent = z.object({
  * The person who most recently added `label` to the issue: the one whose
  * action put the label there now. Never throws.
  */
-export async function findLabelActor(
-  token: string,
-  repo: RepoRef,
-  issue: number,
-  label: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Result<string>> {
+export async function findLabelActor(token: string, repo: RepoRef, issue: number, label: string, fetchImpl: typeof fetch = fetch): Promise<Result<string>> {
   const where = `${repo.owner}/${repo.name}#${issue}`;
   // Every page: events come oldest first, so the newest label event may be past the first 100.
   const response = await readPages(fetchImpl, {
@@ -68,7 +61,6 @@ export interface RepoAccess {
   readonly role: string;
 }
 
-
 const PermissionAnswer = z.object({
   role_name: z.string(),
   user: z.object({
@@ -88,16 +80,11 @@ const PermissionAnswer = z.object({
  * old levels (admin, write, read, none) and reports a triager as "read".
  * The per-capability flags in user.permissions say what someone can do.
  */
-export async function getRepoAccess(
-  token: string,
-  repo: RepoRef,
-  login: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Result<RepoAccess>> {
+export async function getRepoAccess(token: string, repo: RepoRef, login: string, fetchImpl: typeof fetch = fetch): Promise<Result<RepoAccess>> {
   // Only people have a repository role. App and bot accounts ("name[bot]")
   // and anything else that is not a GitHub user name never count.
   if (!isGitHubLogin(login)) {
-        return { ok: true, value: { canTriage: false, canWrite: false, role: "not a person" } };
+    return { ok: true, value: { canTriage: false, canWrite: false, role: "not a person" } };
   }
 
   const response = await callGitHub(fetchImpl, {

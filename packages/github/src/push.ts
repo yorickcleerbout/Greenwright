@@ -26,8 +26,7 @@ export const DEFAULT_LINE_LIMITS: LineLimits = { perCommit: 400, perRun: 2000 };
 
 /** One file of the commit, as a checked manifest has it (@greenwright/policy). */
 export type PushFile =
-  | { readonly path: string; readonly mode: "100644" | "100755"; readonly content: string }
-  | { readonly path: string; readonly deleted: true };
+  { readonly path: string; readonly mode: "100644" | "100755"; readonly content: string } | { readonly path: string; readonly deleted: true };
 
 /** A commit to push: where, on top of what, and what it changes. */
 export interface CommitPush {

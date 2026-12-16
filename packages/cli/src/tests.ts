@@ -107,7 +107,10 @@ const MAX_NAME_LENGTH = 200;
  * manager (npm is in every Node.js image, and pnpm would have to be fetched,
  * which the network-less sandbox cannot). JUnit is the default report.
  */
-export function testPlan(project: NodeProject, settings: TestSettings | undefined): { readonly ok: true; readonly value: TestPlan } | { readonly ok: false; readonly error: string } {
+export function testPlan(
+  project: NodeProject,
+  settings: TestSettings | undefined,
+): { readonly ok: true; readonly value: TestPlan } | { readonly ok: false; readonly error: string } {
   const report = settings?.tdd?.report ?? "junit";
   const configured = settings?.commands?.test;
   if (configured !== undefined && configured.length > 0) {
@@ -280,7 +283,10 @@ async function kindOf(path: string): Promise<"missing" | "directory" | "other"> 
  * following a link (to a file of the host's) and checked on what was opened
  * (readRegularFile), so nothing can be swapped in between.
  */
-async function readReport(path: string, exitCode: number): Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string }> {
+async function readReport(
+  path: string,
+  exitCode: number,
+): Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string }> {
   // A character takes at most four bytes in UTF-8, so a file of more than four
   // times the limit is surely too long; parseJUnit checks the exact length.
   const read = await readRegularFile(path, MAX_JUNIT_LENGTH * 4);

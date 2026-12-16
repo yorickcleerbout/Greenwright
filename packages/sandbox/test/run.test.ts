@@ -37,14 +37,14 @@ describe("runSandbox", () => {
     expect(calls[0]?.args.join(" ").includes("--userns keep-id:uid=10001,gid=10001")).toBe(mapped);
   });
 
-    it("hands the container its input on stdin, never as an argument", async () => {
+  it("hands the container its input on stdin, never as an argument", async () => {
     const { run, calls } = fakeRuntime(finished(0));
     await runSandbox(PODMAN, { ...REQUEST, input: '{"token":"gwr_secret-run-token"}' }, run, { timeoutMs: 600_000 });
     expect(calls[0]?.input).toBe('{"token":"gwr_secret-run-token"}');
     expect(calls[0]?.args.join(" ")).not.toContain("gwr_secret-run-token");
   });
-  
-    it("shares a Windows checkout through Podman's machine, under /mnt", async () => {
+
+  it("shares a Windows checkout through Podman's machine, under /mnt", async () => {
     const { run, calls } = fakeRuntime(finished(0));
     const windows = {
       ...REQUEST,
@@ -66,7 +66,10 @@ describe("runSandbox", () => {
     const { run, calls } = fakeRuntime(finished(0));
     const share = { ...REQUEST, workspace: "\\\\fileserver\\share\\repo" };
 
-    expect(await runSandbox({ command: "podman", platform: "win32" }, share, run, { timeoutMs: 600_000 })).toMatchObject({ ok: false, error: expect.stringContaining("not on a drive") });
+    expect(await runSandbox({ command: "podman", platform: "win32" }, share, run, { timeoutMs: 600_000 })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("not on a drive"),
+    });
     expect(calls).toEqual([]);
   });
   it("runs the hardened container with the time limit, and returns what it printed", async () => {
@@ -124,7 +127,10 @@ describe("runSandbox", () => {
 
       // After the second retry, the runtime's answer is the outcome.
       const failing = flakyRuntime([finished(125)]);
-      expect(await runSandbox(PODMAN, REQUEST, failing.run, { timeoutMs: 600_000, sleep: failing.sleep })).toMatchObject({ ok: true, value: { exitCode: 125 } });
+      expect(await runSandbox(PODMAN, REQUEST, failing.run, { timeoutMs: 600_000, sleep: failing.sleep })).toMatchObject({
+        ok: true,
+        value: { exitCode: 125 },
+      });
       expect(failing.calls.filter((call) => call === "run")).toHaveLength(3);
     });
 

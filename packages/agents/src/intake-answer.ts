@@ -16,11 +16,7 @@ export type IntakeDecision =
 export type IntakeAnswer = { readonly ok: true; readonly value: IntakeDecision } | { readonly ok: false; readonly error: string };
 
 /** A line of text: cleaned, on one line, not empty, at most `max` characters. */
-const line = (max: number) =>
-  z
-    .string()
-    .transform(oneLine)
-    .pipe(z.string().min(1).max(max));
+const line = (max: number) => z.string().transform(oneLine).pipe(z.string().min(1).max(max));
 
 const Decision = z.discriminatedUnion("verdict", [
   z.strictObject({ verdict: z.literal("actionable"), summary: line(300) }),

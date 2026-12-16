@@ -145,7 +145,7 @@ export async function runEgressTest(deps: EgressTestDeps, image: string): Promis
         print(`✗ The install sandbox ${check}: got ${key}=${actual}`);
       }
     }
-        if (failures === 0) {
+    if (failures === 0) {
       print("The egress proxy holds.");
       return 0;
     }

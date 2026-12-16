@@ -101,13 +101,13 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest, env
     return { ok: false, error: "a proxy's instance is 1 to 16 lower-case letters and digits" };
   }
   if (!isMountSource(request.scripts)) {
-    return { ok: false, error: "the proxy's scripts need an absolute path without commas, \"=\" or \".\" segments" };
+    return { ok: false, error: 'the proxy\'s scripts need an absolute path without commas, "=" or "." segments' };
   }
   if (!KEY.test(request.anthropicKey)) {
     return { ok: false, error: "the API key must be one line of printable characters" };
   }
   if (!SECRET.test(request.adminSecret)) {
-    return { ok: false, error: "the admin secret must be 32 to 128 letters, digits, \"-\" or \"_\"" };
+    return { ok: false, error: 'the admin secret must be 32 to 128 letters, digits, "-" or "_"' };
   }
   if (Object.keys(request.prices).length === 0) {
     return { ok: false, error: "the model proxy needs the price of at least one model" };
@@ -150,7 +150,7 @@ export function modelProxyArgs(runtime: Runtime, request: ModelProxyRequest, env
  * contains the key or the secret.
  */
 export async function startModelProxy(runtime: Runtime, run: RunProcess, request: ModelProxyRequest): Promise<ModelStartOutcome> {
-    // The scripts as the runtime sees them: on Windows, through Podman's machine.
+  // The scripts as the runtime sees them: on Windows, through Podman's machine.
   const scripts = sharedPath(runtime, request.scripts);
   if (!scripts.ok) {
     return { ok: false, error: scripts.error };

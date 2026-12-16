@@ -88,7 +88,12 @@ export async function openPullRequest(token: string, repo: RepoRef, text: PullRe
  * branch that is not there is fine. The token needs contents: write. GitHub
  * closes a pull request whose branch is deleted. Never throws.
  */
-export async function deleteIssueBranch(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly deleted: boolean }>> {
+export async function deleteIssueBranch(
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly deleted: boolean }>> {
   const branch = branchFor(issue);
   const response = await callGitHub(fetchImpl, { method: "DELETE", path: `/repos/${repo.owner}/${repo.name}/git/refs/heads/${branch}`, token });
   if (!response.ok) {
@@ -127,7 +132,13 @@ function githubSays(body: unknown): string | undefined {
       .replace(/\s+/g, " ")
       .trim();
   const details = (parsed.data.errors ?? [])
-    .map((error) => (error.message !== undefined ? plain(error.message) : error.field !== undefined && error.code !== undefined ? `${plain(error.field)} is ${plain(error.code)}` : ""))
+    .map((error) =>
+      error.message !== undefined
+        ? plain(error.message)
+        : error.field !== undefined && error.code !== undefined
+          ? `${plain(error.field)} is ${plain(error.code)}`
+          : "",
+    )
     .filter((detail) => detail !== "");
   const message = plain(parsed.data.message ?? "");
   const text = [message, details.join("; ")].filter((part) => part !== "").join(": ");
@@ -138,7 +149,12 @@ function githubSays(body: unknown): string | undefined {
  * The open pull request from the issue's branch, or undefined. The token
  * needs pull_requests: read. Never throws.
  */
-export async function findIssuePull(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch = fetch): Promise<Result<{ readonly number: number; readonly url: string } | undefined>> {
+export async function findIssuePull(
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly number: number; readonly url: string } | undefined>> {
   const found = await openPullFrom(token, repo, issue, fetchImpl);
   return found.ok ? { ok: true, value: found.value === undefined ? undefined : { number: found.value.number, url: found.value.html_url } } : found;
 }

@@ -61,7 +61,10 @@ export async function applyManifest(
       return { ok: false, error: `${file.path} is a link in the workspace: Greenwright writes nothing through a link` };
     }
     if ("deleted" in file ? kind !== "file" : kind !== "file" && kind !== "missing") {
-      return { ok: false, error: "deleted" in file ? `${file.path} cannot be deleted: it is not a file in the workspace` : `${file.path} is not a regular file in the workspace` };
+      return {
+        ok: false,
+        error: "deleted" in file ? `${file.path} cannot be deleted: it is not a file in the workspace` : `${file.path} is not a regular file in the workspace`,
+      };
     }
     if (kind === "file") {
       before.set(file.path, await readFile(target, "utf8"));

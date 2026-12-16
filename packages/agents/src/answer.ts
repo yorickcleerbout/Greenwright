@@ -39,7 +39,10 @@ export function readJsonAnswer(response: unknown): JsonAnswer {
     return { ok: false, error: `the model's answer is not text alone (it holds: ${held.join(", ") || "nothing"})` };
   }
 
-  const text = blocks.map((block) => block.text).join("").trim();
+  const text = blocks
+    .map((block) => block.text)
+    .join("")
+    .trim();
   const json = (FENCED.exec(text)?.[1] ?? text).trim();
   if (!json.startsWith("{") || !json.endsWith("}")) {
     return { ok: false, error: "the model's answer is not one JSON object" };

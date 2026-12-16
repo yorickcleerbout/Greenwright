@@ -119,7 +119,8 @@ function describe(json: JsonSchema): string {
 /** " above 0", " from 1 to 10", or nothing for a number without bounds. */
 function range(json: JsonSchema): string {
   const maximum = json.maximum !== undefined && json.maximum < UNBOUNDED ? json.maximum : undefined;
-  if (json.exclusiveMinimum !== undefined) return maximum === undefined ? ` above ${json.exclusiveMinimum}` : ` above ${json.exclusiveMinimum}, at most ${maximum}`;
+  if (json.exclusiveMinimum !== undefined)
+    return maximum === undefined ? ` above ${json.exclusiveMinimum}` : ` above ${json.exclusiveMinimum}, at most ${maximum}`;
   if (json.minimum !== undefined) return maximum === undefined ? ` of at least ${json.minimum}` : ` from ${json.minimum} to ${maximum}`;
   return maximum === undefined ? "" : ` of at most ${maximum}`;
 }

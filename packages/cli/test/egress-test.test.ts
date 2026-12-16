@@ -71,13 +71,11 @@ describe("runEgressTest", () => {
     expect(await runEgressTest(podman.deps, NODE)).toBe(1);
     expect(podman.calls.some((call) => call.startsWith("run --rm"))).toBe(false);
   });
-  
+
   it("shows the proxy's own log when a check fails", async () => {
     const podman = fakePodman(SOUND.map((entry) => (entry.startsWith("registry=") ? "registry=refused-502" : entry)));
     await runEgressTest(podman.deps, NODE);
-    expect(podman.printed).toContain(
-      '  proxy log: {"target":"registry.npmjs.org:443","allowed":false,"reason":"the registry could not be reached"}',
-    );
+    expect(podman.printed).toContain('  proxy log: {"target":"registry.npmjs.org:443","allowed":false,"reason":"the registry could not be reached"}');
     expect(podman.calls).toContain("logs --tail 20 greenwright-egress-proxy");
   });
 });

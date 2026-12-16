@@ -57,7 +57,7 @@ describe("getApp", () => {
     expect(await getApp("jwt-for-tests", fetchImpl)).toMatchObject({ ok: false });
   });
 
-    it("says when GitHub knows no App with that ID", async () => {
+  it("says when GitHub knows no App with that ID", async () => {
     const { fetchImpl } = fakeFetch(404, { message: "Integration not found" });
     expect(await getApp("jwt-for-tests", fetchImpl)).toMatchObject({
       ok: false,

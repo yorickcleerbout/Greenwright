@@ -75,7 +75,10 @@ describe("startProxies", () => {
       expect.stringContaining(`--name greenwright-model-proxy-${instance} `),
     ]);
     if (started.ok) await started.value.stop();
-    expect(world.calls.filter((call) => call.startsWith("rm --force")).slice(-2)).toEqual([`rm --force greenwright-model-proxy-${instance}`, `rm --force greenwright-egress-proxy-${instance}`]);
+    expect(world.calls.filter((call) => call.startsWith("rm --force")).slice(-2)).toEqual([
+      `rm --force greenwright-model-proxy-${instance}`,
+      `rm --force greenwright-egress-proxy-${instance}`,
+    ]);
   });
 
   it("gives the API key to the model proxy only", async () => {
@@ -98,8 +101,14 @@ describe("startProxies", () => {
 
     await started.value.stop();
     await started.value.stop();
-    expect(world.calls.filter((call) => call.startsWith("rm --force")).slice(-2)).toEqual(["rm --force greenwright-model-proxy", "rm --force greenwright-egress-proxy"]);
-    expect(world.calls.filter((call) => call.startsWith("secret rm")).slice(-2)).toEqual(["secret rm greenwright-anthropic-key", "secret rm greenwright-admin-secret"]);
+    expect(world.calls.filter((call) => call.startsWith("rm --force")).slice(-2)).toEqual([
+      "rm --force greenwright-model-proxy",
+      "rm --force greenwright-egress-proxy",
+    ]);
+    expect(world.calls.filter((call) => call.startsWith("secret rm")).slice(-2)).toEqual([
+      "secret rm greenwright-anthropic-key",
+      "secret rm greenwright-admin-secret",
+    ]);
     // Once before starting (a leftover from a crash), once when stopped; stopping again removes nothing.
     expect(world.calls.filter((call) => call === "rm --force greenwright-model-proxy")).toHaveLength(2);
     expect(folders.filter((folder) => existsSync(folder))).toEqual([]);

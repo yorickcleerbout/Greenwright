@@ -26,7 +26,14 @@ const PROJECT: Record<string, string> = {
 
 /** The approved SPEC.md and PLAN.md, as the spec comment holds them, and their hash. */
 const PLAN = renderPlan(
-  { tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "assertion: total equals 45 but was 50" }], files: [], risks: [], dependencies: [], exempt: [], estimate: { tokens: 1000, minutes: 5 } },
+  {
+    tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "assertion: total equals 45 but was 50" }],
+    files: [],
+    risks: [],
+    dependencies: [],
+    exempt: [],
+    estimate: { tokens: 1000, minutes: 5 },
+  },
   BASE,
 );
 const FILES = specText("# Discount codes\n\n## Problem\n\nNo codes.\n", PLAN);
@@ -72,7 +79,12 @@ const RED_FILE = { path: "src/discount.test.js", mode: "100644", content: "test(
 const GREEN_FILE = { path: "src/cart.js", mode: "100644", content: "export const total = (cart, code) => (code === 'SAVE10' ? cart.sum * 0.9 : cart.sum);\n" };
 /** What the agent loop prints for a builder that answers `message` with `changes`. */
 const builderSays = (message: string, changes: unknown[]) =>
-  JSON.stringify({ status: 200, turns: 6, body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ message }) }] }, changes });
+  JSON.stringify({
+    status: 200,
+    turns: 6,
+    body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ message }) }] },
+    changes,
+  });
 
 let home: string;
 beforeEach(async () => {
@@ -91,7 +103,15 @@ const NO_REFACTOR = "version: 1\ntdd:\n  refactor: false\n";
  * writes the next report of `reports`. Records what the builder was asked,
  * what was pushed, and the pull request.
  */
-function fakeWorld(world: { builder: string[]; reports: string[]; comment?: string; branch?: IssueBranch; files?: Record<string, string>; findings?: PublishedFinding[]; config?: string }) {
+function fakeWorld(world: {
+  builder: string[];
+  reports: string[];
+  comment?: string;
+  branch?: IssueBranch;
+  files?: Record<string, string>;
+  findings?: PublishedFinding[];
+  config?: string;
+}) {
   /** What src/cart.js held in the workspace at each test run: proof of what the workspace was. */
   const cartAtRuns: string[] = [];
   const builderInputs: { request: { model: string; messages: { content: string }[] }; tools?: string }[] = [];
@@ -219,7 +239,11 @@ describe("the build agent", () => {
 
   it("needs no commit for a cycle whose test the builder finds already there, and tells the reviewers", async () => {
     const world = fakeWorld({
-      builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]), builderSays("test(red): the cart's tests exist already", [])],
+      builder: [
+        builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]),
+        builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]),
+        builderSays("test(red): the cart's tests exist already", []),
+      ],
       reports: [junit(), junit("fails"), junit("passes")],
       comment: TWO_TESTS.comment,
     });
@@ -237,7 +261,11 @@ describe("the build agent", () => {
 
   describe("with the refactor phase (on unless tdd.refactor is false)", () => {
     const ON = "version: 1\n";
-    const TIDIER = { path: "src/cart.js", mode: "100644", content: "const DISCOUNTS = { SAVE10: 0.9 };\nexport const total = (cart, code) => cart.sum * (DISCOUNTS[code] ?? 1);\n" };
+    const TIDIER = {
+      path: "src/cart.js",
+      mode: "100644",
+      content: "const DISCOUNTS = { SAVE10: 0.9 };\nexport const total = (cart, code) => cart.sum * (DISCOUNTS[code] ?? 1);\n",
+    };
 
     it("gives the builder a refactor phase after each green commit, and pushes an improvement the verifier accepts", async () => {
       const world = fakeWorld({
@@ -305,7 +333,11 @@ describe("the build agent", () => {
       expect(off.builderInputs.map((input) => dataOf(input).phase)).toEqual(["red", "green"]);
       // And on, there is one, so the rule is about the green commit.
       const on = fakeWorld({
-        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]), builderSays("refactor: nothing", [])],
+        builder: [
+          builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]),
+          builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE]),
+          builderSays("refactor: nothing", []),
+        ],
         reports: [junit(), junit("fails"), junit("passes")],
         config: ON,
       });
@@ -375,9 +407,23 @@ describe("the build agent", () => {
       expect(world.pushed.map((commit) => [commit.step, commit.parent])).toEqual([["cycle1.green", HEAD]]);
     });
 
-    const FINDING: PublishedFinding = { reviewer: "correctness", path: "src/cart.js", line: 1, title: "SAVE20 is ignored", detail: "Unknown codes must throw a RangeError." };
-    const FIX_TEST = { path: "src/save20.test.js", mode: "100644", content: "test('SAVE20', () => expect(() => total({ sum: 50 }, 'SAVE20')).toThrow(RangeError));\n" };
-    const FIX = { path: "src/cart.js", mode: "100644", content: "export const total = (cart, code) => { if (code !== 'SAVE10') throw new RangeError(code); return cart.sum * 0.9; };\n" };
+    const FINDING: PublishedFinding = {
+      reviewer: "correctness",
+      path: "src/cart.js",
+      line: 1,
+      title: "SAVE20 is ignored",
+      detail: "Unknown codes must throw a RangeError.",
+    };
+    const FIX_TEST = {
+      path: "src/save20.test.js",
+      mode: "100644",
+      content: "test('SAVE20', () => expect(() => total({ sum: 50 }, 'SAVE20')).toThrow(RangeError));\n",
+    };
+    const FIX = {
+      path: "src/cart.js",
+      mode: "100644",
+      content: "export const total = (cart, code) => { if (code !== 'SAVE10') throw new RangeError(code); return cart.sum * 0.9; };\n",
+    };
     /** The reports: SAVE10 passing, and SAVE20 missing, failing or passing. */
     const withSave20 = (save20?: "fails" | "passes") =>
       junit("passes").replace(
@@ -421,7 +467,9 @@ describe("the build agent", () => {
         findings: [FINDING],
         config: "version: 1\nreview:\n  max_fix_rounds: 2\n",
       });
-      await expect(world.build(ISSUE, SPEC_HASH)).rejects.toThrow("review still asks for changes after 2 rounds of fixes, as many as review.max_fix_rounds allows");
+      await expect(world.build(ISSUE, SPEC_HASH)).rejects.toThrow(
+        "review still asks for changes after 2 rounds of fixes, as many as review.max_fix_rounds allows",
+      );
       expect(world.builderInputs).toEqual([]);
       expect(world.pushed).toEqual([]);
     });
@@ -465,7 +513,7 @@ describe("the build agent", () => {
     const REMOVED = { path: "src/cart.test.js", deleted: true };
     const world = fakeWorld({
       builder: [builderSays("test(red): remove the old total test the spec replaces", [REMOVED])],
-      reports: [junit(), "<testsuites><testsuite name=\"s\"></testsuite></testsuites>"],
+      reports: [junit(), '<testsuites><testsuite name="s"></testsuite></testsuites>'],
     });
     await expect(world.build(ISSUE, SPEC_HASH)).resolves.toBeUndefined();
 
@@ -479,7 +527,10 @@ describe("the build agent", () => {
     /** The cart's old test, changed to what the spec now asks: SAVE10 off every total. */
     const CHANGED_TEST = { path: "src/cart.test.js", mode: "100644", content: "test('total', () => expect(total({ sum: 50 }, 'SAVE10')).toBe(45));\n" };
     /** The run after the adjust commit: the cart's changed test fails, and so does SAVE10, still. */
-    const ADJUSTED = junit("fails").replace('<testcase classname="src/cart.test.js" name="total"/>', '<testcase classname="src/cart.test.js" name="total"><failure type="AssertionError" message="expected 50 to be 45"/></testcase>');
+    const ADJUSTED = junit("fails").replace(
+      '<testcase classname="src/cart.test.js" name="total"/>',
+      '<testcase classname="src/cart.test.js" name="total"><failure type="AssertionError" message="expected 50 to be 45"/></testcase>',
+    );
 
     it("is pushed as an adjust commit with only its tests, verified to change what they expect, then as the green commit, and the reviewers are told", async () => {
       const world = fakeWorld({

@@ -74,7 +74,7 @@ export interface Store {
   restore(key: IssueKey, restored: RestoredIssue): StoreResult<StoredIssue>;
   /** Applies an event through the state machine and saves the result, all or nothing. */
   apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
-    /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
+  /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
   acquire(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
   /** Extends `holder`'s lease by `ttlMs` from now (a heartbeat): only while `holder` still holds it. */
   renew(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
@@ -171,7 +171,7 @@ export async function openStore(path: string, now: () => number = Date.now): Pro
     // defensive: SQL can then not be used to deliberately corrupt the file.
     db = new DatabaseSync(path, { defensive: true });
     const version = z.object({ user_version: z.number() }).parse(db.prepare("PRAGMA user_version").get()).user_version;
-      if (version > SCHEMA_VERSION) {
+    if (version > SCHEMA_VERSION) {
       db.close();
       return fail(`the store at ${path} was written by a different version of Greenwright (layout ${version})`);
     }
@@ -256,7 +256,9 @@ async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok
 }
 
 function createStore(db: DatabaseSync, now: () => number): Store {
-  const select = db.prepare(`SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,);
+  const select = db.prepare(
+    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,
+  );
   const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
   // DO NOTHING: an issue the store still tracks keeps its own state.
   const restoreRow = db.prepare(
@@ -297,14 +299,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     };
   };
 
-    /** Gives `holder` the issue until `ttlMs` from now. */
+  /** Gives `holder` the issue until `ttlMs` from now. */
   const saveLease = (key: Key, holder: string, ttlMs: number): StoreResult<Lease> => {
     const expiresAtMs = now() + ttlMs;
     setLease.run(holder, expiresAtMs, key.repo, key.number);
     return { ok: true, value: { holder, expiresAtMs } };
   };
 
-    /** The issue, or an error if it is not tracked (or its row is damaged). */
+  /** The issue, or an error if it is not tracked (or its row is damaged). */
   const readTracked = (key: Key): StoreResult<StoredIssue> => {
     const stored = read(key);
     if (!stored.ok) {
@@ -313,16 +315,16 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     return stored.value === undefined ? fail(`${key.repo}#${key.number} is not tracked`) : { ok: true, value: stored.value };
   };
   return {
-     get(raw) {
+    get(raw) {
       const key = normaliseKey(raw);
       return key.ok ? guarded(() => read(key.value)) : key;
     },
 
     track(raw) {
-        const key = normaliseKey(raw);
-        if (!key.ok) {
-            return key;
-        }
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
       return guarded(() => {
         const trackedAt = now();
         insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, new Date(trackedAt).toISOString());
@@ -358,10 +360,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     },
 
     apply(raw, event) {
-        const key = normaliseKey(raw);
-        if (!key.ok) {
-            return key;
-        }
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
       return transaction(db, () => {
         const stored = readTracked(key.value);
         if (!stored.ok) {
@@ -393,9 +395,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         }
         const current = stored.value.lease;
         if (current !== undefined && current.holder !== holder) {
-          return fail(
-            `${key.value.repo}#${key.value.number} is held by ${current.holder} until ${new Date(current.expiresAtMs).toISOString()}`,
-          );
+          return fail(`${key.value.repo}#${key.value.number} is held by ${current.holder} until ${new Date(current.expiresAtMs).toISOString()}`);
         }
         return saveLease(key.value, holder, ttlMs);
       });
@@ -472,7 +472,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         return { ok: true, value: cursor };
       });
     },
-    
+
     addUsage(raw, usage) {
       const key = normaliseKey(raw);
       if (!key.ok) {

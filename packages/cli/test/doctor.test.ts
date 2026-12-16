@@ -44,18 +44,23 @@ const INSTALL =
 
 const API_KEY = "sk-ant-test-only-not-a-real-key-0123456789";
 
-const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" }, installations_count: 1 };
+const APP = {
+  id: 123456,
+  slug: "greenwright-test",
+  name: "Greenwright (test)",
+  html_url: "https://github.com/apps/greenwright-test",
+  owner: { login: "acme" },
+  installations_count: 1,
+};
 
 /** A temporary home with the files `greenwright init` would have written. */
 let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "greenwright-doctor-"));
   await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
-  await writeNewHostConfig(
-    "~/.greenwright/config.yml",
-    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + AGENT_SETTINGS,
-    { home },
-  );
+  await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + AGENT_SETTINGS, {
+    home,
+  });
   await writeFile(join(home, ".greenwright", "anthropic.key"), `${API_KEY}\n`, { mode: 0o600 });
   await privateFile(join(home, ".greenwright", "anthropic.key"));
 });

@@ -9,6 +9,4 @@ export interface ConfigError {
 }
 
 /** Reading a config file never throws: it returns one of these two shapes. */
-export type ConfigResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly errors: readonly ConfigError[] };
+export type ConfigResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly errors: readonly ConfigError[] };

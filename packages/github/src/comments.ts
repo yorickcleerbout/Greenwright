@@ -22,7 +22,6 @@ export interface NewComment {
   readonly createdAt: string;
 }
 
-
 const ListedComment = z.object({
   id: z.number().int().positive(),
   body: z.string().nullable(),

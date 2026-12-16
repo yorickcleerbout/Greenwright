@@ -136,7 +136,9 @@ describe("runModelTest", () => {
       const proxy = world.calls.find((call) => call.startsWith("run --detach")) ?? "";
       expect(world.inputs["secret create greenwright-anthropic-key -"]).toBe("sk-ant-from-the-key-file-0123456789");
       expect(proxy).not.toContain("sk-ant-from-the-key-file");
-      expect(proxy).toContain('"claude-haiku-5-5":{"inputPerMillion":0.1,"outputPerMillion":0.5,"cacheWritePerMillion":0.2,"cacheReadPerMillion":0.01,"longContext"');
+      expect(proxy).toContain(
+        '"claude-haiku-5-5":{"inputPerMillion":0.1,"outputPerMillion":0.5,"cacheWritePerMillion":0.2,"cacheReadPerMillion":0.01,"longContext"',
+      );
       expect(world.calls.find((call) => call.startsWith("run --rm"))).toContain("--env GREENWRIGHT_TEST_MODEL=claude-haiku-5-5");
     });
 

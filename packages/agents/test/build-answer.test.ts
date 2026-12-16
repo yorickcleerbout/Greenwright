@@ -23,13 +23,25 @@ describe("parseBuildAnswer", () => {
   });
 
   it("puts the phase's prefix on a message with another one, or none, rather than throwing the phase's work away", () => {
-    expect(parseBuildAnswer(json({ message: "feat(green): SAVE10 takes 10% off" }), "red")).toEqual({ ok: true, value: { message: "test(red): SAVE10 takes 10% off" } });
+    expect(parseBuildAnswer(json({ message: "feat(green): SAVE10 takes 10% off" }), "red")).toEqual({
+      ok: true,
+      value: { message: "test(red): SAVE10 takes 10% off" },
+    });
     expect(parseBuildAnswer(json({ message: "test(red): SAVE10\n\nWhy." }), "green")).toEqual({ ok: true, value: { message: "feat(green): SAVE10\n\nWhy." } });
     // A fix stays a fix; a type with a "!" or a scope is still a type.
-    expect(parseBuildAnswer(json({ message: "fix: totals round to cents" }), "green")).toEqual({ ok: true, value: { message: "fix(green): totals round to cents" } });
-    expect(parseBuildAnswer(json({ message: "chore(cart)!: one rule table" }), "refactor")).toEqual({ ok: true, value: { message: "refactor: one rule table" } });
+    expect(parseBuildAnswer(json({ message: "fix: totals round to cents" }), "green")).toEqual({
+      ok: true,
+      value: { message: "fix(green): totals round to cents" },
+    });
+    expect(parseBuildAnswer(json({ message: "chore(cart)!: one rule table" }), "refactor")).toEqual({
+      ok: true,
+      value: { message: "refactor: one rule table" },
+    });
     // No type at all: the prefix goes in front.
-    expect(parseBuildAnswer(json({ message: "SAVE20 is valid: 20% off" }), "green")).toEqual({ ok: true, value: { message: "feat(green): SAVE20 is valid: 20% off" } });
+    expect(parseBuildAnswer(json({ message: "SAVE20 is valid: 20% off" }), "green")).toEqual({
+      ok: true,
+      value: { message: "feat(green): SAVE20 is valid: 20% off" },
+    });
   });
 
   it("shortens a first line longer than 72 characters at a word, keeping the whole line as the body's first paragraph", () => {

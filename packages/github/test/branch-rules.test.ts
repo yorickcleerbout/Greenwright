@@ -28,7 +28,11 @@ describe("readBranchRules", () => {
       },
       { type: "pull_request", ruleset_id: 1, parameters: { required_approving_review_count: 1, dismiss_stale_reviews_on_push: true } },
       { type: "pull_request", ruleset_id: 2, parameters: { required_approving_review_count: 2 } },
-      { type: "required_status_checks", ruleset_id: 2, parameters: { required_status_checks: [{ context: "greenwright / review: tests", integration_id: 123456 }] } },
+      {
+        type: "required_status_checks",
+        ruleset_id: 2,
+        parameters: { required_status_checks: [{ context: "greenwright / review: tests", integration_id: 123456 }] },
+      },
     ]);
     expect(await readBranchRules("t", SHOP, "main", github.fetchImpl)).toEqual({
       ok: true,

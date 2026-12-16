@@ -1,12 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import {
-  tightenAllowlist,
-  tightenGate,
-  tightenLevel,
-  tightenMaximum,
-  tightenProtectedList,
-} from "../src/index.js";
+import { tightenAllowlist, tightenGate, tightenLevel, tightenMaximum, tightenProtectedList } from "../src/index.js";
 
 // Short entries from a small alphabet, so generated lists often overlap.
 const entry = fc.stringMatching(/^[a-c]{1,2}$/);

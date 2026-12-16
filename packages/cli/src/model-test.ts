@@ -99,7 +99,7 @@ const PROBE_TIMEOUT_MS = 180_000;
 /** Runs the model self-test; returns the exit code. */
 export async function runModelTest(deps: ModelTestDeps, options: ModelTestOptions): Promise<number> {
   const { print, run } = deps;
-    const key = await readAnthropicKey(deps.env, { home: deps.home });
+  const key = await readAnthropicKey(deps.env, { home: deps.home });
   if (!key.ok) {
     for (const error of key.errors) {
       print(`✗ ${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`);
@@ -151,7 +151,7 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
 
     const admin = createAdminClient(started.value.adminUrl, adminSecret, deps.fetch);
     const runId = `selftest-${randomBytes(4).toString("hex")}`;
-        const grant = {
+    const grant = {
       runId,
       agent: "self-test",
       models: [model],
@@ -236,7 +236,6 @@ export async function runModelTest(deps: ModelTestDeps, options: ModelTestOption
   }
 }
 
-
 /**
  * The model to try and its prices: from the flags when given, otherwise the
  * intake agent's model and its prices from the host config.
@@ -249,7 +248,10 @@ async function chooseModel(
     // The self-test's own prices: the cache prices equal the input price, and
     // the test request uses no cache, so only input and output are counted.
     const { input, output } = options.prices;
-    return { ok: true, value: { model: options.model, price: { inputPerMillion: input, outputPerMillion: output, cacheWritePerMillion: input, cacheReadPerMillion: input } } };
+    return {
+      ok: true,
+      value: { model: options.model, price: { inputPerMillion: input, outputPerMillion: output, cacheWritePerMillion: input, cacheReadPerMillion: input } },
+    };
   }
   const config = await readHostConfig(DEFAULT_HOST_CONFIG_PATH, { home: deps.home });
   if (!config.ok) {

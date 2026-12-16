@@ -39,7 +39,9 @@ export async function checkPrivateDirectory(configured: string, options: Directo
     stats = await lstat(path);
   } catch (failure) {
     const code = (failure as NodeJS.ErrnoException).code;
-    return [error(code === "ENOENT" ? `${configured} does not exist; run greenwright init first` : `cannot look at ${configured} (${code ?? "unknown error"})`)];
+    return [
+      error(code === "ENOENT" ? `${configured} does not exist; run greenwright init first` : `cannot look at ${configured} (${code ?? "unknown error"})`),
+    ];
   }
 
   if (stats.isSymbolicLink()) {

@@ -58,7 +58,6 @@ describe("exchangeCode", () => {
     });
   });
 
-  
   it.each(["..", "../user", "abc/def", ""])("refuses the code %j without calling GitHub", async (code) => {
     const { fetchImpl, calls } = fakeFetch(201, CREATED);
     expect(await exchangeCode(code, fetchImpl)).toMatchObject({ ok: false });

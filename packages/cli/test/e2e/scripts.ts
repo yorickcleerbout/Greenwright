@@ -26,11 +26,13 @@ export const GREEN_1 = { path: "src/cart.js", content: "export const total = (ca
 export const RED_2 = { path: "src/codes.test.js", content: 'check("unknown codes are refused", "src/cart.js", "RangeError")\n' };
 export const GREEN_2 = {
   path: "src/cart.js",
-  content: "export const total = (cart, code) => {\n  if (code !== undefined && code !== 'SAVE10') throw new RangeError(code);\n  return code === 'SAVE10' ? cart.sum * 0.9 : cart.sum;\n};\n",
+  content:
+    "export const total = (cart, code) => {\n  if (code !== undefined && code !== 'SAVE10') throw new RangeError(code);\n  return code === 'SAVE10' ? cart.sum * 0.9 : cart.sum;\n};\n",
 };
 export const REFACTORED_2 = {
   path: "src/cart.js",
-  content: "const DISCOUNTS = { SAVE10: 0.9 };\nexport const total = (cart, code) => {\n  if (code !== undefined && !(code in DISCOUNTS)) throw new RangeError(code);\n  return cart.sum * (DISCOUNTS[code] ?? 1);\n};\n",
+  content:
+    "const DISCOUNTS = { SAVE10: 0.9 };\nexport const total = (cart, code) => {\n  if (code !== undefined && !(code in DISCOUNTS)) throw new RangeError(code);\n  return cart.sum * (DISCOUNTS[code] ?? 1);\n};\n",
 };
 
 export const PASS = { verdict: "pass", summary: "The change does what the spec asks, with tests that would catch a regression.", findings: [] };

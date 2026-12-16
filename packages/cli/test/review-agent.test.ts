@@ -25,7 +25,14 @@ const GREEN = "export const total = (cart, code) => (code === 'SAVE10' ? cart.su
 
 /** The approved spec, as the spec comment holds it, and its hash. */
 const PLAN = renderPlan(
-  { tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "x" }], files: [], risks: [], dependencies: [], exempt: [], estimate: { tokens: 1000, minutes: 5 } },
+  {
+    tests: [{ name: "SAVE10 takes 10% off", criterion: "AC1", failure: "x" }],
+    files: [],
+    risks: [],
+    dependencies: [],
+    exempt: [],
+    estimate: { tokens: 1000, minutes: 5 },
+  },
   BASE,
 );
 const FILES = specText("# Discount codes\n\n## Problem\n\nNo codes.\n", PLAN);
@@ -45,12 +52,22 @@ const BRANCH: IssueBranch = {
     { sha: HEAD, message: `feat(green): x\n\nGreenwright-Run: ${SPEC_HASH.slice(0, 12)} step=cycle1.green\n` },
   ],
   changed: [{ path: "src/cart.js", removed: false }],
-  diff: [{ path: "src/cart.js", status: "modified", patch: "@@ -1 +1 @@\n-export const total = (cart) => cart.sum;\n+export const total = (cart, code) => (code === 'SAVE10' ? cart.sum * 0.9 : cart.sum);" }],
+  diff: [
+    {
+      path: "src/cart.js",
+      status: "modified",
+      patch: "@@ -1 +1 @@\n-export const total = (cart) => cart.sum;\n+export const total = (cart, code) => (code === 'SAVE10' ? cart.sum * 0.9 : cart.sum);",
+    },
+  ],
 };
 
 /** What the agent loop prints for a reviewer that answers `review`. */
 const reviewerSays = (review: unknown) =>
-  JSON.stringify({ status: 200, turns: 5, body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(review) }] } });
+  JSON.stringify({
+    status: 200,
+    turns: 5,
+    body: { type: "message", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(review) }] },
+  });
 const PASS = { verdict: "pass", summary: "Does what the spec asks.", findings: [] };
 const CHANGES = {
   verdict: "changes-requested",
@@ -100,7 +117,10 @@ function fakeWorld(world: { reviewers: string[]; branch?: IssueBranch | undefine
     readSpecComment: async () => ({ ok: true, value: COMMENT }),
     readBranch: async () => ({ ok: true, value: "branch" in world ? world.branch : BRANCH }),
     readFiles: async (_commit, paths) => ({ ok: true, value: paths.map((path) => ({ path, mode: "100644" as const, content: GREEN })) }),
-    findPull: async () => ({ ok: true, value: world.pull === undefined ? undefined : { number: world.pull, url: `https://github.com/acme/shop/pull/${world.pull}` } }),
+    findPull: async () => ({
+      ok: true,
+      value: world.pull === undefined ? undefined : { number: world.pull, url: `https://github.com/acme/shop/pull/${world.pull}` },
+    }),
     publishCheck: async (check) => {
       checks.push(check);
       return { ok: true, value: undefined };

@@ -37,7 +37,13 @@ afterAll(async () => {
 /** Every file under `directory`, relative to it, with "/". */
 async function filesIn(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { recursive: true, withFileTypes: true });
-  return entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(directory.length + 1).replaceAll("\\", "/"));
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      join(entry.parentPath, entry.name)
+        .slice(directory.length + 1)
+        .replaceAll("\\", "/"),
+    );
 }
 
 describe("buildPackage", () => {
@@ -47,7 +53,19 @@ describe("buildPackage", () => {
     expect(manifest).toMatchObject({ name: "greenwright", version: "0.26.0", bin: { greenwright: "bin/greenwright.mjs" } });
 
     const files = (await filesIn(out)).filter((file) => !file.startsWith("node_modules/"));
-    expect(files).toEqual(expect.arrayContaining(["package.json", "README.md", "LICENSE", "bin/greenwright.mjs", "lib/cli/src/main.js", "lib/config/src/index.js", "lib/agents/agents/builder.md", "lib/agents/src/sandbox/agent-loop.mjs", "lib/proxy/src/model-proxy.ts"]));
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "package.json",
+        "README.md",
+        "LICENSE",
+        "bin/greenwright.mjs",
+        "lib/cli/src/main.js",
+        "lib/config/src/index.js",
+        "lib/agents/agents/builder.md",
+        "lib/agents/src/sandbox/agent-loop.mjs",
+        "lib/proxy/src/model-proxy.ts",
+      ]),
+    );
     expect(files.filter((file) => file.includes("/test/") || file.startsWith("lib/release/") || file.endsWith("tsconfig.json"))).toEqual([]);
     expect(built.ok && built.files).toBe(files.length);
   });
@@ -100,7 +118,10 @@ describe("buildPackage", () => {
     const sandbox = await import(pathToFileURL(join(ROOT, "packages", "sandbox", "src", "index.ts")).href);
     expect(await proxy.writeModelProxyScripts(join(scratch, "model-source"))).toEqual({ ok: true });
     expect(await sandbox.writeEgressProxyScripts(join(scratch, "egress-source"))).toEqual({ ok: true });
-    for (const [quiet, source] of [["model-quiet", "model-source"], ["egress-quiet", "egress-source"]] as const) {
+    for (const [quiet, source] of [
+      ["model-quiet", "model-source"],
+      ["egress-quiet", "egress-source"],
+    ] as const) {
       const files = await readdir(join(scratch, source));
       expect((await readdir(join(scratch, quiet))).sort()).toEqual([...files].sort());
       for (const file of files) {

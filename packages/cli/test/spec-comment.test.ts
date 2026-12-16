@@ -50,7 +50,10 @@ describe("renderSpecComment", () => {
   });
 
   it("refuses a spec and plan too long for one GitHub comment", () => {
-    expect(renderSpecComment(`# Long\n\n${"x".repeat(70_000)}\n`, PLAN, HASH)).toEqual({ ok: false, error: "the spec and plan are too long for one GitHub comment" });
+    expect(renderSpecComment(`# Long\n\n${"x".repeat(70_000)}\n`, PLAN, HASH)).toEqual({
+      ok: false,
+      error: "the spec and plan are too long for one GitHub comment",
+    });
   });
 });
 

@@ -30,17 +30,13 @@ export function tightenGate(current: boolean, requested: boolean): Tightened<boo
   return { value: current || requested };
 }
 
-
 /**
  * Applies a requested allowlist (providers, models, domains) on top of the
  * current one. A layer may remove entries, never add them.
  *
  * Stub: keeps the current value and ignores every request.
  */
-export function tightenAllowlist(
-  current: readonly string[],
-  requested: readonly string[],
-): Tightened<readonly string[]> {
+export function tightenAllowlist(current: readonly string[], requested: readonly string[]): Tightened<readonly string[]> {
   const value = requested.filter((entry) => current.includes(entry));
   const ignored = requested.filter((entry) => !current.includes(entry));
   return ignored.length > 0 ? { value, ignored } : { value };
@@ -53,10 +49,7 @@ export function tightenAllowlist(
  *
  * Stub: keeps the current value and ignores every request.
  */
-export function tightenProtectedList(
-  current: readonly string[],
-  requested: readonly string[],
-): Tightened<readonly string[]> {
+export function tightenProtectedList(current: readonly string[], requested: readonly string[]): Tightened<readonly string[]> {
   // A Set keeps the first occurrence of each entry, in insertion order:
   // all current entries first, then the new ones, without duplicates.
   return { value: [...new Set([...current, ...requested])] };
@@ -69,11 +62,7 @@ export function tightenProtectedList(
  *
  * Stub: keeps the current value and ignores every request.
  */
-export function tightenLevel<Level extends string>(
-  levels: readonly Level[],
-  current: NoInfer<Level>,
-  requested: NoInfer<Level>,
-): Tightened<Level> {
+export function tightenLevel<Level extends string>(levels: readonly Level[], current: NoInfer<Level>, requested: NoInfer<Level>): Tightened<Level> {
   // indexOf returns -1 for a value that is not in the list, so an unknown
   // requested level always counts as looser than the current one.
   if (levels.indexOf(requested) < levels.indexOf(current)) {

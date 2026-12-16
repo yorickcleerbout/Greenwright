@@ -15,7 +15,10 @@ function fakeRuntime(stdout: string, outcome: Partial<{ exitCode: number; timedO
   const calls: { args: readonly string[]; input: string | undefined }[] = [];
   const run: RunProcess = async (_command, args, options) => {
     calls.push({ args, input: options.input });
-    const answer: ProcessOutcome = { ok: true, value: { exitCode: outcome.exitCode ?? 0, stdout, stderr: "", timedOut: outcome.timedOut ?? false, truncated: false } };
+    const answer: ProcessOutcome = {
+      ok: true,
+      value: { exitCode: outcome.exitCode ?? 0, stdout, stderr: "", timedOut: outcome.timedOut ?? false, truncated: false },
+    };
     return answer;
   };
   return { deps: { run, runtime: { command: "podman" as const }, image: NODE, randomId: () => "00000001" }, calls };

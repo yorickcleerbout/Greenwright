@@ -43,9 +43,16 @@ const TRANSIENT = new Set([408, 429, 500, 502, 503, 504, 529]);
  * undefined when the failure is final. `elapsedMs` is the time since the
  * first attempt started; `random` is a number in [0, 1) for the jitter.
  */
-export function retryDelay(failure: ProviderFailure, retry: number, elapsedMs: number, random: number, policy: RetryPolicy = PROVIDER_RETRIES): number | undefined {
+export function retryDelay(
+  failure: ProviderFailure,
+  retry: number,
+  elapsedMs: number,
+  random: number,
+  policy: RetryPolicy = PROVIDER_RETRIES,
+): number | undefined {
   // Anthropic says itself whether a retry can help; that wins over the status.
-  const transient = failure.shouldRetry === "true" ? true : failure.shouldRetry === "false" ? false : failure.status === undefined || TRANSIENT.has(failure.status);
+  const transient =
+    failure.shouldRetry === "true" ? true : failure.shouldRetry === "false" ? false : failure.status === undefined || TRANSIENT.has(failure.status);
   if (!transient || retry < 1 || retry > policy.maxRetries) return undefined;
 
   // The provider's own wait, in seconds, when it gives one we can read;

@@ -59,10 +59,7 @@ describe("createAppMinter", () => {
     const mint = createAppMinter({ appId: 123456, privateKey: PRIVATE_KEY }, github.fetchImpl, () => NOW_MS);
 
     expect(await mint(SHOP, { issues: "read" })).toMatchObject({ ok: true, value: { token: TOKEN, repository: "shop" } });
-    expect(github.requests).toEqual([
-      "https://api.github.com/repos/acme/shop/installation",
-      "https://api.github.com/app/installations/4242/access_tokens",
-    ]);
+    expect(github.requests).toEqual(["https://api.github.com/repos/acme/shop/installation", "https://api.github.com/app/installations/4242/access_tokens"]);
     // Both requests used a JWT dated by the injected clock (a minute early, as always).
     expect(github.issuedAt).toEqual([NOW_MS / 1000 - 60, NOW_MS / 1000 - 60]);
   });

@@ -26,14 +26,19 @@ function startProxy(): Promise<{ port: number; admin: number; lines: string[] }>
       env: {
         GREENWRIGHT_ANTHROPIC_KEY: KEY,
         GREENWRIGHT_ADMIN_SECRET: SECRET,
-        GREENWRIGHT_MODEL_PRICES: JSON.stringify({ "claude-sonnet-test": { inputPerMillion: 3, outputPerMillion: 15, cacheWritePerMillion: 3.75, cacheReadPerMillion: 0.3 } }),
+        GREENWRIGHT_MODEL_PRICES: JSON.stringify({
+          "claude-sonnet-test": { inputPerMillion: 3, outputPerMillion: 15, cacheWritePerMillion: 3.75, cacheReadPerMillion: 0.3 },
+        }),
         GREENWRIGHT_MODEL_PORT: "0",
         GREENWRIGHT_ADMIN_PORT: "0",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout?.on("data", (chunk: Buffer) => {
-      for (const line of chunk.toString("utf8").split("\n").filter((entry) => entry !== "")) {
+      for (const line of chunk
+        .toString("utf8")
+        .split("\n")
+        .filter((entry) => entry !== "")) {
         lines.push(line);
         const entry = JSON.parse(line) as { listening?: number; admin?: number };
         if (entry.listening !== undefined && entry.admin !== undefined) {
@@ -61,7 +66,13 @@ describe("writeModelProxyScripts", () => {
     const issued = await fetch(`http://127.0.0.1:${proxy.admin}/grants`, {
       method: "POST",
       headers: { authorization: `Bearer ${SECRET}` },
-      body: JSON.stringify({ runId: "run-1", agent: "builder", models: ["claude-sonnet-test"], budget: { maxTokens: 1000, maxCostUsd: 1 }, expiresAtMs: Date.now() + 60_000 }),
+      body: JSON.stringify({
+        runId: "run-1",
+        agent: "builder",
+        models: ["claude-sonnet-test"],
+        budget: { maxTokens: 1000, maxCostUsd: 1 },
+        expiresAtMs: Date.now() + 60_000,
+      }),
     });
     expect(issued.status).toBe(201);
     const { token } = (await issued.json()) as { token: string };

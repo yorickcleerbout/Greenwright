@@ -29,7 +29,7 @@ export function checkCallback(url: URL, expectedState: string): Result<string> {
   }
 
   const [code] = codes;
-  if (codes.length !== 1 || code === undefined || !MANIFEST_CODE .test(code)) {
+  if (codes.length !== 1 || code === undefined || !MANIFEST_CODE.test(code)) {
     return { ok: false, error: "GitHub's callback did not contain a valid code" };
   }
 

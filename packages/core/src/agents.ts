@@ -10,11 +10,11 @@ import type { Revision } from "./state-machine.js";
 export interface AgentIssue {
   readonly repo: string;
   readonly number: number;
-   /**
+  /**
    * The run's access to a model, when the agent calls one and watch runs the
    * model proxy (Section 8.4). The stand-ins ignore it.
    */
-   readonly run?: RunAccess;
+  readonly run?: RunAccess;
   /** For the spec writer after /wright revise: the maintainer's notes, and the spec they are about. */
   readonly revision?: Revision;
 }

@@ -69,7 +69,11 @@ export function parseAgentFile(text: string, name: string): Parsed {
   if ((maxTurns === undefined) !== (readBudget === undefined)) return fail(`${file}: max_turns and read_budget go together`);
 
   // The body as written, without the blank lines around it.
-  const instructions = lines.slice(close + 1).join("\n").replace(/^\n+/, "").replace(/\s+$/, "");
+  const instructions = lines
+    .slice(close + 1)
+    .join("\n")
+    .replace(/^\n+/, "")
+    .replace(/\s+$/, "");
   if (instructions === "") return fail(`${file} has no instructions`);
 
   return {

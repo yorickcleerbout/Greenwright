@@ -44,7 +44,10 @@ interface Machine {
  */
 function fakeMachine(machine: Machine = {}) {
   const calls: { command: string; args: readonly string[]; env?: Readonly<Record<string, string>> | undefined }[] = [];
-  const reply = (exitCode: number, stdout = "", stderr = ""): ProcessOutcome => ({ ok: true, value: { exitCode, stdout, stderr, timedOut: false, truncated: false } });
+  const reply = (exitCode: number, stdout = "", stderr = ""): ProcessOutcome => ({
+    ok: true,
+    value: { exitCode, stdout, stderr, timedOut: false, truncated: false },
+  });
   const run: RunProcess = async (command, args, options) => {
     calls.push({ command, args, env: options.env });
     if (command === "git" && args.includes("clone")) {
@@ -137,7 +140,8 @@ describe("the baseline agent", () => {
     const machine = fakeMachine({ tests: { exitCode: 2, report: junit() } });
     expect(await agentOn(machine).baseline(ISSUE)).toEqual({
       green: false,
-      reason: "The existing tests fail on the default branch (commit `0a1b2c3`): the test command ended with exit code 2, although its JUnit report names no failing test.",
+      reason:
+        "The existing tests fail on the default branch (commit `0a1b2c3`): the test command ended with exit code 2, although its JUnit report names no failing test.",
     });
   });
 
@@ -147,9 +151,12 @@ describe("the baseline agent", () => {
 
     expect(await agentOn(machine).baseline(ISSUE)).toEqual({
       green: false,
-      reason: "The existing tests fail on the default branch (commit `0a1b2c3`): the test command ended with exit code 1. The failing tests are not named, because this repository sets `tdd.report: exit-code`.",
+      reason:
+        "The existing tests fail on the default branch (commit `0a1b2c3`): the test command ended with exit code 1. The failing tests are not named, because this repository sets `tdd.report: exit-code`.",
     });
-    const tests = machine.calls.find((call) => call.args[0] === "run" && (call.args[call.args.indexOf("--name") + 1] ?? "").startsWith("greenwright-baseline-"));
+    const tests = machine.calls.find(
+      (call) => call.args[0] === "run" && (call.args[call.args.indexOf("--name") + 1] ?? "").startsWith("greenwright-baseline-"),
+    );
     expect(tests?.args.slice(-3)).toEqual(["npx", "jest", "--ci"]);
   });
 
@@ -157,8 +164,16 @@ describe("the baseline agent", () => {
     it.each<[string, Machine, string]>([
       ["a repository without a lockfile", { files: { "package.json": "{}" } }, "there is no lockfile"],
       ["a project without tests", { files: { "package.json": "{}", "package-lock.json": "{}" } }, 'package.json has no "test" script'],
-      ["a config that is not valid", { files: { ...NPM_PROJECT, ".greenwright/config.yml": "version: 1\ncommands:\n  test: npm test\n" } }, ".greenwright/config.yml is not valid: commands.test"],
-      ["an install that fails", { install: { exitCode: 1, stderr: "npm error 404 Not Found - GET https://registry.npmjs.org/left-pad" } }, "npm could not install the dependencies \\(exit code 1\\): npm error 404 Not Found - GET https:\u200B//registry.npmjs.org/left-pad"],
+      [
+        "a config that is not valid",
+        { files: { ...NPM_PROJECT, ".greenwright/config.yml": "version: 1\ncommands:\n  test: npm test\n" } },
+        ".greenwright/config.yml is not valid: commands.test",
+      ],
+      [
+        "an install that fails",
+        { install: { exitCode: 1, stderr: "npm error 404 Not Found - GET https://registry.npmjs.org/left-pad" } },
+        "npm could not install the dependencies \\(exit code 1\\): npm error 404 Not Found - GET https:\u200B//registry.npmjs.org/left-pad",
+      ],
       ["tests that write no report", { tests: { exitCode: 0 } }, "the tests wrote no JUnit report to /outputs/junit.xml"],
     ])("%s", async (_description, setup, reason) => {
       const result = await agentOn(fakeMachine(setup)).baseline(ISSUE);

@@ -10,12 +10,18 @@ describe("parseConnectTarget", () => {
     expect(parseConnectTarget(target)).toEqual(destination);
   });
 
-  it.each(["registry.npmjs.org", "registry.npmjs.org:", ":443", "[::1]:443", "registry.npmjs.org:99999", "evil.com:443/path", "a b:443", "registry.npmjs.org:443\r\nX: y"])(
-    "refuses %j",
-    (target) => {
-      expect(parseConnectTarget(target)).toBeUndefined();
-    },
-  );
+  it.each([
+    "registry.npmjs.org",
+    "registry.npmjs.org:",
+    ":443",
+    "[::1]:443",
+    "registry.npmjs.org:99999",
+    "evil.com:443/path",
+    "a b:443",
+    "registry.npmjs.org:443\r\nX: y",
+  ])("refuses %j", (target) => {
+    expect(parseConnectTarget(target)).toBeUndefined();
+  });
 });
 
 describe("isAllowedDestination", () => {

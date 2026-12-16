@@ -17,7 +17,12 @@ function fakeGitHub(routes: Record<string, { status: number; body?: unknown }>) 
   return { fetchImpl, requests };
 }
 
-const REVIEW = { pull: 31, commitId: HEAD, body: "**correctness**: changes requested.", comments: [{ path: "src/discount.js", line: 12, body: "Rounds down." }] };
+const REVIEW = {
+  pull: 31,
+  commitId: HEAD,
+  body: "**correctness**: changes requested.",
+  comments: [{ path: "src/discount.js", line: 12, body: "Rounds down." }],
+};
 
 describe("postPullReview", () => {
   it("posts one review of type comment, its inline comments on the head's side of the diff", async () => {
@@ -37,7 +42,9 @@ describe("postPullReview", () => {
   });
 
   it("refuses HTML comments, which could fake a marker, and says when GitHub refuses", async () => {
-    const github = fakeGitHub({ [`POST ${API}/pulls/31/reviews`]: { status: 422, body: { message: "Validation Failed", errors: ["Line could not be resolved"] } } });
+    const github = fakeGitHub({
+      [`POST ${API}/pulls/31/reviews`]: { status: 422, body: { message: "Validation Failed", errors: ["Line could not be resolved"] } },
+    });
     expect(await postPullReview("token", SHOP, { ...REVIEW, comments: [{ path: "src/x.js", line: 1, body: "<!-- x -->" }] }, github.fetchImpl)).toEqual({
       ok: false,
       error: "a review Greenwright writes may not contain HTML comments",
@@ -46,6 +53,9 @@ describe("postPullReview", () => {
       ok: false,
       error: "a review Greenwright writes may not contain HTML comments",
     });
-    expect(await postPullReview("token", SHOP, REVIEW, github.fetchImpl)).toEqual({ ok: false, error: "GitHub refused the review of pull request #31 (HTTP 422)" });
+    expect(await postPullReview("token", SHOP, REVIEW, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "GitHub refused the review of pull request #31 (HTTP 422)",
+    });
   });
 });

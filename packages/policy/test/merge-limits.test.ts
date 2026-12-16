@@ -17,7 +17,7 @@ describe("mergeLimits", () => {
     expect(mergeLimits(host, [])).toEqual({ limits: host, ignored: [] });
   });
 
-    it("applies every layer in order, each one tightening what it sets", () => {
+  it("applies every layer in order, each one tightening what it sets", () => {
     const result = mergeLimits(host, [
       { name: "preset node", limits: { maxCostUsdPerIssue: 25, tddEnforce: "strict" } },
       {
@@ -44,24 +44,24 @@ describe("mergeLimits", () => {
     });
   });
 
-    it("reports every refused request with its layer, and keeps the stricter value", () => {
-        const result = mergeLimits(host, [
-        { name: "preset node", limits: { maxCostUsdPerIssue: 25 } },
-        {
-            name: "repo config",
-            limits: { maxCostUsdPerIssue: 30, tddEnforce: "off", allowedProviders: ["anthropic", "mistral"] },
-        },
-        ]);
+  it("reports every refused request with its layer, and keeps the stricter value", () => {
+    const result = mergeLimits(host, [
+      { name: "preset node", limits: { maxCostUsdPerIssue: 25 } },
+      {
+        name: "repo config",
+        limits: { maxCostUsdPerIssue: 30, tddEnforce: "off", allowedProviders: ["anthropic", "mistral"] },
+      },
+    ]);
 
-        expect(result.limits).toMatchObject({
-        maxCostUsdPerIssue: 25,
-        tddEnforce: "advisory",
-        allowedProviders: ["anthropic"],
-        });
-        expect(result.ignored).toEqual([
-        { layer: "repo config", key: "maxCostUsdPerIssue", ignored: 30, value: 25 },
-        { layer: "repo config", key: "tddEnforce", ignored: "off", value: "advisory" },
-        { layer: "repo config", key: "allowedProviders", ignored: ["mistral"], value: ["anthropic"] },
-        ]);
+    expect(result.limits).toMatchObject({
+      maxCostUsdPerIssue: 25,
+      tddEnforce: "advisory",
+      allowedProviders: ["anthropic"],
+    });
+    expect(result.ignored).toEqual([
+      { layer: "repo config", key: "maxCostUsdPerIssue", ignored: 30, value: 25 },
+      { layer: "repo config", key: "tddEnforce", ignored: "off", value: "advisory" },
+      { layer: "repo config", key: "allowedProviders", ignored: ["mistral"], value: ["anthropic"] },
+    ]);
   });
 });

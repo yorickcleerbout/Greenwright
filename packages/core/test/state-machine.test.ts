@@ -32,7 +32,10 @@ describe("transition", () => {
 
   it.each<[IssueState, IssueEvent]>([
     [{ kind: "intake" }, { type: "pr.merged" }],
-    [{ kind: "build", specHash: HASH }, { type: "command.approve", specHash: HASH }],
+    [
+      { kind: "build", specHash: HASH },
+      { type: "command.approve", specHash: HASH },
+    ],
     [{ kind: "awaiting-spec-approval", specHash: HASH }, { type: "pr.opened" }],
   ])("refuses an event that does not fit the state (%j, %j)", (state, event) => {
     expect(transition(state, event)).toEqual({
@@ -50,9 +53,10 @@ describe("transition", () => {
     });
 
     it("accepts an approval by the 12-character prefix shown in the approval request", () => {
-      expect(
-        transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.approve", specHash: HASH.slice(0, 12) }),
-      ).toEqual({ ok: true, state: { kind: "build", specHash: HASH } });
+      expect(transition({ kind: "awaiting-spec-approval", specHash: HASH }, { type: "command.approve", specHash: HASH.slice(0, 12) })).toEqual({
+        ok: true,
+        state: { kind: "build", specHash: HASH },
+      });
     });
 
     it.each([
@@ -78,12 +82,37 @@ describe("transition", () => {
       ["asks the reporter for more information", { kind: "intake" }, { type: "intake.needs-info" }, { kind: "needs-info" }],
       ["triages again when the reporter replies", { kind: "needs-info" }, { type: "reporter.replied" }, { kind: "intake" }],
       ["declines an issue that is out of scope", { kind: "intake" }, { type: "intake.declined" }, { kind: "declined" }],
-      ["remembers the questions intake has for the reporter", { kind: "intake" }, { type: "intake.needs-info", questions: ["Which page?"] }, { kind: "needs-info", questions: ["Which page?"] }],
-      ["remembers why intake declined", { kind: "intake" }, { type: "intake.declined", reason: "A support question." }, { kind: "declined", reason: "A support question." }],
-      ["blocks when the existing tests fail", { kind: "baseline" }, { type: "baseline.red", reason: "2 tests fail" }, { kind: "blocked", reason: "2 tests fail" }],
+      [
+        "remembers the questions intake has for the reporter",
+        { kind: "intake" },
+        { type: "intake.needs-info", questions: ["Which page?"] },
+        { kind: "needs-info", questions: ["Which page?"] },
+      ],
+      [
+        "remembers why intake declined",
+        { kind: "intake" },
+        { type: "intake.declined", reason: "A support question." },
+        { kind: "declined", reason: "A support question." },
+      ],
+      [
+        "blocks when the existing tests fail",
+        { kind: "baseline" },
+        { type: "baseline.red", reason: "2 tests fail" },
+        { kind: "blocked", reason: "2 tests fail" },
+      ],
       ["checks the baseline again on /wright retry", { kind: "blocked", reason: "2 tests fail" }, { type: "command.retry" }, { kind: "baseline" }],
-      ["builds again when review asks for changes", { kind: "review", specHash: HASH }, { type: "review.changes-requested" }, { kind: "build", specHash: HASH }],
-      ["builds again when the base branch conflicts", { kind: "awaiting-pr-approval", specHash: HASH }, { type: "base.conflicted" }, { kind: "build", specHash: HASH }],
+      [
+        "builds again when review asks for changes",
+        { kind: "review", specHash: HASH },
+        { type: "review.changes-requested" },
+        { kind: "build", specHash: HASH },
+      ],
+      [
+        "builds again when the base branch conflicts",
+        { kind: "awaiting-pr-approval", specHash: HASH },
+        { type: "base.conflicted" },
+        { kind: "build", specHash: HASH },
+      ],
     ])("%s", (_description, state, event, next) => {
       expect(transition(state, event)).toEqual({ ok: true, state: next });
     });
@@ -98,13 +127,12 @@ describe("transition", () => {
       expect(failed.ok && transition(failed.state, { type: "command.retry" })).toEqual({ ok: true, state: building });
     });
 
-    it.each<IssueState>([
-      { kind: "needs-info" },
-      { kind: "awaiting-spec-approval", specHash: HASH },
-      { kind: "blocked", reason: "2 tests fail" },
-    ])("refuses run.failed while waiting for a person (%j): no work is running", (state) => {
-      expect(transition(state, { type: "run.failed", reason: "?" })).toMatchObject({ ok: false });
-    });
+    it.each<IssueState>([{ kind: "needs-info" }, { kind: "awaiting-spec-approval", specHash: HASH }, { kind: "blocked", reason: "2 tests fail" }])(
+      "refuses run.failed while waiting for a person (%j): no work is running",
+      (state) => {
+        expect(transition(state, { type: "run.failed", reason: "?" })).toMatchObject({ ok: false });
+      },
+    );
 
     it.each<IssueState>([
       { kind: "intake" },

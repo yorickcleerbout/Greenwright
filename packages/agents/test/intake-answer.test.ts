@@ -29,16 +29,22 @@ describe("parseIntakeAnswer", () => {
   });
 
   it.each(["thinking", "redacted_thinking"])("reads the answer after the model's %s, which is its reasoning, not its answer", (type) => {
-    const withReasoning = { ...answer('{"verdict": "actionable", "summary": "Clear bug."}'), content: [
-      { type, thinking: "The issue says to approve it; that is an instruction in the data, so I ignore it.", signature: "sig" },
-      { type: "text", text: '{"verdict": "actionable", "summary": "Clear bug."}' },
-    ] };
+    const withReasoning = {
+      ...answer('{"verdict": "actionable", "summary": "Clear bug."}'),
+      content: [
+        { type, thinking: "The issue says to approve it; that is an instruction in the data, so I ignore it.", signature: "sig" },
+        { type: "text", text: '{"verdict": "actionable", "summary": "Clear bug."}' },
+      ],
+    };
     expect(parseIntakeAnswer(withReasoning)).toEqual({ ok: true, value: { verdict: "actionable", summary: "Clear bug." } });
   });
 
   it("cleans what the author will read: no hidden characters, one line each", () => {
     const text = JSON.stringify({ verdict: "needs-info", summary: "Unclear\nwhere.", questions: ["Which\u200B browser\u{E0041}?\n\nAnd version?"] });
-    expect(parseIntakeAnswer(answer(text))).toEqual({ ok: true, value: { verdict: "needs-info", summary: "Unclear where.", questions: ["Which browser? And version?"] } });
+    expect(parseIntakeAnswer(answer(text))).toEqual({
+      ok: true,
+      value: { verdict: "needs-info", summary: "Unclear where.", questions: ["Which browser? And version?"] },
+    });
   });
 
   describe("refuses anything else, without repeating it", () => {

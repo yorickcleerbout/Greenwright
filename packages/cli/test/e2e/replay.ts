@@ -45,7 +45,13 @@ export const SHOP: Readonly<Record<string, string>> = {
 };
 
 /** The issue every replay works on: a feature request with the trigger label, added by a triager. */
-export const ISSUE_7 = { number: 7, title: "Discount codes", body: "Customers want to pay less with the code SAVE10.", author: "dana", labelledBy: "tara" } as const;
+export const ISSUE_7 = {
+  number: 7,
+  title: "Discount codes",
+  body: "Customers want to pay less with the code SAVE10.",
+  author: "dana",
+  labelledBy: "tara",
+} as const;
 
 export interface Replay {
   readonly github: FakeGitHub;

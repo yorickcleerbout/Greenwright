@@ -80,7 +80,12 @@ function readGrant(value: unknown, nowMs: number): Grant | undefined {
   if (typeof runId !== "string" || !NAME.test(runId) || typeof agent !== "string" || !NAME.test(agent)) {
     return undefined;
   }
-  if (!Array.isArray(models) || models.length === 0 || models.length > 20 || !models.every((model) => typeof model === "string" && /^[A-Za-z0-9._:-]{1,100}$/.test(model))) {
+  if (
+    !Array.isArray(models) ||
+    models.length === 0 ||
+    models.length > 20 ||
+    !models.every((model) => typeof model === "string" && /^[A-Za-z0-9._:-]{1,100}$/.test(model))
+  ) {
     return undefined;
   }
   const { maxTokens, maxCostUsd } = (typeof budget === "object" && budget !== null ? budget : {}) as Record<string, unknown>;

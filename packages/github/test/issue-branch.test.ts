@@ -74,7 +74,10 @@ describe("readIssueBranch", () => {
   });
 
   it("says when the branch is not just the base with commits on top, or when GitHub did not list it all", async () => {
-    const diverged = fakeGitHub({ [REF]: { status: 200, body: { object: { sha: HEAD } } }, [COMPARE]: { status: 200, body: { ...COMPARED, status: "diverged" } } });
+    const diverged = fakeGitHub({
+      [REF]: { status: 200, body: { object: { sha: HEAD } } },
+      [COMPARE]: { status: 200, body: { ...COMPARED, status: "diverged" } },
+    });
     expect(await readIssueBranch("token", SHOP, 12, BASE, diverged.fetchImpl)).toMatchObject({ ok: true, value: { ahead: false, complete: true } });
     const long = fakeGitHub({ [REF]: { status: 200, body: { object: { sha: HEAD } } }, [COMPARE]: { status: 200, body: { ...COMPARED, total_commits: 251 } } });
     expect(await readIssueBranch("token", SHOP, 12, BASE, long.fetchImpl)).toMatchObject({ ok: true, value: { ahead: true, complete: false } });
@@ -115,9 +118,21 @@ describe("readFilesAt", () => {
   });
 
   it("refuses what a commit manifest could not hold: a link, a file that is not there, text that is not UTF-8", async () => {
-    expect(await readFilesAt("token", SHOP, HEAD, ["src/link.js"], fakeGitHub(routes).fetchImpl)).toEqual({ ok: false, error: `src/link.js is not a plain file at ${HEAD.slice(0, 7)}` });
-    expect(await readFilesAt("token", SHOP, HEAD, ["src/gone.js"], fakeGitHub(routes).fetchImpl)).toEqual({ ok: false, error: `src/gone.js is not a plain file at ${HEAD.slice(0, 7)}` });
-    const binary = { ...routes, [`GET ${API}/git/blobs/${BLOB_A}`]: { status: 200, body: { encoding: "base64", content: Buffer.from([0xff, 0xfe, 0x00]).toString("base64") } } };
-    expect(await readFilesAt("token", SHOP, HEAD, ["src/cart.js"], fakeGitHub(binary).fetchImpl)).toEqual({ ok: false, error: `src/cart.js at ${HEAD.slice(0, 7)} is not UTF-8 text` });
+    expect(await readFilesAt("token", SHOP, HEAD, ["src/link.js"], fakeGitHub(routes).fetchImpl)).toEqual({
+      ok: false,
+      error: `src/link.js is not a plain file at ${HEAD.slice(0, 7)}`,
+    });
+    expect(await readFilesAt("token", SHOP, HEAD, ["src/gone.js"], fakeGitHub(routes).fetchImpl)).toEqual({
+      ok: false,
+      error: `src/gone.js is not a plain file at ${HEAD.slice(0, 7)}`,
+    });
+    const binary = {
+      ...routes,
+      [`GET ${API}/git/blobs/${BLOB_A}`]: { status: 200, body: { encoding: "base64", content: Buffer.from([0xff, 0xfe, 0x00]).toString("base64") } },
+    };
+    expect(await readFilesAt("token", SHOP, HEAD, ["src/cart.js"], fakeGitHub(binary).fetchImpl)).toEqual({
+      ok: false,
+      error: `src/cart.js at ${HEAD.slice(0, 7)} is not UTF-8 text`,
+    });
   });
 });

@@ -19,7 +19,14 @@ import type { Manifest } from "./manifest.js";
 import { findSecrets } from "./secrets.js";
 
 /** What is always protected; a repository's policy.protected_paths come on top. */
-export const DEFAULT_PROTECTED_PATHS: readonly string[] = [".github/workflows/**", ".github/actions/**", ".greenwright/**", "CODEOWNERS", ".gitmodules", ".gitattributes"];
+export const DEFAULT_PROTECTED_PATHS: readonly string[] = [
+  ".github/workflows/**",
+  ".github/actions/**",
+  ".greenwright/**",
+  "CODEOWNERS",
+  ".gitmodules",
+  ".gitattributes",
+];
 
 /** The lockfiles of npm, pnpm and Yarn, in any folder. */
 const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"]);

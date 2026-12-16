@@ -52,9 +52,7 @@ describe("checkPrivateDirectory", () => {
   // Windows any access for others is refused (tested in @greenwright/platform).
   it.skipIf(IS_WINDOWS)("warns about a directory others can list", async () => {
     await makeDirectory(0o755);
-    expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([
-      { level: "warning", message: expect.stringContaining("mode 755") },
-    ]);
+    expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([{ level: "warning", message: expect.stringContaining("mode 755") }]);
   });
 
   it.skipIf(IS_WINDOWS)("refuses a directory that belongs to another user", async () => {
@@ -69,16 +67,12 @@ describe("checkPrivateDirectory", () => {
     await mkdir(join(home, "elsewhere"), { mode: 0o700 });
     // On Windows a junction: a link to a directory that needs no privilege.
     await symlink(join(home, "elsewhere"), join(home, ".greenwright"), IS_WINDOWS ? "junction" : undefined);
-    expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([
-      { level: "error", message: expect.stringContaining("symbolic link") },
-    ]);
+    expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([{ level: "error", message: expect.stringContaining("symbolic link") }]);
   });
 
   it("refuses a file where the directory should be", async () => {
     await writeFile(join(home, ".greenwright"), "");
-    expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([
-      { level: "error", message: "~/.greenwright is not a directory" },
-    ]);
+    expect(await checkPrivateDirectory("~/.greenwright", { home })).toEqual([{ level: "error", message: "~/.greenwright is not a directory" }]);
   });
 
   it("says to run init when the directory does not exist", async () => {

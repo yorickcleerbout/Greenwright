@@ -75,7 +75,6 @@ export function createTokenStore(mint: MintToken, now: () => number = Date.now):
   };
 }
 
-
 /**
  * The cache key: the repository in lower case (GitHub ignores case in names),
  * and the permissions sorted by name, so {issues, metadata} and {metadata,

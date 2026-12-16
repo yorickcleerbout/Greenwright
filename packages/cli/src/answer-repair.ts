@@ -38,7 +38,9 @@ export async function runUntilUsable<T>(
   access: RunAccess,
   request: MessagesRequest,
   parse: (body: unknown) => Parsed<T>,
-): Promise<{ readonly ok: true; readonly value: { readonly value: T; readonly turns: number } } | { readonly ok: false; readonly error: string; readonly refused?: true }> {
+): Promise<
+  { readonly ok: true; readonly value: { readonly value: T; readonly turns: number } } | { readonly ok: false; readonly error: string; readonly refused?: true }
+> {
   let current: AgentRequest = request;
   let sandbox = agent;
   let turns = 0;

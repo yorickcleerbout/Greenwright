@@ -23,7 +23,18 @@ describe("buildRequest", () => {
   });
 
   it("explains the tools, the cycle, and what to answer with", () => {
-    for (const text of ["write_file", "edit_file", "delete_file", "AGENTS.md", "test(red): ", "feat(green): ", "fix(green): ", "refactor: ", "untrusted", '{"message"']) {
+    for (const text of [
+      "write_file",
+      "edit_file",
+      "delete_file",
+      "AGENTS.md",
+      "test(red): ",
+      "feat(green): ",
+      "fix(green): ",
+      "refactor: ",
+      "untrusted",
+      '{"message"',
+    ]) {
       expect(BUILD_SYSTEM).toContain(text);
     }
   });

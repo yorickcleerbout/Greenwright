@@ -66,7 +66,9 @@ export function withGitHubRetries(fetchImpl: typeof fetch, options: GitHubRetryO
 
       const delay = last ? undefined : waitFor(response, repeatable, backOff, now());
       if (delay === undefined) return response;
-      options.onRetry?.(`GitHub answered HTTP ${response.status} to ${what}: trying again in ${delay / 1000} s (retry ${retry} of ${GITHUB_RETRIES.maxRetries})`);
+      options.onRetry?.(
+        `GitHub answered HTTP ${response.status} to ${what}: trying again in ${delay / 1000} s (retry ${retry} of ${GITHUB_RETRIES.maxRetries})`,
+      );
       // The failed answer is not needed; reading it to the end frees its connection.
       await response.arrayBuffer().catch(() => undefined);
       await options.sleep(delay);

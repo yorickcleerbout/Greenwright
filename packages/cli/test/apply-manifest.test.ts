@@ -78,7 +78,15 @@ describe("applyManifest", () => {
       await symlink(outside, join(workspace, "src", "elsewhere"), "junction");
       const original = await snapshot(outside);
 
-      expect(await applyManifest(workspace, { message: "x", files: [{ path: "src/cart.js", mode: "100644", content: "changed\n" }, { path: "src/elsewhere/x.js", mode: "100644", content: "x\n" }] })).toEqual({
+      expect(
+        await applyManifest(workspace, {
+          message: "x",
+          files: [
+            { path: "src/cart.js", mode: "100644", content: "changed\n" },
+            { path: "src/elsewhere/x.js", mode: "100644", content: "x\n" },
+          ],
+        }),
+      ).toEqual({
         ok: false,
         error: "src/elsewhere is a link in the workspace: Greenwright writes nothing through a link",
       });

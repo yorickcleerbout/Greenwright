@@ -13,7 +13,10 @@ describe("parseManifest properties", () => {
       fc.record({ path: fc.oneof(path, fc.string()), deleted: fc.constant(true) }),
       fc.anything(),
     );
-    const manifest = fc.oneof(fc.record({ message: fc.oneof(fc.string(), fc.constant("fix: things")), files: fc.array(file, { maxLength: 4 }) }), fc.anything());
+    const manifest = fc.oneof(
+      fc.record({ message: fc.oneof(fc.string(), fc.constant("fix: things")), files: fc.array(file, { maxLength: 4 }) }),
+      fc.anything(),
+    );
     fc.assert(
       fc.property(manifest, (value) => {
         const parsed = parseManifest(value);

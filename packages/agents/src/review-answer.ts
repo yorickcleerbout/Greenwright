@@ -34,7 +34,10 @@ const RepoPath = z
   .min(1)
   .max(500)
   .refine((path) => !path.startsWith("/") && !/[\\\u0000-\u001f\u007f]/.test(path), "not a plain path")
-  .refine((path) => path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== ".." && segment.toLowerCase() !== ".git"), "not a plain path");
+  .refine(
+    (path) => path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== ".." && segment.toLowerCase() !== ".git"),
+    "not a plain path",
+  );
 
 /** Text the model wrote, cleaned first: what is checked is what is published. */
 const text = (max: number, line = false) =>

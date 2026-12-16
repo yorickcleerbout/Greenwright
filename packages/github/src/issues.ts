@@ -16,10 +16,7 @@ export interface LabelledIssue {
 }
 
 /** Either the current list (with its ETag), or "nothing changed since that ETag". */
-export type IssueList =
-  | { readonly changed: true; readonly issues: readonly LabelledIssue[]; readonly etag?: string }
-  | { readonly changed: false };
-
+export type IssueList = { readonly changed: true; readonly issues: readonly LabelledIssue[]; readonly etag?: string } | { readonly changed: false };
 
 const IssueSchema = z.object({
   number: z.number().int().positive(),
@@ -56,7 +53,6 @@ export async function listLabelledIssues(
   etag: string | undefined,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Result<IssueList>> {
-
   if (!isLabelName(label)) {
     return { ok: false, error: `"${label}" cannot be used as a label name` };
   }

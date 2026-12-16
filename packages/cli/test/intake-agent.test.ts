@@ -48,7 +48,10 @@ describe("createIntakeAgent", () => {
 
   it.each([
     [{ verdict: "actionable", summary: "Clear." }, { verdict: "actionable" }],
-    [{ verdict: "declined", summary: "Support.", reason: "A support question." }, { verdict: "declined", reason: "A support question." }],
+    [
+      { verdict: "declined", summary: "Support.", reason: "A support question." },
+      { verdict: "declined", reason: "A support question." },
+    ],
   ])("returns %o as %o", async (decision, result) => {
     expect(await agentWith(printed(decision)).intake({ repo: "acme/shop", number: 7, run: ACCESS })).toEqual(result);
   });
@@ -61,7 +64,10 @@ describe("createIntakeAgent", () => {
   });
 
   it("fails, without running anything, when the issue cannot be read", async () => {
-    const { intake, inputs } = agentWith(printed({ verdict: "actionable", summary: "x" }), async () => ({ ok: false, error: "GitHub answered the request for acme/shop#7 with HTTP 404" }));
+    const { intake, inputs } = agentWith(printed({ verdict: "actionable", summary: "x" }), async () => ({
+      ok: false,
+      error: "GitHub answered the request for acme/shop#7 with HTTP 404",
+    }));
     await expect(intake({ repo: "acme/shop", number: 7, run: ACCESS })).rejects.toThrow("HTTP 404");
     expect(inputs).toEqual([]);
   });

@@ -5,7 +5,11 @@ const BREAK = "\u200B";
 
 describe("cleanText", () => {
   it.each([
-    ["Unicode tag characters, which spell text no reader sees", "Fix the login\u{E0049}\u{E0067}\u{E006E}\u{E006F}\u{E0072}\u{E0065} button", "Fix the login button"],
+    [
+      "Unicode tag characters, which spell text no reader sees",
+      "Fix the login\u{E0049}\u{E0067}\u{E006E}\u{E006F}\u{E0072}\u{E0065} button",
+      "Fix the login button",
+    ],
     ["zero-width characters", "Fix the lo\u200Bgin\u200D but\uFEFFton", "Fix the login button"],
     ["direction overrides, which make text read differently than it is", "Fix the \u202Enottub\u202C login", "Fix the nottub login"],
     ["control characters, such as terminal escapes", "Fix the login\u0007\u001B[2J button", "Fix the login[2J button"],

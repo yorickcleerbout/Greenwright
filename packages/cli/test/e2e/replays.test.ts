@@ -20,7 +20,6 @@ async function start(...args: Parameters<typeof replay>): Promise<Replay> {
   return current;
 }
 
-
 describe("an issue, from its label to a reviewed pull request", () => {
   it("goes through intake, the baseline, spec and plan, approval, the build and review, as GitHub would see it", async () => {
     const run = await start(goodRun());
@@ -176,7 +175,10 @@ describe("replays of real runs that went wrong", () => {
   it("a reviewer asks for a change; the builder fixes it test first on the same pull request, and the second review passes", async () => {
     const finding = { path: "src/cart.js", line: 2, severity: "blocking", title: "A lower-case code is refused", detail: "save10 should work like SAVE10." };
     const fixTest = { path: "src/case.test.js", content: 'check("codes ignore case", "src/cart.js", "toUpperCase")\n' };
-    const fix = { path: "src/cart.js", content: `${REFACTORED_2.content.replace("(cart, code) => {", "(cart, raw) => {\n  const code = raw?.toUpperCase();")}` };
+    const fix = {
+      path: "src/cart.js",
+      content: `${REFACTORED_2.content.replace("(cart, code) => {", "(cart, raw) => {\n  const code = raw?.toUpperCase();")}`,
+    };
     const script = goodRun();
     script.reviewer = [
       answers({ verdict: "changes-requested", summary: "Codes must ignore case.", findings: [finding] }),
@@ -193,7 +195,9 @@ describe("replays of real runs that went wrong", () => {
     // One pull request, updated; reviewed twice, at the head each time.
     expect(run.github.pulls).toHaveLength(1);
     const head = run.github.refs.get("greenwright/issue-7");
-    expect(run.github.checkRuns.filter((check) => check.head_sha === head && check.name.startsWith("greenwright / review")).map((check) => check.conclusion)).toEqual(["success", "success"]);
+    expect(
+      run.github.checkRuns.filter((check) => check.head_sha === head && check.name.startsWith("greenwright / review")).map((check) => check.conclusion),
+    ).toEqual(["success", "success"]);
     expect(run.github.refused).toEqual([]);
   });
 

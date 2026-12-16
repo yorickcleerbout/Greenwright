@@ -27,7 +27,7 @@ describe("parseHostConfig", () => {
     expect(parseHostConfig("")).toMatchObject({ ok: false });
   });
 
-    it("accepts a complete host config", () => {
+  it("accepts a complete host config", () => {
     expect(parseHostConfig(VALID)).toEqual({
       ok: true,
       value: {
@@ -46,7 +46,7 @@ describe("parseHostConfig", () => {
     it.each([
       ["the cost limit", "  max_cost_usd_per_issue: 40\n", "limits.max_cost_usd_per_issue"],
       ["the gates section", "gates:\n  spec_approval: true\n", "gates"],
-      ["the list of repos", 'repos:\n  acme/shop:\n    allowed_providers: [anthropic, openai]', "repos"],
+      ["the list of repos", "repos:\n  acme/shop:\n    allowed_providers: [anthropic, openai]", "repos"],
     ])("missing %s", (_description, line, path) => {
       expect(parseHostConfig(VALID.replace(line, ""))).toMatchObject({ ok: false, errors: [{ path }] });
     });
@@ -80,12 +80,9 @@ describe("hostLimitsFor", () => {
     });
   });
 
-  it.each(["acme/other", "", "constructor", "__proto__", "toString"])(
-    "gives nothing for a repository the host does not list: %j",
-    (repo) => {
-      expect(hostLimitsFor(config, repo)).toBeUndefined();
-    },
-  );
+  it.each(["acme/other", "", "constructor", "__proto__", "toString"])("gives nothing for a repository the host does not list: %j", (repo) => {
+    expect(hostLimitsFor(config, repo)).toBeUndefined();
+  });
 });
 
 describe("repository names ignore case, as on GitHub", () => {

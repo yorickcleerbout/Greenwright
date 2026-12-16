@@ -37,14 +37,10 @@ describe("parseRepoConfig", () => {
     });
   });
 
-    it("accepts how the tests are run: a command as an argument list, and how their results are read", () => {
-    const text = [
-      "version: 1",
-      "tdd:",
-      "  report: junit",
-      "commands:",
-      "  test: [npx, vitest, run, --reporter=junit, --outputFile=/outputs/junit.xml]",
-    ].join("\n");
+  it("accepts how the tests are run: a command as an argument list, and how their results are read", () => {
+    const text = ["version: 1", "tdd:", "  report: junit", "commands:", "  test: [npx, vitest, run, --reporter=junit, --outputFile=/outputs/junit.xml]"].join(
+      "\n",
+    );
 
     expect(parseRepoConfig(text)).toEqual({
       ok: true,
@@ -70,7 +66,8 @@ describe("parseRepoConfig", () => {
   });
 
   it("accepts the reviewers (a name and a focus each) and how many rounds of fixes review may ask for, with defaults when it names none", () => {
-    const yaml = "version: 1\nreview:\n  reviewers:\n    - { name: correctness, focus: [correctness, security] }\n    - { name: docs, focus: [documentation] }\n  max_fix_rounds: 2";
+    const yaml =
+      "version: 1\nreview:\n  reviewers:\n    - { name: correctness, focus: [correctness, security] }\n    - { name: docs, focus: [documentation] }\n  max_fix_rounds: 2";
     expect(parseRepoConfig(yaml)).toEqual({
       ok: true,
       value: {
@@ -114,7 +111,11 @@ describe("parseRepoConfig", () => {
       ["a reviewer name that is not a plain word", "review:\n  reviewers: [{ name: 'Review: all', focus: [x] }]", "review.reviewers.0.name"],
       ["two reviewers with one name", "review:\n  reviewers: [{ name: a, focus: [x] }, { name: a, focus: [y] }]", "review.reviewers"],
       ["a reviewer without a focus", "review:\n  reviewers: [{ name: a, focus: [] }]", "review.reviewers.0.focus"],
-      ["more than four reviewers", "review:\n  reviewers: [{ name: a, focus: [x] }, { name: b, focus: [x] }, { name: c, focus: [x] }, { name: d, focus: [x] }, { name: e, focus: [x] }]", "review.reviewers"],
+      [
+        "more than four reviewers",
+        "review:\n  reviewers: [{ name: a, focus: [x] }, { name: b, focus: [x] }, { name: c, focus: [x] }, { name: d, focus: [x] }, { name: e, focus: [x] }]",
+        "review.reviewers",
+      ],
       ["no rounds of fixes", "review:\n  max_fix_rounds: 0", "review.max_fix_rounds"],
     ])("%s", (_description, settings, path) => {
       expect(parseRepoConfig(`version: 1\n${settings}`)).toMatchObject({ ok: false, errors: [{ path }] });
@@ -145,7 +146,7 @@ describe("parseRepoConfig", () => {
     });
   });
 
-    describe("refuses YAML that tries to exhaust memory", () => {
+  describe("refuses YAML that tries to exhaust memory", () => {
     it("rejects a 'billion laughs' alias bomb without throwing", () => {
       // Each line repeats the previous one nine times: about 230 bytes that
       // would expand to over half a million strings (9^6) if resolved.
@@ -174,7 +175,7 @@ describe("parseRepoConfig", () => {
     });
   });
 
-    describe("limits the size of the file", () => {
+  describe("limits the size of the file", () => {
     it("rejects a file longer than 65,536 characters", () => {
       const text = `version: 1\n#${"x".repeat(65_536)}`;
       expect(parseRepoConfig(text)).toEqual({

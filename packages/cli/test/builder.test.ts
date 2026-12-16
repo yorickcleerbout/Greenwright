@@ -75,7 +75,10 @@ describe("buildPhase", () => {
   });
 
   it("refuses an answer that cannot be used, such as an empty message, and gives a message for another phase this phase's prefix", async () => {
-    expect(await build(loopOutput("", [TEST_FILE])).outcome).toEqual({ ok: false, error: expect.stringMatching(/^the builder's answer cannot be used: .*at message/) });
+    expect(await build(loopOutput("", [TEST_FILE])).outcome).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^the builder's answer cannot be used: .*at message/),
+    });
     expect(await build(loopOutput("feat(green): SAVE10 takes 10% off", [TEST_FILE])).outcome).toMatchObject({
       ok: true,
       value: { manifest: { message: "test(red): SAVE10 takes 10% off" } },

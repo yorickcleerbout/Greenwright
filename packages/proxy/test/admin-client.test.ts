@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createAdminClient, createAdminServer, createRunTokens } from "../src/index.js";
 
 const SECRET = "test-only-admin-secret-0123456789abcdef";
-const GRANT = { runId: "run-1", agent: "builder", models: ["claude-sonnet-test"], budget: { maxTokens: 1000, maxCostUsd: 1 }, expiresAtMs: Date.now() + 60_000 };
+const GRANT = {
+  runId: "run-1",
+  agent: "builder",
+  models: ["claude-sonnet-test"],
+  budget: { maxTokens: 1000, maxCostUsd: 1 },
+  expiresAtMs: Date.now() + 60_000,
+};
 
 const started: Server[] = [];
 afterEach(async () => {

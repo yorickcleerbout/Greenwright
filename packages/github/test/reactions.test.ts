@@ -17,9 +17,7 @@ describe("reactToComment", () => {
   it("adds the reaction to the comment", async () => {
     const { fetchImpl, requests } = fakeFetch(201);
     expect(await reactToComment("token", SHOP, 2001, "+1", fetchImpl)).toEqual({ ok: true, value: undefined });
-    expect(requests).toEqual([
-      { url: "https://api.github.com/repos/acme/shop/issues/comments/2001/reactions", method: "POST", body: { content: "+1" } },
-    ]);
+    expect(requests).toEqual([{ url: "https://api.github.com/repos/acme/shop/issues/comments/2001/reactions", method: "POST", body: { content: "+1" } }]);
   });
 
   it("accepts a reaction that was already there", async () => {

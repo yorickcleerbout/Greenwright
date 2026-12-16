@@ -36,7 +36,6 @@ export function renderMarker(marker: Marker): Result<string> {
   return { ok: true, value: `<!-- greenwright:v1 run=${marker.run} issue=${marker.issue} step=${marker.step} -->` };
 }
 
-
 /** Exactly what renderMarker writes, and nothing looser. */
 const MARKER = /<!-- greenwright:v1 run=([a-z0-9]{4,32}) issue=([1-9][0-9]{0,15}) step=([a-z0-9][a-z0-9.-]{0,63}) -->/g;
 
@@ -56,7 +55,6 @@ export function findMarker(body: string): Marker | undefined {
   // Read back only what could have been written: anything else is not ours.
   return renderMarker(marker).ok ? marker : undefined;
 }
-
 
 /** A comment as GitHub returns it: who wrote it, and what it says. */
 export interface CommentLike {

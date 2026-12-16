@@ -8,7 +8,10 @@ function fakeRuntime(existing: Record<string, string>, { createFails = false } =
   const asked: string[] = [];
   const run: RunProcess = async (_command, args) => {
     asked.push(args.join(" "));
-    const reply = (exitCode: number, stdout = "", stderr = "") => ({ ok: true as const, value: { exitCode, stdout, stderr, timedOut: false, truncated: false } });
+    const reply = (exitCode: number, stdout = "", stderr = "") => ({
+      ok: true as const,
+      value: { exitCode, stdout, stderr, timedOut: false, truncated: false },
+    });
     const name = args.at(-1) ?? "";
     if (args[1] === "inspect") {
       return name in existing ? reply(0, `${existing[name]}\n`) : reply(125, "", `Error: network ${name}: unable to find network\n`);
@@ -19,7 +22,7 @@ function fakeRuntime(existing: Record<string, string>, { createFails = false } =
 }
 
 describe("ensureNetworks", () => {
-    it("creates both networks as internal and without DNS under Podman", async () => {
+  it("creates both networks as internal and without DNS under Podman", async () => {
     const { run, asked } = fakeRuntime({});
     expect(await ensureNetworks(PODMAN, run)).toEqual({ ok: true });
     expect(asked).toEqual([

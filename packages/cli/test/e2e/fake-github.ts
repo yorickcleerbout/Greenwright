@@ -11,7 +11,13 @@
 // learning it.
 import { createHash } from "node:crypto";
 
-export const APP = { id: 123456, slug: "greenwright-test", name: "Greenwright (test)", html_url: "https://github.com/apps/greenwright-test", owner: { login: "acme" } };
+export const APP = {
+  id: 123456,
+  slug: "greenwright-test",
+  name: "Greenwright (test)",
+  html_url: "https://github.com/apps/greenwright-test",
+  owner: { login: "acme" },
+};
 export const BOT = `${APP.slug}[bot]`;
 const API = "https://api.github.com";
 const ROOT = `${API}/repos/acme/shop`;
@@ -53,7 +59,10 @@ export interface CheckRun {
   readonly annotations: { path: string; start_line: number; annotation_level: string; title: string | null; message: string }[];
 }
 
-const sha = (kind: string, value: unknown) => createHash("sha1").update(`${kind}:${JSON.stringify(value)}`).digest("hex");
+const sha = (kind: string, value: unknown) =>
+  createHash("sha1")
+    .update(`${kind}:${JSON.stringify(value)}`)
+    .digest("hex");
 
 /** One issue of the repository. */
 export interface FakeIssue {
@@ -85,7 +94,10 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     return id;
   };
   const putTree = (entries: ReadonlyMap<string, { mode: string; blob: string }>) => {
-    const id = sha("tree", [...entries].sort(([a], [b]) => a.localeCompare(b)));
+    const id = sha(
+      "tree",
+      [...entries].sort(([a], [b]) => a.localeCompare(b)),
+    );
     trees.set(id, entries);
     return id;
   };
@@ -96,7 +108,11 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   };
 
   // The base: main at one commit with `files`.
-  const base = putCommit({ tree: putTree(new Map(Object.entries(files).map(([path, content]) => [path, { mode: "100644", blob: putBlob(content) }]))), parents: [], message: "Initial commit" });
+  const base = putCommit({
+    tree: putTree(new Map(Object.entries(files).map(([path, content]) => [path, { mode: "100644", blob: putBlob(content) }]))),
+    parents: [],
+    message: "Initial commit",
+  });
   refs.set("main", base);
 
   /** The files of a commit, or of a branch's head. */
@@ -122,7 +138,11 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     const old = lines(before);
     const now = lines(after);
     const status = before === undefined ? "added" : after === undefined ? "removed" : "modified";
-    const patch = [`@@ -${old.length === 0 ? 0 : 1},${old.length} +${now.length === 0 ? 0 : 1},${now.length} @@`, ...old.map((line) => `-${line}`), ...now.map((line) => `+${line}`)].join("\n");
+    const patch = [
+      `@@ -${old.length === 0 ? 0 : 1},${old.length} +${now.length === 0 ? 0 : 1},${now.length} @@`,
+      ...old.map((line) => `-${line}`),
+      ...now.map((line) => `+${line}`),
+    ].join("\n");
     return { filename: path, status, additions: now.length, deletions: old.length, changes: now.length + old.length, patch };
   };
 
@@ -153,14 +173,17 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       return reply(status, { message });
     };
     /** GitHub's answer when the token lacks a permission. */
-    const needs = (permission: string, level: Level) => (can(token, permission, level) ? undefined : refuse(403, `Resource not accessible by integration (${permission}: ${level})`));
+    const needs = (permission: string, level: Level) =>
+      can(token, permission, level) ? undefined : refuse(403, `Resource not accessible by integration (${permission}: ${level})`);
 
     // The App, its installation and its tokens.
     if (call === "GET /app") return reply(200, APP);
     if (call === "GET /repos/acme/shop/installation") return reply(200, { id: 4242, account: { login: "acme" } });
     if (call === "POST /app/installations/4242/access_tokens") {
       const permissions = (body?.permissions ?? {}) as Permissions;
-      const minted = `ghs_e2e_${tokens.size + 1}_${Object.entries(permissions).map(([name, level]) => `${name}-${level}`).join("_")}`;
+      const minted = `ghs_e2e_${tokens.size + 1}_${Object.entries(permissions)
+        .map(([name, level]) => `${name}-${level}`)
+        .join("_")}`;
       tokens.set(minted, { metadata: "read", ...permissions });
       return reply(201, {
         token: minted,
@@ -187,7 +210,12 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       }
       for (const write of beforePolls[polls] ?? []) write();
       polls += 1;
-      const listed = [...issues.values()].map((issue) => ({ number: issue.number, title: issue.title, html_url: `https://github.com/acme/shop/issues/${issue.number}`, user: { login: issue.author } }));
+      const listed = [...issues.values()].map((issue) => ({
+        number: issue.number,
+        title: issue.title,
+        html_url: `https://github.com/acme/shop/issues/${issue.number}`,
+        user: { login: issue.author },
+      }));
       return reply(200, listed, { etag: `"poll-${polls}"` });
     }
     const issueMatch = /^\/repos\/acme\/shop\/issues\/(\d+)(\/events|\/comments)?$/.exec(path);
@@ -197,7 +225,14 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       if (method === "GET") {
         const denied = needs("issues", "read");
         if (denied !== undefined) return denied;
-        if (issueMatch[2] === undefined) return reply(200, { number: issue.number, title: issue.title, body: issue.body, user: { login: issue.author }, html_url: `https://github.com/acme/shop/issues/${issue.number}` });
+        if (issueMatch[2] === undefined)
+          return reply(200, {
+            number: issue.number,
+            title: issue.title,
+            body: issue.body,
+            user: { login: issue.author },
+            html_url: `https://github.com/acme/shop/issues/${issue.number}`,
+          });
         if (issueMatch[2] === "/events") return reply(200, [{ event: "labeled", actor: { login: issue.labelledBy }, label: { name: "wright" } }]);
         return reply(200, issue.comments);
       }
@@ -241,7 +276,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     if (ref !== null) {
       const name = ref[1] ?? "";
       const at = refs.get(name);
-      if (method === "GET") return at === undefined ? reply(404, { message: "Not Found" }) : reply(200, { ref: `refs/heads/${name}`, object: { sha: at, type: "commit" } });
+      if (method === "GET")
+        return at === undefined ? reply(404, { message: "Not Found" }) : reply(200, { ref: `refs/heads/${name}`, object: { sha: at, type: "commit" } });
       if (method === "DELETE") {
         if (at === undefined) return reply(422, { message: "Reference does not exist" });
         refs.delete(name);
@@ -278,19 +314,27 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     const commitMatch = /^\/repos\/acme\/shop\/git\/commits\/([0-9a-f]{40})$/.exec(path);
     if (commitMatch !== null && method === "GET") {
       const commit = commits.get(commitMatch[1] ?? "");
-      return commit === undefined ? reply(404, { message: "Not Found" }) : reply(200, { sha: commitMatch[1], message: commit.message, tree: { sha: commit.tree }, parents: commit.parents.map((parent) => ({ sha: parent })) });
+      return commit === undefined
+        ? reply(404, { message: "Not Found" })
+        : reply(200, { sha: commitMatch[1], message: commit.message, tree: { sha: commit.tree }, parents: commit.parents.map((parent) => ({ sha: parent })) });
     }
     const treeMatch = /^\/repos\/acme\/shop\/git\/trees\/([0-9a-f]{40})$/.exec(path);
     if (treeMatch !== null && method === "GET") {
       const tree = trees.get(treeMatch[1] ?? "");
       return tree === undefined
         ? reply(404, { message: "Not Found" })
-        : reply(200, { sha: treeMatch[1], truncated: false, tree: [...tree].map(([entry, { mode, blob }]) => ({ path: entry, mode, type: "blob", sha: blob })) });
+        : reply(200, {
+            sha: treeMatch[1],
+            truncated: false,
+            tree: [...tree].map(([entry, { mode, blob }]) => ({ path: entry, mode, type: "blob", sha: blob })),
+          });
     }
     const blobMatch = /^\/repos\/acme\/shop\/git\/blobs\/([0-9a-f]{40})$/.exec(path);
     if (blobMatch !== null && method === "GET") {
       const content = blobs.get(blobMatch[1] ?? "");
-      return content === undefined ? reply(404, { message: "Not Found" }) : reply(200, { encoding: "base64", content: Buffer.from(content).toString("base64") });
+      return content === undefined
+        ? reply(404, { message: "Not Found" })
+        : reply(200, { encoding: "base64", content: Buffer.from(content).toString("base64") });
     }
     const compare = /^\/repos\/acme\/shop\/compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(path);
     if (compare !== null && method === "GET") {
@@ -314,7 +358,10 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         const denied = needs("pull_requests", "read");
         if (denied !== undefined) return denied;
         const head = (url.searchParams.get("head") ?? "").replace(/^acme:/, "");
-        return reply(200, pulls.filter((pull) => pull.head === head).map((pull) => ({ number: pull.number, html_url: `https://github.com/acme/shop/pull/${pull.number}` })));
+        return reply(
+          200,
+          pulls.filter((pull) => pull.head === head).map((pull) => ({ number: pull.number, html_url: `https://github.com/acme/shop/pull/${pull.number}` })),
+        );
       }
       if (method === "POST") {
         const denied = needs("pull_requests", "write");
@@ -324,7 +371,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         const head = String(body?.head);
         const at = refs.get(head);
         if (at === undefined) return refuse(422, "Validation Failed: head does not exist");
-        if (between(refs.get(String(body?.base)) ?? "", at)?.length === 0) return refuse(422, `Validation Failed: No commits between ${String(body?.base)} and ${head}`);
+        if (between(refs.get(String(body?.base)) ?? "", at)?.length === 0)
+          return refuse(422, `Validation Failed: No commits between ${String(body?.base)} and ${head}`);
         const pull: Pull = { number: 30 + pulls.length + 1, head, base: String(body?.base), title: String(body?.title), body: String(body?.body), reviews: [] };
         pulls.push(pull);
         return reply(201, { number: pull.number, html_url: `https://github.com/acme/shop/pull/${pull.number}` });
@@ -352,7 +400,14 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       const denied = needs("checks", "write");
       if (denied !== undefined) return denied;
       const output = body?.output as { title: string; annotations: CheckRun["annotations"] };
-      const run: CheckRun = { id: nextId++, name: String(body?.name), head_sha: String(body?.head_sha), conclusion: String(body?.conclusion), title: output.title, annotations: [...output.annotations] };
+      const run: CheckRun = {
+        id: nextId++,
+        name: String(body?.name),
+        head_sha: String(body?.head_sha),
+        conclusion: String(body?.conclusion),
+        title: output.title,
+        annotations: [...output.annotations],
+      };
       checkRuns.push(run);
       return reply(201, { id: run.id, html_url: `https://github.com/acme/shop/runs/${run.id}` });
     }
@@ -378,7 +433,10 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       // filter=latest: the newest run of each name.
       const latest = new Map<string, CheckRun>();
       for (const run of checkRuns.filter((found) => found.head_sha === listedRuns[1])) latest.set(run.name, run);
-      return reply(200, { total_count: latest.size, check_runs: [...latest.values()].map((run) => ({ id: run.id, name: run.name, conclusion: run.conclusion, app: { slug: APP.slug } })) });
+      return reply(200, {
+        total_count: latest.size,
+        check_runs: [...latest.values()].map((run) => ({ id: run.id, name: run.name, conclusion: run.conclusion, app: { slug: APP.slug } })),
+      });
     }
 
     unknown.push(`${call}${url.search}`);

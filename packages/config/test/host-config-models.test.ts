@@ -40,7 +40,9 @@ describe("the models section of the host config", () => {
   });
 
   it("gives a model without long-context prices just its prices", () => {
-    const parsed = parseHostConfig(withModels("  claude-test:\n    provider: anthropic\n    prices: { input: 3, output: 15, cache_write: 6, cache_read: 0.3 }\n"));
+    const parsed = parseHostConfig(
+      withModels("  claude-test:\n    provider: anthropic\n    prices: { input: 3, output: 15, cache_write: 6, cache_read: 0.3 }\n"),
+    );
     expect(parsed.ok && modelPricesFrom(parsed.value)).toEqual({
       "claude-test": { inputPerMillion: 3, outputPerMillion: 15, cacheWritePerMillion: 6, cacheReadPerMillion: 0.3 },
     });

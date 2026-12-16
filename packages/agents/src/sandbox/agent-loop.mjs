@@ -675,7 +675,8 @@ const MAX_CALLS_PER_TURN = 10;
 const ANSWER_TIMEOUT_MS = 15 * 60_000;
 
 /** What the model is told when its final answer holds more than the JSON object: fixed text. */
-const ANSWER_AGAIN = "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object.";
+const ANSWER_AGAIN =
+  "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object.";
 
 /** The blocks in which a model shows its reasoning: not part of its answer. */
 const REASONING = new Set(["thinking", "redacted_thinking"]);
@@ -691,7 +692,10 @@ function isJsonAnswer(content) {
   if (!Array.isArray(content)) return false;
   const blocks = content.filter((block) => !REASONING.has(block?.type));
   if (blocks.length === 0 || blocks.some((block) => block?.type !== "text" || typeof block.text !== "string")) return false;
-  const text = blocks.map((block) => block.text).join("").trim();
+  const text = blocks
+    .map((block) => block.text)
+    .join("")
+    .trim();
   const json = (/^```(?:json)?\n([\s\S]*)\n```$/.exec(text)?.[1] ?? text).trim();
   try {
     const value = JSON.parse(json);
@@ -764,13 +768,14 @@ function markLast(content) {
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
-  const { token, request, limits, tools } = /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number }; tools?: unknown }} */ (input);
+  const { token, request, limits, tools } =
+    /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number }; tools?: unknown }} */ (input);
   const changes = tools === "build" ? createChanges() : undefined;
   const offered = changes === undefined ? TOOLS : [...TOOLS, ...BUILD_TOOLS];
   const maxTurns = Math.min(Math.max(1, Math.floor(limits?.maxTurns ?? DEFAULT_TURNS)), MAX_TURNS);
   const budget = { readLeft: Math.min(Math.max(0, limits?.readBudget ?? DEFAULT_READ_BUDGET), MAX_READ_BUDGET) };
   /** @type {unknown[]} */
-  const messages = [...(/** @type {unknown[]} */ (request.messages))];
+  const messages = [.../** @type {unknown[]} */ (request.messages)];
 
   let askedAgain = false;
   for (let turn = 1; turn <= maxTurns || askedAgain; turn += 1) {

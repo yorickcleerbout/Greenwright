@@ -55,7 +55,7 @@ function statusOfState(state: IssueState): Status {
         headline: "Declined",
         detail: `Greenwright will not work on this issue.${state.reason === undefined ? "" : `\n\nWhy: ${plainMarkdown(state.reason)}`}`,
       };
-        case "baseline":
+    case "baseline":
       return {
         headline: "Checking the existing tests",
         detail: "Greenwright is running the existing tests on the default branch, in a sandbox without network access. Nothing is needed from you yet.",
@@ -71,7 +71,8 @@ function statusOfState(state: IssueState): Status {
     case "spec-and-plan":
       return {
         headline: "Writing the spec",
-        detail: "Greenwright is writing the spec and the plan, reading the code in sandboxes that can reach nothing but the AI model. Nothing is needed from you yet.",
+        detail:
+          "Greenwright is writing the spec and the plan, reading the code in sandboxes that can reach nothing but the AI model. Nothing is needed from you yet.",
       };
     case "awaiting-spec-approval": {
       const shown = state.specHash.slice(0, SHOWN_HASH_LENGTH);
@@ -99,7 +100,8 @@ function statusOfState(state: IssueState): Status {
     case "review":
       return {
         headline: "Reviewing",
-        detail: "Greenwright's reviewers are reading the pull request; each reports a check run on it, and blocking findings go back to the builder. Nothing is needed from you yet.",
+        detail:
+          "Greenwright's reviewers are reading the pull request; each reports a check run on it, and blocking findings go back to the builder. Nothing is needed from you yet.",
       };
     case "awaiting-pr-approval":
       // Greenwright never merges: the human approval is the last gate (Section 7.4).

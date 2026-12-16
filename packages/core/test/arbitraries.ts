@@ -3,7 +3,11 @@ import fc from "fast-check";
 import type { IssueEvent, IssueState, WorkingState } from "../src/index.js";
 
 export const hash = fc.stringMatching(/^[0-9a-f]{64}$/);
-const prefix = fc.oneof(hash, hash.map((h) => h.slice(0, 12)), fc.stringMatching(/^[0-9a-f]{0,11}$/));
+const prefix = fc.oneof(
+  hash,
+  hash.map((h) => h.slice(0, 12)),
+  fc.stringMatching(/^[0-9a-f]{0,11}$/),
+);
 const reason = fc.string({ maxLength: 20 });
 const notes = fc.string({ minLength: 1, maxLength: 40 });
 

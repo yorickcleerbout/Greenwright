@@ -69,7 +69,6 @@ describe("startCallbackServer", () => {
     expect(reply.headers["content-security-policy"]).not.toContain("unsafe-inline");
   });
 
-  
   it("hands over the code from a valid callback, then stops", async () => {
     server = await startCallbackServer({ state: STATE, page: () => "" });
     const reply = await get(server.port, `/callback?code=abc123&state=${STATE}`);
@@ -99,7 +98,7 @@ describe("startCallbackServer", () => {
     server.close();
     expect(await server.code).toMatchObject({ ok: false });
   });
-  
+
   describe("only answers requests addressed to 127.0.0.1 itself (DNS rebinding)", () => {
     it.each([
       ["another name", (port: number) => `evil.example:${port}`],
@@ -145,7 +144,6 @@ describe("startCallbackServer", () => {
     expect(await settledOrPending(server.code)).toBe("pending");
   });
 
-  
   it("gives up after its timeout, and stops", async () => {
     server = await startCallbackServer({ state: STATE, page: () => "", timeoutMs: 20 });
 

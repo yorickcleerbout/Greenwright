@@ -36,12 +36,7 @@ const Ref = z.object({ object: z.object({ sha: z.string().regex(/^[0-9a-f]{40,64
  * pull request from the same branch is found and returned, never duplicated.
  * Never throws.
  */
-export async function proposeFile(
-  token: string,
-  repo: RepoRef,
-  proposal: FileProposal,
-  fetchImpl: typeof fetch = fetch,
-): Promise<Result<ProposedPull>> {
+export async function proposeFile(token: string, repo: RepoRef, proposal: FileProposal, fetchImpl: typeof fetch = fetch): Promise<Result<ProposedPull>> {
   const base = `/repos/${repo.owner}/${repo.name}`;
   const call = (method: "GET" | "POST" | "PUT", path: string, extra: { body?: unknown; query?: Record<string, string> } = {}) =>
     callGitHub(fetchImpl, { method, path: `${base}${path}`, token, ...extra });

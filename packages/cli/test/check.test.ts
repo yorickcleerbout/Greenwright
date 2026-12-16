@@ -32,11 +32,7 @@ let home: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "greenwright-check-"));
   await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
-  await writeNewHostConfig(
-    "~/.greenwright/config.yml",
-    renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }),
-    { home },
-  );
+  await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }), { home });
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
@@ -138,7 +134,9 @@ describe("runCheck", () => {
     expect(older.issuers).toEqual(["123456"]);
 
     await rm(join(home, ".greenwright", "config.yml"));
-    await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, clientId: CLIENT_ID, privateKeyPath: "~/.greenwright/app.pem" }), { home });
+    await writeNewHostConfig("~/.greenwright/config.yml", renderHostConfig({ appId: 123456, clientId: CLIENT_ID, privateKeyPath: "~/.greenwright/app.pem" }), {
+      home,
+    });
     const github = fakeGitHub();
     expect(await runCheck(github.deps)).toBe(0);
     expect(github.issuers).toEqual([CLIENT_ID]);
@@ -224,7 +222,9 @@ describe("runCheck", () => {
         ],
       });
       expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
-      expect(github.printed).toContain("! main requires greenwright / tdd from any source: choose this App as its source in the ruleset, or anyone who can write a status can pass it");
+      expect(github.printed).toContain(
+        "! main requires greenwright / tdd from any source: choose this App as its source in the ruleset, or anyone who can write a status can pass it",
+      );
     });
 
     it("never prints the token", async () => {

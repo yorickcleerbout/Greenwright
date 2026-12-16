@@ -13,7 +13,8 @@ const JUNIT: TestPlan = { command: ["npm", "test"], report: "junit" };
 const EXIT_CODE: TestPlan = { command: ["npm", "test"], report: "exit-code" };
 
 /** A report with one passing test, and whatever `more` adds. */
-const report = (more = "") => `<?xml version="1.0"?>\n<testsuites><testsuite name="cart"><testcase classname="cart.test.ts" name="adds an item"/>${more}</testsuite></testsuites>\n`;
+const report = (more = "") =>
+  `<?xml version="1.0"?>\n<testsuites><testsuite name="cart"><testcase classname="cart.test.ts" name="adds an item"/>${more}</testsuite></testsuites>\n`;
 
 let root: string;
 let folders: { workspace: string; dependencies: string; outputs: string };
@@ -45,7 +46,13 @@ function fakeRuntime(run: { exitCode?: number; timedOut?: boolean; files?: Recor
     }
     const answer: ProcessOutcome = {
       ok: true,
-      value: { exitCode: run.timedOut === true ? null : (run.exitCode ?? 0), stdout: run.stdout ?? "", stderr: run.stderr ?? "", timedOut: run.timedOut ?? false, truncated: false },
+      value: {
+        exitCode: run.timedOut === true ? null : (run.exitCode ?? 0),
+        stdout: run.stdout ?? "",
+        stderr: run.stderr ?? "",
+        timedOut: run.timedOut ?? false,
+        truncated: false,
+      },
     };
     return answer;
   };
@@ -72,12 +79,15 @@ describe("testPlan", () => {
     expect(testPlan({ ...NPM, manager }, undefined)).toEqual({ ok: true, value: { command: ["npm", "test"], report: "junit" } });
   });
 
-  it.each(["pnpm", "pnpx", "corepack"])("refuses a command that starts with %s, which the test sandbox does not have and cannot fetch, and says what works", (tool) => {
-    expect(testPlan({ ...NPM, manager: "pnpm" }, { commands: { test: [tool, "exec", "vitest", "run"] } })).toEqual({
-      ok: false,
-      error: `commands.test in .greenwright/config.yml starts with "${tool}", which the test sandbox does not have and, without a network, cannot fetch: run the installed tools with npm or npx instead, such as [npx, vitest, run] or [npm, test]`,
-    });
-  });
+  it.each(["pnpm", "pnpx", "corepack"])(
+    "refuses a command that starts with %s, which the test sandbox does not have and cannot fetch, and says what works",
+    (tool) => {
+      expect(testPlan({ ...NPM, manager: "pnpm" }, { commands: { test: [tool, "exec", "vitest", "run"] } })).toEqual({
+        ok: false,
+        error: `commands.test in .greenwright/config.yml starts with "${tool}", which the test sandbox does not have and, without a network, cannot fetch: run the installed tools with npm or npx instead, such as [npx, vitest, run] or [npm, test]`,
+      });
+    },
+  );
 
   it("says so when there is nothing to run", () => {
     expect(testPlan({ ...NPM, hasTestScript: false }, { tdd: { report: "junit" } })).toEqual({
@@ -146,7 +156,10 @@ describe("runTests", () => {
 
   it("is red when the exit code says so, even if the report shows no failure", async () => {
     const { deps } = fakeRuntime({ exitCode: 2, files: { "junit.xml": report() } });
-    expect(await runTests(deps, folders, JUNIT)).toEqual({ ok: true, value: { passed: false, exitCode: 2, tests: { total: 1, failingCount: 0, failing: [] } } });
+    expect(await runTests(deps, folders, JUNIT)).toEqual({
+      ok: true,
+      value: { passed: false, exitCode: 2, tests: { total: 1, failingCount: 0, failing: [] } },
+    });
   });
 
   it("names at most 20 failing tests, and counts them all", async () => {
@@ -175,7 +188,10 @@ describe("runTests", () => {
 
     it("a report that cannot be read", async () => {
       const { deps } = fakeRuntime({ files: { "junit.xml": "<html></html>" } });
-      expect(await runTests(deps, folders, JUNIT)).toEqual({ ok: false, error: expect.stringContaining("the JUnit report cannot be read: the file is not a JUnit report") });
+      expect(await runTests(deps, folders, JUNIT)).toEqual({
+        ok: false,
+        error: expect.stringContaining("the JUnit report cannot be read: the file is not a JUnit report"),
+      });
     });
 
     it("tests that take too long", async () => {
@@ -252,12 +268,20 @@ describe("runSuite", () => {
 
   it("has no report to hand back with tdd.report: exit-code", async () => {
     const { deps } = fakeRuntime({ exitCode: 0 });
-    expect(await runSuite(deps, folders, EXIT_CODE, "verifier")).toMatchObject({ ok: true, value: { results: { passed: true, exitCode: 0 }, report: undefined } });
+    expect(await runSuite(deps, folders, EXIT_CODE, "verifier")).toMatchObject({
+      ok: true,
+      value: { results: { passed: true, exitCode: 0 }, report: undefined },
+    });
   });
 
   it("hands back the end of what the tests printed, as plain text without colour codes, for the builder", async () => {
     const stdout = `${"x".repeat(5000)}\n\u001B[31mFAIL\u001B[39m src/discount.test.ts\n`;
-    const { deps } = fakeRuntime({ exitCode: 1, files: { "junit.xml": report() }, stdout, stderr: "SyntaxError: The requested module './cart.js' does not provide an export named 'discount'\n" });
+    const { deps } = fakeRuntime({
+      exitCode: 1,
+      files: { "junit.xml": report() },
+      stdout,
+      stderr: "SyntaxError: The requested module './cart.js' does not provide an export named 'discount'\n",
+    });
     const ran = await runSuite(deps, folders, JUNIT, "verifier");
     const output = ran.ok ? ran.value.output : "";
     expect(output).toHaveLength(4000);

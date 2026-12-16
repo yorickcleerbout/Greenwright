@@ -128,7 +128,14 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
 
     // 2. The branch an earlier attempt left: carried on from when it is a build of this spec, deleted otherwise.
     const branch = valueOf(await deps.readBranch(issue.number, base));
-    const last = branch !== undefined && branch.ahead && branch.complete ? lastPushedStep(branch.commits.map((commit) => commit.message), run, tests.length) : undefined;
+    const last =
+      branch !== undefined && branch.ahead && branch.complete
+        ? lastPushedStep(
+            branch.commits.map((commit) => commit.message),
+            run,
+            tests.length,
+          )
+        : undefined;
     if (branch !== undefined && last === undefined) {
       valueOf(await deps.deleteBranch(issue.number));
       say("deleted the branch an earlier build left, which is not a build of this spec that can be carried on");
@@ -136,14 +143,23 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
 
     // 3. A clone of exactly the base commit, with the earlier attempt's files written into it.
     const token = valueOf(await deps.readToken());
-    const workspace = valueOf(await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }));
+    const workspace = valueOf(
+      await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }),
+    );
     try {
       say(`cloned ${issue.repo} at ${base.slice(0, 7)}, the base of spec ${run}`);
       let resumed: Resumed | undefined;
       if (branch !== undefined && last !== undefined) {
         await writeBranchFiles(deps.readFiles, workspace.workspace, branch);
         say(`carrying on from ${branch.head.slice(0, 7)}, after cycle ${last.cycle} (${last.phase}), which an earlier attempt pushed`);
-        resumed = { head: branch.head, last, rounds: pushedFixRounds(branch.commits.map((commit) => commit.message), run) };
+        resumed = {
+          head: branch.head,
+          last,
+          rounds: pushedFixRounds(
+            branch.commits.map((commit) => commit.message),
+            run,
+          ),
+        };
       }
       const pull = await build(issue, access, specHash, run, files, tests, base, workspace, say, resumed);
       say(`pull request #${pull.number} opened: ${pull.url}`);
@@ -253,7 +269,9 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           };
           const built = await buildPhase(sandbox, workspace.workspace, access, step, deps.model, policy);
           if (!built.ok) {
-            feedback = [`The builder's ${phase} commit cannot be used:`, `- ${built.error}`, ...(built.problems ?? []).map((problem) => `- ${problem}`)].join("\n");
+            feedback = [`The builder's ${phase} commit cannot be used:`, `- ${built.error}`, ...(built.problems ?? []).map((problem) => `- ${problem}`)].join(
+              "\n",
+            );
             say(`attempt ${attempt} refused: ${printable(built.error)}`);
             continue;
           }
@@ -323,8 +341,17 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             }
           }
           const context =
-            phase === "red" ? { ...(before === undefined ? {} : { before }), expectedFailure: cycle.test.failure } : { ...(before === undefined ? {} : { before }), cycleTests };
-          const verdict = await verifyPhase(sandbox, { phase, manifest, folders: folders(`outputs-${cycle.step(phase)}-${attempt}`), plan: suite, rules, context });
+            phase === "red"
+              ? { ...(before === undefined ? {} : { before }), expectedFailure: cycle.test.failure }
+              : { ...(before === undefined ? {} : { before }), cycleTests };
+          const verdict = await verifyPhase(sandbox, {
+            phase,
+            manifest,
+            folders: folders(`outputs-${cycle.step(phase)}-${attempt}`),
+            plan: suite,
+            rules,
+            context,
+          });
           if (!verdict.accepted) {
             feedback = verdict.feedback;
             say(`attempt ${attempt} refused by the verifier: ${printable(verdict.problems[0] ?? "")}`);
