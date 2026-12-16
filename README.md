@@ -114,6 +114,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright init --user <login>` or `--org <org>` | Creates your Greenwright GitHub App through GitHub's manifest flow and writes `~/.greenwright/` |
 | `greenwright check [--repo <owner/name>]` | Checks the App on GitHub, and that it can act on a repository |
 | `greenwright repo add <owner/name>` | Checks a repository's config, or proposes one in a pull request, and lists the repository on this machine |
+| `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `watch` no longer works on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
 | `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>] [--log <file>]` | Works on the issues that carry the label (default `wright`, every 60 seconds); `--log` also keeps every line, with its time, in a file |
 | `greenwright sandbox test`, `test-egress`, `test-model` | Proves on this machine that the sandbox, the egress proxy and the model proxy hold |
