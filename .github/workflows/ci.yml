@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+    # "labeled": adding the macos label runs macOS on that pull request too.
+    types: [opened, synchronize, reopened, labeled]
+  # macOS every day on main, whatever was merged (see the macos job).
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
 
 # Least privilege: the GITHUB_TOKEN of this workflow can only read the repository.
 permissions:
@@ -47,15 +53,48 @@ jobs:
       - name: Test
         run: pnpm test
 
-  # macOS and Windows (ADR-0015): supported, and required for merging.
-  platforms:
-    name: Test on ${{ matrix.os }} (Node 24)
-    runs-on: ${{ matrix.os }}
+  # Windows (ADR-0015): supported, and required for merging. Of the three
+  # systems it differs most from Linux (paths, access control lists, no
+  # O_NOFOLLOW), so every pull request runs it.
+  windows:
+    name: Test on windows-2025 (Node 24)
+    runs-on: windows-2025
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2025]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm (version from "packageManager" in package.json)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies exactly as locked
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+  # macOS (ADR-0015): supported, but GitHub's macOS runners are scarce, and
+  # a pull request could wait hours for one. macOS is POSIX like Linux, which
+  # every pull request runs, so it is tested on main after each merge, every
+  # day, on a pull request labelled "macos" (for a change that touches how
+  # files, processes or Podman behave there), and before every release
+  # (release.yml), so nothing is published that failed on macOS.
+  macos:
+    name: Test on macos-15 (Node 24)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'macos')
+    runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
