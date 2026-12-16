@@ -6,7 +6,7 @@ A release is a **signed tag on main**. Pushing it starts [the release workflow](
 2. type-checks, tests and builds the `greenwright` package, with the version read from the tag ([ADR-0021](docs/adr/0021-one-package-from-signed-tags.md));
 3. packs it, writes its SBOMs (CycloneDX and SPDX) and their SHA-256 checksums, and attests where all three were built;
 4. publishes it to npm through **trusted publishing**: GitHub vouches for the workflow, so no npm token exists anywhere, and npm adds a provenance statement that links the package to this repository, commit and workflow;
-5. creates the GitHub release, titled with the tag's first line, with the rest of the tag's message as its notes, and the package, SBOMs and checksums attached.
+5. creates the GitHub release, titled with the tag's first line, with the rest of the tag's message as its notes, and the package, SBOMs, checksums and the signed attestation (`greenwright-<version>.sigstore.json`, since 1.1.1) attached.
 
 Nothing in the repository is bumped: the tag is the only place a version is written.
 
@@ -106,6 +106,9 @@ npm audit signatures
 gh release download v0.26.0 --repo yorickcleerbout/Greenwright
 gh attestation verify greenwright-0.26.0.tgz --repo yorickcleerbout/Greenwright
 sha256sum --check SHA256SUMS
+
+# Since 1.1.1, also offline, with the attestation attached to the release.
+gh attestation verify greenwright-1.1.1.tgz --repo yorickcleerbout/Greenwright --bundle greenwright-1.1.1.sigstore.json
 ```
 
 You can also build the package yourself and compare: `pnpm release:build v0.26.0`, then `npm pack` in `dist/greenwright`.

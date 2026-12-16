@@ -3,7 +3,8 @@ name: Release
 # A release is a signed tag on main (RELEASING.md, ADR-0021). Pushing one
 # verifies it, tests and builds the package, publishes it to npm through
 # trusted publishing (no npm token exists anywhere), and creates the GitHub
-# release with the package, its SBOMs and their checksums.
+# release with the package, its SBOMs, their checksums and the signed
+# attestation of where they were built.
 on:
   push:
     tags: ["v*"]
@@ -104,12 +105,24 @@ jobs:
           cat SHA256SUMS
 
       - name: Attest where the package and its SBOMs were built
+        id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/greenwright-*.tgz
             dist/greenwright-*.cdx.json
             dist/greenwright-*.spdx.json
+
+      # The attestation is also kept as a file on the release: the Sigstore
+      # bundle (signed provenance for all three files), so it can be checked
+      # offline (`gh attestation verify --bundle`), and so tools that look
+      # for a signature next to a release's files, such as the OpenSSF
+      # Scorecard, find one.
+      - name: Keep the signed attestation as a file
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: cp "$BUNDLE" "dist/greenwright-$VERSION.sigstore.json"
 
       - name: Keep the files for the next jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
