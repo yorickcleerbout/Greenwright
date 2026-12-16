@@ -12,6 +12,11 @@ const RepoName = z
   .string()
   .regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'expected a repository as "owner/name"');
 
+/** Whether `repo` is a repository name as the host config takes one. */
+export function isRepoName(repo: string): boolean {
+  return RepoName.safeParse(repo).success;
+}
+
 /** What the host allows for one repository. */
 const RepoSettings = z.strictObject({
   allowed_providers: z.array(z.enum(PROVIDERS)),
