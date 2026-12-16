@@ -46,7 +46,7 @@ When you change a config schema or its notes, run `pnpm docs:config` and commit 
 
 - **Sign off every commit** (`git commit -s`). This is the [Developer Certificate of Origin](https://developercertificate.org/): you certify that you may contribute the change under the project's license. CI checks every commit.
 - **One topic per branch and pull request.** Pull requests are merged with a merge commit, so the red-green history stays readable.
-- **CI must be green on Linux, macOS and Windows.**
+- **CI must be green on Linux and Windows.** macOS runs on `main` after each merge, every day, and before every release, because GitHub's macOS runners are scarce. Add the `macos` label to a pull request that changes how files, processes or Podman behave, to run it there too.
 - **A change to security behaviour** (the sandbox, the proxies, the policy checks, who may do what) also updates [docs/threat-model.md](docs/threat-model.md) and, where a decision changes, adds an ADR.
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
