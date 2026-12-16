@@ -39,6 +39,7 @@ This document describes the design; sections marked *As built* say what the code
 - **State labels** `wright:<state>` (Section 4.1): the status comment carries the state; only the trigger label is used.
 - **`greenwright start`**, `greenwright service install` and watching every listed repository in one process: `greenwright watch --repo` serves one repository, and the service managers run it ([running as a service](docs/running-as-a-service.md)).
 - **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI), the `auto` merge mode, signed sandbox images, and Postgres with several workers.
+- **Further hardening:** the OS keychain for the App's key, gVisor, dependency requests checked against allow and deny lists and OSV, and `doctor` auditing a repository's workflows for exposed secrets. The [threat model](docs/threat-model.md) marks them, and the [assurance case](docs/assurance-case.md) does not rely on them.
 
 ### 1.3 Design principles
 

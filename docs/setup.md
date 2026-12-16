@@ -174,6 +174,8 @@ Read the proposed config, change what you like (every key is in [the configurati
 
 **A ruleset (recommended).** In the repository's settings, add a ruleset for the default branch that requires a pull request with one approval and the status checks `greenwright / tdd`, `greenwright / review: correctness` and `greenwright / review: tests`, with the App as their source. Then nothing Greenwright builds can be merged without them, or without a human. `greenwright check --repo <owner/name>` then shows a `✓` line for each, and a `!` line with what to fix for any that is missing.
 
+**Keep CI secrets away from its pull requests.** The code in Greenwright's pull requests was written by a model that read text strangers can write, and your CI runs it. Give every job that uses a secret (deploy keys, cloud credentials, publish tokens) an [environment with required reviewers](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment), so it waits for a person; and never use `pull_request_target` with a checkout of the pull request's code. Greenwright's own branches are in the repository, not forks, so GitHub gives their workflows the repository's secrets.
+
 ## 8. Your first run
 
 ```sh

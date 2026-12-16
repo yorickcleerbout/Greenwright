@@ -26,7 +26,7 @@ It runs on your own machine, with your own API key, and is built so that a hosti
 - **Two opt-ins per repository:** the machine lists it, and a maintainer merges its `.greenwright/config.yml`. A repository can make every limit stricter, never looser.
 - **Humans hold the gates:** only someone with triage access can start a run, only someone with write access can approve a spec (by its hash), and only a human merges.
 
-The full design is in [ARCHITECTURE.md](ARCHITECTURE.md), the reasoning behind it in [docs/adr](docs/adr), and the threats it answers in [docs/threat-model.md](docs/threat-model.md).
+The full design is in [ARCHITECTURE.md](ARCHITECTURE.md), the reasoning behind it in [docs/adr](docs/adr), the threats it answers in [docs/threat-model.md](docs/threat-model.md), and why its defences hold in the [assurance case](docs/assurance-case.md).
 
 > **Status: 1.x.** Everything below works and is tested on Linux, macOS and Windows. Greenwright speaks to Anthropic's models and works on Node.js repositories today; other providers and ecosystems come later. [What stays stable](docs/compatibility.md) only changes in a major release.
 
