@@ -11,7 +11,7 @@
 // text can never fake or hide Greenwright's own marker, and what is read
 // back still hashes the same.
 
-/** An invisible space, inserted into "<!--" and "-->". */
+/** An invisible space, inserted into "<!--", "-->" and "--!>" (which ends a comment too). */
 const BREAK = "\u200B";
 
 /** GitHub refuses comments over 65,536 characters; this leaves room for the marker. */
@@ -22,7 +22,7 @@ const SHOWN_HASH_LENGTH = 12;
 
 /** `markdown` with HTML comment syntax broken, so it is shown as written and does nothing. */
 function withoutHtmlComments(markdown: string): string {
-  return markdown.replaceAll("<!--", `<!${BREAK}--`).replaceAll("-->", `--${BREAK}>`);
+  return markdown.replaceAll("<!--", `<!${BREAK}--`).replaceAll("-->", `--${BREAK}>`).replaceAll("--!>", `--!${BREAK}>`);
 }
 
 /**

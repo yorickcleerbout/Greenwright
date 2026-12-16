@@ -6,7 +6,7 @@
 // writes.
 import { z } from "zod";
 import { callGitHub } from "./api.js";
-import { renderMarker } from "./marker.js";
+import { HTML_COMMENT, renderMarker } from "./marker.js";
 import { branchFor } from "./push.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
@@ -46,7 +46,7 @@ const Pull = z.object({ number: z.number().int().positive(), html_url: z.url() }
  * pull_requests: write. Never throws.
  */
 export async function openPullRequest(token: string, repo: RepoRef, text: PullRequestText, fetchImpl: typeof fetch = fetch): Promise<Result<IssuePull>> {
-  if (/<!--|-->/.test(text.body)) {
+  if (HTML_COMMENT.test(text.body)) {
     return { ok: false, error: "a pull request Greenwright writes may not contain HTML comments" };
   }
   const marker = renderMarker({ run: text.run, issue: text.issue, step: "pr" });

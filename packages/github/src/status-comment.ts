@@ -4,7 +4,7 @@
 // after a crash or a retry Greenwright finds and updates it instead of adding
 // another one.
 import { findMarkedComment, upsertMarkedComment, type CommentTarget } from "./marked-comment.js";
-import { renderMarker } from "./marker.js";
+import { HTML_COMMENT, renderMarker } from "./marker.js";
 import type { Result } from "./result.js";
 
 /** What the status comment says. Written by Greenwright, never copied from an issue. */
@@ -39,7 +39,7 @@ function statusText(status: Status): Result<string> {
   if (headline.length === 0 || headline.length > MAX_HEADLINE_LENGTH || /[\r\n]/.test(headline)) {
     return { ok: false, error: "a status headline is one line of at most 80 characters" };
   }
-  if (/<!--|-->/.test(headline) || /<!--|-->/.test(detail)) {
+  if (HTML_COMMENT.test(headline) || HTML_COMMENT.test(detail)) {
     return { ok: false, error: "a status may not contain HTML comments" };
   }
   return { ok: true, value: `### Greenwright: ${headline}\n\n${detail}` };

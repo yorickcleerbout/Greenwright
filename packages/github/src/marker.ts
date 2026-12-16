@@ -5,6 +5,14 @@
 import type { Result } from "./result.js";
 
 /** Which run, on which issue, at which step wrote something. */
+/**
+ * HTML comment syntax in text Greenwright writes to GitHub, which would let
+ * that text fake a marker, or hide one (or anything after it) from readers:
+ * a comment's start, and its end in both spellings HTML knows, "-->" and
+ * "--!>". Text that has any of them is refused, never written.
+ */
+export const HTML_COMMENT = /<!--|--!?>/;
+
 export interface Marker {
   /** The run's id: lower-case letters and digits. */
   readonly run: string;

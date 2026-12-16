@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { callGitHub } from "./api.js";
 import { readPages } from "./pages.js";
-import { findOwnMarker, renderMarker } from "./marker.js";
+import { findOwnMarker, HTML_COMMENT, renderMarker } from "./marker.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -88,7 +88,7 @@ export async function upsertMarkedComment(
   hidden?: string,
 ): Promise<Result<{ readonly id: number; readonly created: boolean }>> {
   const { repo, issue, token } = target;
-  if (/<!--|-->/.test(text)) {
+  if (HTML_COMMENT.test(text)) {
     return { ok: false, error: "a comment Greenwright writes may not contain HTML comments" };
   }
   const marker = renderMarker({ run, issue, step });
