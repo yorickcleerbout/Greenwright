@@ -27,6 +27,7 @@ import {
 } from "@greenwright/core";
 import {
   checkLabelTrust,
+  createLabels,
   CHECK_PERMISSIONS,
   deleteIssueBranch,
   findIssuePull,
@@ -46,6 +47,7 @@ import {
   publishCheckRun,
   pushCommit,
   reactToComment,
+  setIssueLabel,
   readRepoFile,
   upsertMarkedComment,
   upsertStatusComment,
@@ -68,6 +70,7 @@ import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import type { ProxyHost } from "./proxy-host.js";
 import type { RunSlots } from "./run-slots.js";
+import { STATE_LABELS, stateLabel } from "./state-labels.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
@@ -142,6 +145,12 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const notes = new Map<number, string>();
   // The issues whose agents wait for a free run slot.
   const waiting = new Set<number>();
+  // The state label this process last gave each issue, and the last
+  // problem setting one, so it is said once (ADR-0023).
+  const labelled = new Map<number, string | undefined>();
+  const labelProblems = new Map<number, string>();
+  // Whether the state labels exist in the repository, created at its first update.
+  let labelsCreated = false;
 
   return {
     async start() {
@@ -493,6 +502,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       written.delete(issue.number);
       notes.delete(issue.number);
       waiting.delete(issue.number);
+      labelled.delete(issue.number);
+      labelProblems.delete(issue.number);
     }
     current = list.value.issues;
 
@@ -586,14 +597,58 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     const cursor = now.ok ? now.value?.commentCursor : undefined;
     const turn = waiting.has(issue.number);
     const status = JSON.stringify({ state, usage: shown, cursor, turn });
-    if (!commands.statusRequested && written.get(issue.number) === status) {
-      return true;
+    let ok = true;
+    if (commands.statusRequested || written.get(issue.number) !== status) {
+      ok = await writeStatus(key, state, shown, turn);
+      if (ok) {
+        written.set(issue.number, status);
+      }
     }
-    const ok = await writeStatus(key, state, shown, turn);
-    if (ok) {
-      written.set(issue.number, status);
-    }
+    await setStateLabel(key, state);
     return ok;
+  }
+
+  /**
+   * Gives the issue the label of its state and removes any other state
+   * label, unless this process gave it that label already. A label that
+   * cannot be set is said once and tried again at the next poll that looks
+   * at the issue; it never holds up the issue itself.
+   */
+  async function setStateLabel(key: IssueKey, state: IssueState): Promise<void> {
+    const wanted = stateLabel(state);
+    if (labelled.has(key.number) && labelled.get(key.number) === wanted) {
+      return;
+    }
+    const token = await tokens.get(repo, { issues: "write" });
+    if (token.ok && !labelsCreated) {
+      // At the repository's first update: every state label, with its colour
+      // and description. One that exists already is left as it is.
+      const created = await createLabels(token.value.token, repo, STATE_LABELS, deps.fetch);
+      if (created.ok) {
+        labelsCreated = true;
+        if (created.value.created.length > 0) {
+          print(`    created ${created.value.created.length} of Greenwright's labels in ${fullName}`);
+        }
+      } else {
+        sayLabelProblem(key, `! could not create the state labels: ${created.error}`);
+      }
+    }
+    const family = STATE_LABELS.map((label) => label.name);
+    const set = token.ok ? await setIssueLabel(token.value.token, repo, key.number, { wanted, family }, deps.fetch) : token;
+    if (set.ok) {
+      labelled.set(key.number, wanted);
+      labelProblems.delete(key.number);
+      return;
+    }
+    sayLabelProblem(key, `! #${key.number}: could not ${wanted === undefined ? "remove its state label" : `set its state label ${wanted}`}: ${set.error}`);
+  }
+
+  /** Prints a problem with an issue's state label, unless it is what was said last time for that issue. */
+  function sayLabelProblem(key: IssueKey, text: string): void {
+    if (labelProblems.get(key.number) !== text) {
+      print(text);
+      labelProblems.set(key.number, text);
+    }
   }
 
   /**
