@@ -34,6 +34,9 @@ describe("an issue, from its label to a reviewed pull request", () => {
     expect(await run.watch(1)).toBe(0);
     expect(run.printed).toContain("    #7: build → review → awaiting-pr-approval");
     expect(run.status()).toMatch(/^### Greenwright: Waiting for pull request approval/);
+    // The issue's state shows as its label too, beside the trigger label (ADR-0023).
+    expect(run.github.labelsOf(7)).toEqual(["wright", "wright:awaiting-approval"]);
+    expect(run.github.repoLabels.size).toBe(12);
 
     // The branch: each cycle red, green and, where the builder improved something, refactor.
     expect(steps(run)).toEqual(["cycle1.red", "cycle1.green", "cycle2.red", "cycle2.green", "cycle2.refactor"]);

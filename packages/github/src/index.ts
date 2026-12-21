@@ -67,3 +67,5 @@ export { MAX_PAGES, PER_PAGE, readPages } from "./pages.js";
 export type { Pages } from "./pages.js";
 export { readBranchRules } from "./branch-rules.js";
 export type { BranchRules, RequiredCheck } from "./branch-rules.js";
+export { createLabels, setIssueLabel } from "./labels.js";
+export type { LabelChoice, LabelSpec } from "./labels.js";

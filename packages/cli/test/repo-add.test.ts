@@ -36,7 +36,7 @@ const fileAnswer = (text: string) => ({ type: "file", encoding: "base64", size: 
  * file on main (none if undefined). Tokens name their permissions, so the
  * test can see which token each request used.
  */
-function fakeGitHub(config: string | undefined, { installed = true } = {}) {
+function fakeGitHub(config: string | undefined, { installed = true, labels = "new" as "new" | "there" | "refused" } = {}) {
   const printed: string[] = [];
   const calls: { call: string; token: string; body: unknown }[] = [];
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -83,6 +83,9 @@ function fakeGitHub(config: string | undefined, { installed = true } = {}) {
           return reply(201, { content: {} });
         case `POST ${API}/pulls`:
           return reply(201, { number: 12, html_url: "https://github.com/acme/shop/pull/12" });
+        case `POST ${API}/labels`:
+          if (labels === "refused") return reply(403, { message: "Resource not accessible by integration" });
+          return labels === "new" ? reply(201, {}) : reply(422, { message: "Validation Failed", errors: [{ code: "already_exists" }] });
         default:
           return reply(404, { message: "Not Found" });
       }
@@ -106,7 +109,7 @@ describe("runRepoAdd", () => {
     await runRepoAdd(github.deps, SHOP);
 
     const reads = github.calls.filter((call) => call.call === `GET ${API}` || call.call.startsWith(`GET ${API}/contents/`));
-    const writes = github.calls.filter((call) => /^(POST|PUT) https:\/\/api\.github\.com\/repos\//.test(call.call));
+    const writes = github.calls.filter((call) => /^(POST|PUT) https:\/\/api\.github\.com\/repos\//.test(call.call) && !call.call.endsWith("/labels"));
     expect(reads).toHaveLength(2);
     expect(new Set(reads.map((call) => call.token))).toEqual(new Set(["test-token:contents=read"]));
     expect(writes).toHaveLength(3);
@@ -134,6 +137,48 @@ describe("runRepoAdd", () => {
 
     expect(await runRepoAdd(github.deps, SHOP)).toBe(1);
     expect(github.printed[0]).toContain("not installed on acme/shop");
+  });
+
+  describe("Greenwright's labels (ADR-0023)", () => {
+    it("creates them in the repository with a token that may only write issues, and says so", async () => {
+      const github = fakeGitHub("version: 1\n");
+
+      expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
+      const created = github.calls.filter((call) => call.call === `POST ${API}/labels`);
+      expect(created.map((call) => (call.body as { name: string }).name)).toEqual([
+        "wright:intake",
+        "wright:needs-info",
+        "wright:baseline",
+        "wright:spec",
+        "wright:awaiting-spec-approval",
+        "wright:build",
+        "wright:review",
+        "wright:awaiting-approval",
+        "wright:blocked",
+        "wright:failed",
+        "wright:declined",
+        "wright:cancelled",
+      ]);
+      expect(new Set(created.map((call) => call.token))).toEqual(new Set(["test-token:issues=write"]));
+      expect(github.printed).toContain("✓ Created 12 of Greenwright's labels in acme/shop");
+    });
+
+    it("says when they are there already", async () => {
+      const github = fakeGitHub(undefined, { labels: "there" });
+
+      expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
+      expect(github.printed).toContain("✓ Greenwright's labels are in acme/shop");
+    });
+
+    it("goes on when GitHub refuses them, saying that start and watch try again", async () => {
+      const github = fakeGitHub("version: 1\n", { labels: "refused" });
+
+      expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
+      expect(github.printed).toContain(
+        "! Could not create Greenwright's labels in acme/shop: GitHub refused to create the label wright:intake in acme/shop (HTTP 403); start and watch try again at the first status update",
+      );
+      expect(github.printed.at(-1)).toBe("✓ Listed acme/shop in ~/.greenwright/config.yml (allowed providers: anthropic)");
+    });
   });
 
   describe("the host's half of the double opt-in", () => {
