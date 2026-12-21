@@ -25,6 +25,9 @@ export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits
     const issues = waiting.maxRuns === 1 ? "1 issue" : `${waiting.maxRuns} issues`;
     parts.push(`Waiting for its turn: this machine runs the agents of ${issues} at a time, across every repository it serves.`);
   }
+  if (lastAction !== undefined) {
+    parts.push(`Last action: ${lastAction}.`);
+  }
   if (usage !== undefined) {
     parts.push(`AI models used for this issue so far: ${describeUsage(usage, limits)}.`);
   }
