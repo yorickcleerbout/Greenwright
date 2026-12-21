@@ -14,5 +14,23 @@ export interface RunSlots {
 
 /** `max` slots, all free. */
 export function createRunSlots(max: number): RunSlots {
-  return { max, inUse: () => 0, take: () => undefined };
+  let taken = 0;
+  return {
+    max,
+    inUse: () => taken,
+    take() {
+      if (taken >= max) {
+        return undefined;
+      }
+      taken += 1;
+      // Given back once: a second call frees nothing more.
+      let held = true;
+      return () => {
+        if (held) {
+          held = false;
+          taken -= 1;
+        }
+      };
+    },
+  };
 }
