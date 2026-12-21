@@ -15,7 +15,7 @@ import {
 } from "@greenwright/config";
 import { createAppMinter, createLabels, createTokenStore, getDefaultBranch, proposeFile, readRepoFile, type RepoRef } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
-import { STATE_LABELS } from "./state-labels.js";
+import { GREENWRIGHT_LABELS } from "./state-labels.js";
 
 /** Where a repository keeps its Greenwright settings (Section 9.2). */
 const CONFIG_PATH = ".greenwright/config.yml";
@@ -132,7 +132,7 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
    */
   async function createOurLabels(): Promise<void> {
     const token = await tokens.get(repo, { issues: "write" });
-    const created = token.ok ? await createLabels(token.value.token, repo, STATE_LABELS, deps.fetch) : token;
+    const created = token.ok ? await createLabels(token.value.token, repo, GREENWRIGHT_LABELS, deps.fetch) : token;
     if (!created.ok) {
       print(`! Could not create Greenwright's labels in ${fullName}: ${created.error}; start and watch try again at the first status update`);
       return;

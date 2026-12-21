@@ -154,7 +154,8 @@ function fakeGitHub(repos: Repos) {
       // Labels: created, and set on issues, as GitHub would.
       if (rest === "/labels" && method === "POST") return reply(201, {});
       if (/^\/issues\/\d+\/labels/.test(rest)) return reply(200, []);
-      if (/^\/issues\/\d+\/events\?per_page=100$/.test(rest)) return reply(200, [{ event: "labeled", actor: { login: "tara" }, label: { name: "wright" } }]);
+      if (/^\/issues\/\d+\/events\?per_page=100$/.test(rest))
+        return reply(200, [{ id: 1, event: "labeled", actor: { login: "tara" }, label: { name: "wright" }, created_at: "2020-01-01T00:00:00Z" }]);
       if (/^\/collaborators\/tara\/permission$/.test(rest))
         return reply(200, { permission: "read", role_name: "triage", user: { permissions: { pull: true, triage: true } } });
       if (/^\/issues\/\d+\/comments/.test(rest)) {

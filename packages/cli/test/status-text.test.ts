@@ -41,6 +41,25 @@ describe("statusFor", () => {
     );
   });
 
+  it("says what the last action label did, after the wait and before the cost (ADR-0023)", () => {
+    const usage = { tokens: 2_400, costUsd: 0.01 };
+    const status = statusFor(
+      { kind: "build", specHash: "3f9c2e1a7b4d".padEnd(64, "0") },
+      usage,
+      undefined,
+      { maxRuns: 2 },
+      "approved by wanda with the `wright:approve` label",
+    );
+    expect(status.detail.split("\n\n").slice(-3)).toEqual([
+      "Waiting for its turn: this machine runs the agents of 2 issues at a time, across every repository it serves.",
+      "Last action: approved by wanda with the `wright:approve` label.",
+      "AI models used for this issue so far: 2,400 tokens, $0.01.",
+    ]);
+    expect(
+      statusFor({ kind: "intake" }, undefined, undefined, undefined, "`wright:retry` from tara refused: it needs write permission (triage)").detail,
+    ).toMatch(/\n\nLast action: `wright:retry` from tara refused: it needs write permission \(triage\)\.$/);
+  });
+
   it("tells how to resume a failed run", () => {
     const status = statusFor({ kind: "failed", from: { kind: "baseline" }, reason: "the baseline agent failed: no sandbox" });
     expect(status.headline).toBe("Failed during baseline");

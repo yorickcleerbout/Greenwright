@@ -18,6 +18,8 @@ const RecordSchema = z.strictObject({
   v: z.literal(1),
   state: IssueStateSchema,
   cursor: z.strictObject({ afterId: z.number().int().nonnegative(), since: z.iso.datetime() }),
+  // Since 1.3 (ADR-0023); optional, so a record written before still reads.
+  labels: z.strictObject({ afterId: z.number().int().nonnegative(), since: z.iso.datetime() }).optional(),
   usage: z.strictObject({ tokens: z.number().int().nonnegative(), microUsd: z.number().int().nonnegative() }),
 });
 
@@ -27,6 +29,7 @@ export function encodeIssueRecord(issue: RestoredIssue): string {
     v: 1,
     state: issue.state,
     cursor: { afterId: issue.commentCursor.afterId, since: issue.commentCursor.since },
+    ...(issue.labelCursor === undefined ? {} : { labels: { afterId: issue.labelCursor.afterId, since: issue.labelCursor.since } }),
     usage: { tokens: issue.usage.tokens, microUsd: Math.round(issue.usage.costUsd * MICRO) },
   };
   return Buffer.from(JSON.stringify(record), "utf8").toString("base64url");
@@ -45,6 +48,11 @@ export function decodeIssueRecord(text: string): RestoredIssue | undefined {
   }
   const parsed = RecordSchema.safeParse(json);
   if (!parsed.success) return undefined;
-  const { state, cursor, usage } = parsed.data;
-  return { state, commentCursor: cursor, usage: { tokens: usage.tokens, costUsd: usage.microUsd / MICRO } };
+  const { state, cursor, labels, usage } = parsed.data;
+  return {
+    state,
+    commentCursor: cursor,
+    ...(labels === undefined ? {} : { labelCursor: labels }),
+    usage: { tokens: usage.tokens, costUsd: usage.microUsd / MICRO },
+  };
 }

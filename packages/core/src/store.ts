@@ -27,6 +27,8 @@ export interface StoredIssue {
   readonly lease?: Lease;
   /** Where reading the issue's comments continues: only later comments can hold commands. */
   readonly commentCursor: CommentCursor;
+  /** Where reading the issue's label events continues: only later ones can be actions (ADR-0023). */
+  readonly labelCursor: CommentCursor;
   /** What the agent runs on this issue have used so far, all runs together. */
   readonly usage: Usage;
 }
@@ -35,6 +37,8 @@ export interface StoredIssue {
 export interface RestoredIssue {
   readonly state: IssueState;
   readonly commentCursor: CommentCursor;
+  /** Where reading label events continues; a record written before 1.3 has none. */
+  readonly labelCursor?: CommentCursor;
   readonly usage: Usage;
 }
 
@@ -82,6 +86,8 @@ export interface Store {
   release(key: IssueKey, holder: string): StoreResult<undefined>;
   /** Moves the issue's comment cursor forward, past comments that have been handled. Never backwards. */
   advanceCommentCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
+  /** Moves the issue's label cursor forward, past label events that have been handled. */
+  advanceLabelCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
   /** Adds what one agent run used to the issue's total, and returns the new total. */
   addUsage(key: IssueKey, usage: Usage): StoreResult<Usage>;
   /** Closes the database. */
@@ -117,6 +123,12 @@ const MIGRATIONS: readonly string[] = [
   // of a dollar, as a whole number, so adding many small runs never drifts.
   `ALTER TABLE issues ADD COLUMN used_tokens INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE issues ADD COLUMN used_micro_usd INTEGER NOT NULL DEFAULT 0;`,
+  // 4 → 5: where reading each issue's label events continues (ADR-0023).
+  // As with comments, issues tracked before start at the upgrade: a label
+  // added before it was never an action, and is not one now.
+  `ALTER TABLE issues ADD COLUMN labels_after_id INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE issues ADD COLUMN labels_since TEXT NOT NULL DEFAULT '';
+   UPDATE issues SET labels_since = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -132,6 +144,8 @@ const IssueRow = z.object({
   lease_expires_at: z.number().nullable(),
   comments_after_id: z.number(),
   comments_since: z.iso.datetime(),
+  labels_after_id: z.number(),
+  labels_since: z.iso.datetime(),
   used_tokens: z.number(),
   used_micro_usd: z.number(),
 });
@@ -140,6 +154,7 @@ const IssueRow = z.object({
 const RestoredIssueSchema = z.object({
   state: IssueStateSchema,
   commentCursor: z.object({ afterId: z.number().int().nonnegative(), since: z.iso.datetime() }),
+  labelCursor: z.object({ afterId: z.number().int().nonnegative(), since: z.iso.datetime() }).optional(),
   usage: z.object({ tokens: z.number().int().nonnegative(), costUsd: z.number().nonnegative().finite() }),
 });
 
@@ -257,15 +272,18 @@ async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok
 
 function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(
-    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,
+    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,
   );
-  const insert = db.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  const insert = db.prepare(
+    "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+  );
   // DO NOTHING: an issue the store still tracks keeps its own state.
   const restoreRow = db.prepare(
-    "INSERT INTO issues (repo, number, state, updated_at, comments_after_id, comments_since, used_tokens, used_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    "INSERT INTO issues (repo, number, state, updated_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
   const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
+  const setLabelCursor = db.prepare("UPDATE issues SET labels_after_id = ?, labels_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
   const setUsage = db.prepare("UPDATE issues SET used_tokens = ?, used_micro_usd = ? WHERE repo = ? AND number = ?");
 
@@ -293,6 +311,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         state: state.data,
         updatedAtMs: parsed.data.updated_at,
         commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
+        labelCursor: { afterId: parsed.data.labels_after_id, since: parsed.data.labels_since },
         usage: { tokens: parsed.data.used_tokens, costUsd: parsed.data.used_micro_usd / MICRO },
         ...(lease === undefined ? {} : { lease }),
       },
@@ -327,7 +346,8 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       }
       return guarded(() => {
         const trackedAt = now();
-        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, new Date(trackedAt).toISOString());
+        const since = new Date(trackedAt).toISOString();
+        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since);
         const stored = read(key.value);
         if (!stored.ok) {
           return stored;
@@ -350,7 +370,22 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       return guarded(() => {
         // Rounded, not up: the record holds the total as the store counted it.
         const micro = Math.round(usage.costUsd * MICRO);
-        restoreRow.run(key.value.repo, key.value.number, JSON.stringify(state), now(), commentCursor.afterId, commentCursor.since, usage.tokens, micro);
+        const restoredAt = now();
+        // A record written before 1.3 has no label cursor: label events start
+        // at the restore, so no label added before is taken as an action.
+        const labels = checked.data.labelCursor ?? { afterId: 0, since: new Date(restoredAt).toISOString() };
+        restoreRow.run(
+          key.value.repo,
+          key.value.number,
+          JSON.stringify(state),
+          restoredAt,
+          commentCursor.afterId,
+          commentCursor.since,
+          labels.afterId,
+          labels.since,
+          usage.tokens,
+          micro,
+        );
         const stored = read(key.value);
         if (!stored.ok) {
           return stored;
@@ -469,6 +504,30 @@ function createStore(db: DatabaseSync, now: () => number): Store {
           return fail(`the comment cursor of ${key.value.repo}#${key.value.number} only moves forward`);
         }
         setCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
+        return { ok: true, value: cursor };
+      });
+    },
+
+    advanceLabelCursor(raw, cursor) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      if (!Number.isSafeInteger(cursor.afterId) || Number.isNaN(Date.parse(cursor.since))) {
+        return fail("a label cursor needs an event id and an ISO 8601 time");
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        // Never backwards, like the comment cursor: an action label must
+        // never be carried out twice.
+        const current = stored.value.labelCursor;
+        if (cursor.afterId < current.afterId || Date.parse(cursor.since) < Date.parse(current.since)) {
+          return fail(`the label cursor of ${key.value.repo}#${key.value.number} only moves forward`);
+        }
+        setLabelCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
       });
     },

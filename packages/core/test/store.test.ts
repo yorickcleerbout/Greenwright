@@ -41,6 +41,7 @@ describe("openStore", () => {
         state: { kind: "intake" },
         updatedAtMs: clock.now(),
         commentCursor: { afterId: 0, since: new Date(clock.now()).toISOString() },
+        labelCursor: { afterId: 0, since: new Date(clock.now()).toISOString() },
         usage: { tokens: 0, costUsd: 0 },
       },
     });
@@ -122,12 +123,12 @@ describe("openStore", () => {
       expect(await isPrivate(path, "file")).toBe(true);
     });
 
-    it("creates a new store with the current layout, version 4", async () => {
+    it("creates a new store with the current layout, version 5", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
       inspector.close();
     });
 
@@ -145,13 +146,16 @@ describe("openStore", () => {
       const store = await mustOpen(path);
       const upgraded = store.get(SHOP_7);
       expect(upgraded).toMatchObject({ ok: true, value: { state: { kind: "baseline" }, commentCursor: { afterId: 0 }, usage: { tokens: 0, costUsd: 0 } } });
-      // The cursor starts at the moment of the upgrade, not at the beginning of time.
+      // The cursors start at the moment of the upgrade, not at the beginning of time.
       const since = upgraded.ok ? Date.parse(upgraded.value?.commentCursor.since ?? "") : Number.NaN;
       expect(Math.abs(since - Date.now())).toBeLessThan(60_000);
+      const labelsSince = upgraded.ok ? Date.parse(upgraded.value?.labelCursor.since ?? "") : Number.NaN;
+      expect(Math.abs(labelsSince - Date.now())).toBeLessThan(60_000);
+      expect(upgraded).toMatchObject({ ok: true, value: { labelCursor: { afterId: 0 } } });
       store.close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
       inspector.close();
     });
 
@@ -481,6 +485,44 @@ describe("openStore", () => {
       const store = await mustOpen(":memory:");
       store.track(SHOP_7);
       expect(store.advanceCommentCursor(SHOP_7, { afterId: 1, since: "yesterday" })).toMatchObject({ ok: false });
+      store.close();
+    });
+  });
+
+  describe("the label cursor (ADR-0023)", () => {
+    it("starts when the issue is tracked, so labels added before do nothing, and moves forward past handled label events", async () => {
+      let clock = Date.parse("2030-01-01T00:00:00.000Z");
+      const store = await mustOpen(":memory:", () => clock);
+      store.track(SHOP_7);
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { labelCursor: { afterId: 0, since: "2030-01-01T00:00:00.000Z" } } });
+
+      clock += 1000;
+      const forward = { afterId: 9_001, since: "2030-01-01T00:05:00.000Z" };
+      expect(store.advanceLabelCursor(SHOP_7, forward)).toEqual({ ok: true, value: forward });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { labelCursor: forward, commentCursor: { afterId: 0 } } });
+
+      expect(store.advanceLabelCursor(SHOP_7, { afterId: 9_000, since: "2030-01-01T00:05:00.000Z" })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("only moves forward"),
+      });
+      expect(store.advanceLabelCursor(SHOP_7, { afterId: 9_002, since: "soon" })).toMatchObject({ ok: false });
+      expect(store.advanceLabelCursor({ repo: "acme/shop", number: 8 }, forward)).toMatchObject({ ok: false, error: expect.stringContaining("not tracked") });
+      store.close();
+    });
+
+    it("is restored from the issue's record, or starts at the restore when an older record has none", async () => {
+      const store = await mustOpen(":memory:", () => Date.parse("2030-02-01T00:00:00.000Z"));
+      const cursor = { afterId: 5, since: "2030-01-01T00:00:00.000Z" };
+      const record = { state: { kind: "needs-info" as const }, commentCursor: cursor, usage: { tokens: 0, costUsd: 0 } };
+
+      expect(store.restore(SHOP_7, { ...record, labelCursor: { afterId: 77, since: "2030-01-02T00:00:00.000Z" } })).toMatchObject({
+        ok: true,
+        value: { labelCursor: { afterId: 77, since: "2030-01-02T00:00:00.000Z" } },
+      });
+      expect(store.restore({ repo: "acme/shop", number: 8 }, record)).toMatchObject({
+        ok: true,
+        value: { labelCursor: { afterId: 0, since: "2030-02-01T00:00:00.000Z" } },
+      });
       store.close();
     });
   });

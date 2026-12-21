@@ -21,6 +21,19 @@ async function start(...args: Parameters<typeof replay>): Promise<Replay> {
 }
 
 describe("an issue, from its label to a reviewed pull request", () => {
+  it("goes the same way when a maintainer approves with the wright:approve label instead of the command (ADR-0023)", async () => {
+    const run = await start(goodRun());
+    run.github.labelBefore(2, 7, "wright:approve", "wanda");
+
+    expect(await run.watch(1)).toBe(0);
+    expect(run.status()).toMatch(/^### Greenwright: Waiting for spec approval/);
+    expect(await run.watch(1)).toBe(0);
+    expect(run.printed).toContain("  #7: wright:approve from wanda carried out [build]");
+    expect(run.printed).toContain("    #7: build → review → awaiting-pr-approval");
+    expect(run.github.labelsOf(7)).toEqual(["wright", "wright:awaiting-approval"]);
+    expect(run.github.unknown).toEqual([]);
+  });
+
   it("goes through intake, the baseline, spec and plan, approval, the build and review, as GitHub would see it", async () => {
     const run = await start(goodRun());
     run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
@@ -36,7 +49,7 @@ describe("an issue, from its label to a reviewed pull request", () => {
     expect(run.status()).toMatch(/^### Greenwright: Waiting for pull request approval/);
     // The issue's state shows as its label too, beside the trigger label (ADR-0023).
     expect(run.github.labelsOf(7)).toEqual(["wright", "wright:awaiting-approval"]);
-    expect(run.github.repoLabels.size).toBe(12);
+    expect(run.github.repoLabels.size).toBe(16);
 
     // The branch: each cycle red, green and, where the builder improved something, refactor.
     expect(steps(run)).toEqual(["cycle1.red", "cycle1.green", "cycle2.red", "cycle2.green", "cycle2.refactor"]);

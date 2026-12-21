@@ -201,6 +201,8 @@ Humans control Greenwright through comments. Every command is checked against th
 
 From 1.3 ([ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md)), the action labels of Section 4.1 and the dashboard do the same, and the commands are deprecated: they keep working throughout 1.x and are removed in 2.0.
 
+As built (1.3): `wright:approve`, `wright:revise`, `wright:retry` and `wright:cancel` do what the commands of the same names do. After the commands in new comments, Greenwright reads the labels added to the issue since its **label cursor** (an event id and a time, kept in the store and in the status record, like the comment cursor), oldest first. For each action label: the adder needs write permission, checked then; a label the App added is no action; the decision is made, the cursor moves past it, then the label is removed, and the log and the status comment's "Last action" line say what happened or why it was refused. `wright:approve` approves the spec the issue waits on only if the label was added after the spec comment last changed, both times as GitHub gives them; otherwise it is refused as stale, and adding it again approves the spec as it is now. `wright:revise` takes as its notes the comments its adder wrote between the spec comment's last change and the label, leaving out `/wright` commands, up to 4,000 characters; with none it is refused. Labels added before Greenwright picked the issue up are never actions. There is no label for `/wright status`: the state label shows it.
+
 | Command | Where | Who | Effect |
 |---|---|---|---|
 | `/wright approve <spec-hash>` | Issue | write+ | Approve that exact spec revision and test list; start the build |

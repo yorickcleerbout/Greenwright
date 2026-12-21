@@ -36,6 +36,7 @@ export interface Comment {
   body: string;
   readonly user: { readonly login: string };
   readonly created_at: string;
+  updated_at?: string;
 }
 interface CommitObject {
   readonly tree: string;
@@ -86,6 +87,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   /** The repository's labels, by name, and each issue's labels. */
   const repoLabels = new Map<string, { color: string; description: string }>();
   const issueLabels = new Map<number, string[]>();
+  /** Each issue's label events after the trigger label, as GitHub lists them. */
+  const labelEvents = new Map<number, { id: number; event: string; actor: { login: string }; label: { name: string }; created_at: string }[]>();
   /** Calls the fake does not know, and requests GitHub refused, for the replays to assert on. */
   const unknown: string[] = [];
   const refused: string[] = [];
@@ -270,13 +273,18 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
             user: { login: issue.author },
             html_url: `https://github.com/acme/shop/issues/${issue.number}`,
           });
-        if (issueMatch[2] === "/events") return reply(200, [{ event: "labeled", actor: { login: issue.labelledBy }, label: { name: "wright" } }]);
+        if (issueMatch[2] === "/events")
+          return reply(200, [
+            { id: 1, event: "labeled", actor: { login: issue.labelledBy }, label: { name: "wright" }, created_at: "2020-01-01T00:00:00Z" },
+            ...(labelEvents.get(issue.number) ?? []),
+          ]);
         return reply(200, issue.comments);
       }
       if (method === "POST" && issueMatch[2] === "/comments") {
         const denied = needs("issues", "write");
         if (denied !== undefined) return denied;
-        const comment = { id: nextId++, body: String(body?.body), user: { login: BOT }, created_at: new Date().toISOString() };
+        const at = new Date().toISOString();
+        const comment = { id: nextId++, body: String(body?.body), user: { login: BOT }, created_at: at, updated_at: at };
         issue.comments.push(comment);
         return reply(201, comment);
       }
@@ -291,6 +299,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       if (commentMatch[2] === undefined && method === "PATCH") {
         if (comment.user.login !== BOT) return refuse(403, "the App may only edit its own comments");
         comment.body = String(body?.body);
+        comment.updated_at = new Date().toISOString();
         return reply(200, comment);
       }
     }
@@ -507,6 +516,17 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     commentBefore(poll: number, number: number, author: string, text: () => string): void {
       (beforePolls[poll - 1] ??= []).push(() => {
         issues.get(number)?.comments.push({ id: nextId++, body: text(), user: { login: author }, created_at: new Date().toISOString() });
+      });
+    },
+    /** Before poll `poll` (1 for the first of the replay), `by` adds the label `name` to issue `number`, a second after anything before. */
+    labelBefore(poll: number, number: number, name: string, by: string): void {
+      (beforePolls[poll - 1] ??= []).push(() => {
+        const at = new Date(Date.now() + 1000).toISOString();
+        labelEvents.set(number, [
+          ...(labelEvents.get(number) ?? []),
+          { id: nextId++, event: "labeled", actor: { login: by }, label: { name }, created_at: at },
+        ]);
+        issueLabels.set(number, [...(issueLabels.get(number) ?? ["wright"]), name]);
       });
     },
     /** Lets watch poll `count` more times, then stops it: the signal to give it. */

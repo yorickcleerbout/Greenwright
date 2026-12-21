@@ -36,4 +36,15 @@ describe("the issue record", () => {
     expect(JSON.parse(Buffer.from(record, "base64url").toString("utf8"))).toMatchObject({ v: 1, usage: { tokens: 3, microUsd: 300000 } });
     expect(decodeIssueRecord(record)?.usage).toEqual({ tokens: 3, costUsd: 0.3 });
   });
+
+  it("keeps the label cursor, and reads a record written before it had one (ADR-0023)", () => {
+    const withLabels = { ...ISSUE, labelCursor: { afterId: 4_242, since: "2026-12-21T10:00:00.000Z" } };
+    const record = encodeIssueRecord(withLabels);
+    expect(JSON.parse(Buffer.from(record, "base64url").toString("utf8"))).toMatchObject({ labels: { afterId: 4_242, since: "2026-12-21T10:00:00.000Z" } });
+    expect(decodeIssueRecord(record)).toEqual(withLabels);
+
+    const older = encoded({ v: 1, state: ISSUE.state, cursor: ISSUE.commentCursor, usage: { tokens: 87588, microUsd: 19_000 } });
+    expect(decodeIssueRecord(older)).toEqual(ISSUE);
+    expect(decodeIssueRecord(older)).not.toHaveProperty("labelCursor");
+  });
 });
