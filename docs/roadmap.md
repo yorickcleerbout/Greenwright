@@ -10,23 +10,28 @@ What Greenwright intends to do over the next year (2027), and what it does not i
 
 ## Next: from one repository to a software factory
 
-The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../ARCHITECTURE.md#14-what-10-is)), in about this order:
+The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../ARCHITECTURE.md#14-what-10-is)), with a dashboard and a PR steward added, in nine phases ([ADR-0022](adr/0022-software-factory-phases.md)). Each phase is planned in detail before it is built, and goes out as one minor release:
 
-1. **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler.
-2. **Issue state as labels** (`wright:<state>`), so a repository's board shows where each issue stands.
-3. **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with the two reviewers on different providers to reduce shared blind spots.
-4. **Other ecosystems:** devcontainer images and repositories beyond Node.js.
-5. **Config presets** (`extends`) and fallback models.
-6. **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI) beside the built-in agent loop.
-7. **Scale:** signed sandbox images, Postgres and several workers.
-8. **An `auto` merge mode,** off by default, for repositories that choose it.
+| Phase | What | Release |
+|---|---|---|
+| **F1** | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands. | 1.3 |
+| **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you. | 1.4 |
+| **F3** | **Pipelines as code** in `.greenwright/pipelines/`: agent steps, check steps in the sandbox, and gates. Config presets (`extends`), and scheduled and chained jobs. | 1.5 |
+| **F4** | **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with fallback models, and the two reviewers on different providers to reduce shared blind spots. | 1.6 |
+| **F5** | **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI) beside the built-in agent loop, in the same sandbox, reaching models only through the proxy. | 1.7 |
+| **F6** | **Other ecosystems:** devcontainer images first, then Python and Go repositories. | 1.8 |
+| **F7** | **A PR steward:** when CI fails on a Greenwright pull request, or the base branch conflicts with it, a fix run on the same branch, up to a retry limit, never over your commits. | 1.9 |
+| **F8** | **A merge gate and an `auto` merge mode:** a risk rating for each pull request against a merge policy. `auto` is off by default and merges only low-risk pull requests whose checks all pass, decided by code, not by a model. | 1.10 |
+| **F9** | **Scale:** remote runners, signed sandbox images, gVisor, Postgres and several workers. | 2.0 |
+
+Every phase keeps the security model of 1.0: agents and runners never hold GitHub credentials, the host never runs git on a tree an agent wrote, and models are reached only through the proxy.
 
 ## Not planned
 
 These stay out of scope ([ARCHITECTURE.md, Section 1.2](../ARCHITECTURE.md#12-non-goals-v1)):
 
 - Hosting Greenwright as a multi-tenant service: it is self-hosted.
-- Forges other than GitHub.
+- Forges other than GitHub, and intake other than GitHub issues (such as Linear).
 - Local or open-weight models as a first-class target.
 - Changing CI configuration: the App never gets the Workflows permission.
 - Working on pull requests from forks.
