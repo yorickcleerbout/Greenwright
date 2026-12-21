@@ -67,6 +67,7 @@ import { createSpecAgent } from "./spec-agent.js";
 import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import type { ProxyHost } from "./proxy-host.js";
+import type { RunSlots } from "./run-slots.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
@@ -94,7 +95,12 @@ export interface WatchProcess {
   readonly holder: string;
   /** Whether a process id is in use on this machine. */
   readonly isRunning: (pid: number) => boolean;
+  /** The cap on agent work, shared by every repository the process serves (ADR-0023). */
+  readonly slots: RunSlots;
 }
+
+/** The states in which agents work on an issue: only these need a run slot. */
+const WORKING: ReadonlySet<IssueState["kind"]> = new Set(["intake", "baseline", "spec-and-plan", "build", "review"]);
 
 /** One repository, watched. */
 export interface RepoWatcher {
@@ -111,7 +117,7 @@ export interface RepoWatcher {
 
 /** The watcher of `repo`, for issues labelled `label`. Call start before the first poll. */
 export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: string): RepoWatcher {
-  const { deps, hostConfig, store, tokens, proxyHost, appSlug, holder, isRunning } = proc;
+  const { deps, hostConfig, store, tokens, proxyHost, appSlug, holder, isRunning, slots } = proc;
   const { print } = deps;
   const fullName = `${repo.owner}/${repo.name}`;
 
@@ -134,6 +140,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const written = new Map<number, string>();
   // The last note printed about an issue that is not tracked, so it is not repeated on every change.
   const notes = new Map<number, string>();
+  // The issues whose agents wait for a free run slot.
+  const waiting = new Set<number>();
 
   return {
     async start() {
@@ -484,6 +492,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       print(`- no longer labelled: #${issue.number}`);
       written.delete(issue.number);
       notes.delete(issue.number);
+      waiting.delete(issue.number);
     }
     current = list.value.issues;
 
@@ -493,7 +502,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       etag = undefined;
       return `${unfinished} issue(s) could not be handled`;
     }
-    etag = list.value.etag;
+    // An issue waiting for its turn is looked at again next poll, even if
+    // nothing on GitHub has changed: that is not a problem to report.
+    etag = list.value.issues.some((issue) => waiting.has(issue.number)) ? undefined : list.value.etag;
     return undefined;
   }
 
@@ -573,11 +584,12 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     // from it then never reads a handled command a second time.
     const now = store.get(key);
     const cursor = now.ok ? now.value?.commentCursor : undefined;
-    const status = JSON.stringify({ state, usage: shown, cursor });
+    const turn = waiting.has(issue.number);
+    const status = JSON.stringify({ state, usage: shown, cursor, turn });
     if (!commands.statusRequested && written.get(issue.number) === status) {
       return true;
     }
-    const ok = await writeStatus(key, state, shown);
+    const ok = await writeStatus(key, state, shown, turn);
     if (ok) {
       written.set(issue.number, status);
     }
@@ -634,9 +646,41 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     return stored.ok ? stored.value?.usage : undefined;
   }
 
-  /** Lets the agents work on the issue until it waits; returns where it ended, or undefined after printing why not. */
+  /**
+   * Lets the agents work on the issue until it waits; returns where it
+   * ended, or undefined after printing why not. An issue whose agents would
+   * work needs a run slot first: without a free one it stays where it is,
+   * waiting for its turn, which it says once.
+   */
   async function advance(key: IssueKey): Promise<IssueState | undefined> {
     takeOverLeftBehind(key);
+    const stored = store.get(key);
+    if (!stored.ok || stored.value === undefined) {
+      print(`✗ #${key.number}: ${stored.ok ? "not tracked" : stored.error}`);
+      return undefined;
+    }
+    if (!WORKING.has(stored.value.state.kind)) {
+      waiting.delete(key.number);
+      return await work(key);
+    }
+    const release = slots.take();
+    if (release === undefined) {
+      if (!waiting.has(key.number)) {
+        print(`    #${key.number}: waits for its turn (${slots.inUse()} of ${slots.max} run slots in use)`);
+        waiting.add(key.number);
+      }
+      return stored.value.state;
+    }
+    waiting.delete(key.number);
+    try {
+      return await work(key);
+    } finally {
+      release();
+    }
+  }
+
+  /** Runs the agents on the issue until it waits; returns where it ended, or undefined after printing why not. */
+  async function work(key: IssueKey): Promise<IssueState | undefined> {
     const before = usageOf(key);
     const run = await runUntilIdle(store, key, agents, stepOptions);
     // Whatever the run did, the runs it opened counted; the one that took
@@ -778,7 +822,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   }
 
   /** Writes the issue's status comment, with the cost so far when it is known, while holding its lease. */
-  async function writeStatus(key: IssueKey, state: IssueState, usage: Usage | undefined): Promise<boolean> {
+  async function writeStatus(key: IssueKey, state: IssueState, usage: Usage | undefined, turn: boolean): Promise<boolean> {
     const lease = store.acquire(key, holder, LEASE_MS);
     if (!lease.ok) {
       print(`✗ #${key.number}: ${lease.error}`);
@@ -798,7 +842,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
         stored.ok && stored.value !== undefined
           ? encodeIssueRecord({ state, commentCursor: stored.value.commentCursor, usage: stored.value.usage })
           : undefined;
-      const result = await upsertStatusComment(target, run, statusFor(state, usage, stepOptions.runs?.limits), deps.fetch, record);
+      const result = await upsertStatusComment(
+        target,
+        run,
+        statusFor(state, usage, stepOptions.runs?.limits, turn ? { maxRuns: slots.max } : undefined),
+        deps.fetch,
+        record,
+      );
       if (!result.ok) {
         print(`✗ #${key.number}: ${result.error}`);
         return false;

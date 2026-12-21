@@ -8,6 +8,7 @@ import {
   appIssuer,
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_STORE_PATH,
+  maxConcurrentRuns,
   privateKeyPathFrom,
   readHostConfig,
   readPrivateKey,
@@ -16,6 +17,7 @@ import {
 import { leaseHolderName, openStore } from "@greenwright/core";
 import { createAppJwt, createAppMinter, createTokenStore, getApp } from "@greenwright/github";
 import { createProxyHost } from "./proxy-host.js";
+import { createRunSlots } from "./run-slots.js";
 import type { RepoWatcher, WatchProcess } from "./repo-watcher.js";
 import type { WatchDeps } from "./watch.js";
 
@@ -98,6 +100,8 @@ export async function openWatchProcess(deps: WatchDeps, instance: string): Promi
       appSlug: app.value.slug,
       holder: deps.leaseHolder ?? leaseHolderName(hostname(), process.pid, randomBytes(4).toString("hex")),
       isRunning: deps.isRunning ?? processIsRunning,
+      // The cap on agent work, across every repository this process serves.
+      slots: createRunSlots(maxConcurrentRuns(hostConfig)),
     },
     close,
   };
