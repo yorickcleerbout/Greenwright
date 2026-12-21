@@ -20,7 +20,15 @@ export interface Waiting {
  */
 export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits, waiting?: Waiting): Status {
   const status = statusOfState(state);
-  return usage === undefined ? status : { ...status, detail: `${status.detail}\n\nAI models used for this issue so far: ${describeUsage(usage, limits)}.` };
+  const parts = [status.detail];
+  if (waiting !== undefined) {
+    const issues = waiting.maxRuns === 1 ? "1 issue" : `${waiting.maxRuns} issues`;
+    parts.push(`Waiting for its turn: this machine runs the agents of ${issues} at a time, across every repository it serves.`);
+  }
+  if (usage !== undefined) {
+    parts.push(`AI models used for this issue so far: ${describeUsage(usage, limits)}.`);
+  }
+  return { ...status, detail: parts.join("\n\n") };
 }
 
 /**
