@@ -95,10 +95,9 @@ jobs:
         run: |
           set -euo pipefail
           (cd greenwright && npm pack --pack-destination ..)
-          # The SBOMs list what an install gets: the package and its pinned
-          # dependencies, resolved from the registry into a lockfile that is
-          # not part of the package (it was packed already).
-          (cd greenwright && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+          # The SBOMs list what an install gets: the package's own
+          # npm-shrinkwrap.json, written by the build from pnpm's lockfile,
+          # pins every dependency, so nothing is resolved from the registry.
           (cd greenwright && npm sbom --package-lock-only --sbom-format cyclonedx) > "greenwright-$VERSION.cdx.json"
           (cd greenwright && npm sbom --package-lock-only --sbom-format spdx) > "greenwright-$VERSION.spdx.json"
           sha256sum "greenwright-$VERSION.tgz" "greenwright-$VERSION.cdx.json" "greenwright-$VERSION.spdx.json" > SHA256SUMS
