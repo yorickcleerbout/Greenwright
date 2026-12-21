@@ -1,13 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates for Greenwright: exact versions, Actions pinned by digest, a week's wait before a new release is proposed, and a DCO sign-off on every commit, which CI requires.",
+  "description": "Dependency updates for Greenwright: exact versions, Actions pinned by digest, two weeks' wait before a new release is proposed, as long as pnpm's minimumReleaseAge, which refuses anything younger, and a DCO sign-off on every commit, which CI requires.",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
     ":dependencyDashboard"
   ],
   "rangeStrategy": "pin",
-  "minimumReleaseAge": "7 days",
+  "minimumReleaseAge": "14 days",
   "internalChecksFilter": "strict",
   "schedule": [
     "before 6am on monday"

@@ -56,7 +56,7 @@ By contributing, you agree that your contributions are licensed under the [Apach
 
 ## Dependencies
 
-Renovate proposes dependency updates once a week, a week after their release, with exact versions and GitHub Actions pinned by digest; its commits are signed off like anyone else's. Review them as you would any change: a new version of a dependency is new code that Greenwright runs.
+Renovate proposes dependency updates once a week, two weeks after their release (pnpm refuses any version younger than that), with exact versions and GitHub Actions pinned by digest; its commits are signed off like anyone else's. Review them as you would any change: a new version of a dependency is new code that Greenwright runs.
 
 ## Releases
 
