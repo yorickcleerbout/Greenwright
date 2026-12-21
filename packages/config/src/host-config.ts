@@ -243,6 +243,14 @@ export interface AgentModel {
   readonly provider: (typeof PROVIDERS)[number];
 }
 
+/** How many issues' agents may run at once on this machine when the host config does not say. */
+export const DEFAULT_MAX_CONCURRENT_RUNS = 0;
+
+/** How many issues' agents may run at once on this machine, across every repository it serves. */
+export function maxConcurrentRuns(config: HostConfig): number {
+  return 0;
+}
+
 /**
  * The model `agent` uses, if the repository allows its provider: the host
  * chooses models, and a repository's allowed_providers can still rule one out.

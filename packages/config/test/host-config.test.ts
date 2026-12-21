@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostLimitsFor, parseHostConfig } from "../src/index.js";
+import { DEFAULT_MAX_CONCURRENT_RUNS, hostLimitsFor, maxConcurrentRuns, parseHostConfig } from "../src/index.js";
 
 /** A complete, valid host config. Tests change one line of it at a time. */
 const VALID = [
@@ -98,5 +98,21 @@ describe("repository names ignore case, as on GitHub", () => {
       ok: false,
       errors: [{ path: "repos.ACME/shop", message: expect.stringContaining("listed twice") }],
     });
+  });
+});
+
+describe("limits.max_concurrent_runs", () => {
+  const withRuns = (value: string) => VALID.replace("  max_runtime_minutes: 90", `  max_runtime_minutes: 90\n  max_concurrent_runs: ${value}`);
+
+  it("caps how many issues' agents run at once on this machine: 2 unless the host config says otherwise", () => {
+    expect(DEFAULT_MAX_CONCURRENT_RUNS).toBe(2);
+    const three = parseHostConfig(withRuns("3"));
+    expect(three.ok && maxConcurrentRuns(three.value)).toBe(3);
+    const unset = parseHostConfig(VALID);
+    expect(unset.ok && maxConcurrentRuns(unset.value)).toBe(2);
+  });
+
+  it.each(["0", "17", "1.5", "many"])("refuses %s: from 1 to 16 at once", (value) => {
+    expect(parseHostConfig(withRuns(value))).toMatchObject({ ok: false, errors: [{ path: "limits.max_concurrent_runs" }] });
   });
 });

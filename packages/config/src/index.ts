@@ -6,7 +6,19 @@ export { DEFAULT_MAX_FIX_ROUNDS, DEFAULT_REVIEWERS, RepoConfigSchema, TDD_REPORT
 export type { RepoConfig } from "./repo-config.js";
 export type { ConfigError, ConfigResult } from "./result.js";
 export { repoConfigToLayer } from "./repo-config-layer.js";
-export { AGENTS, HostConfigSchema, PROVIDERS, agentModel, agentsReady, appIssuer, hostLimitsFor, modelPricesFrom, parseHostConfig } from "./host-config.js";
+export {
+  AGENTS,
+  DEFAULT_MAX_CONCURRENT_RUNS,
+  HostConfigSchema,
+  PROVIDERS,
+  agentModel,
+  agentsReady,
+  appIssuer,
+  hostLimitsFor,
+  maxConcurrentRuns,
+  modelPricesFrom,
+  parseHostConfig,
+} from "./host-config.js";
 export type { AgentModel, AgentName, HostConfig, ModelPriceTable } from "./host-config.js";
 export { resolveHomePath } from "./files.js";
 export {
