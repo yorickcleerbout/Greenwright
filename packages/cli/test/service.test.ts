@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, posix } from "node:path";
 import type { ProcessOutcome } from "@greenwright/sandbox";
@@ -7,6 +7,8 @@ import { findOnPath, runService, type ServiceDeps } from "../src/service.js";
 
 let home: string;
 let script: string;
+/** The installed bin/greenwright.mjs with every link resolved, as the service names it (on macOS, the temporary folder is itself a link). */
+let installed: string;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "greenwright-service-"));
   // An installed Greenwright: the package's bin/greenwright.mjs, reached through npm's link, as on Linux.
@@ -21,6 +23,7 @@ beforeEach(async () => {
     script = join(home, "npm", "bin", "greenwright");
     await symlink(join(bin, "greenwright.mjs"), script);
   }
+  installed = await realpath(join(bin, "greenwright.mjs"));
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
@@ -66,9 +69,7 @@ describe("runService", () => {
       expect(await runService(machine.deps, { action: "install", dryRun: false, startArgs: [] })).toBe(0);
 
       const unit = await readFile(UNIT(), "utf8");
-      expect(unit).toContain(
-        `ExecStart="/usr/bin/node" "${join(home, "npm", "lib", "node_modules", "greenwright", "bin", "greenwright.mjs")}" "start" "--log" "${join(home, ".greenwright", "logs", "greenwright.log")}"`,
-      );
+      expect(unit).toContain(`ExecStart="/usr/bin/node" "${installed}" "start" "--log" "${join(home, ".greenwright", "logs", "greenwright.log")}"`);
       expect(machine.ran).toEqual([
         "systemctl --user daemon-reload",
         "systemctl --user enable --now greenwright.service",
