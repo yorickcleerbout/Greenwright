@@ -23,7 +23,7 @@ describe("releaseManifest", () => {
         repository: { type: "git", url: "git+https://github.com/yorickcleerbout/Greenwright.git" },
         homepage: "https://github.com/yorickcleerbout/Greenwright#readme",
         bugs: { url: "https://github.com/yorickcleerbout/Greenwright/issues" },
-        files: ["bin", "lib"],
+        files: ["bin", "lib", "npm-shrinkwrap.json"],
         dependencies: { yaml: "2.9.1", zod: "4.6.7" },
       },
     });
