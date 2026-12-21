@@ -27,6 +27,8 @@ export interface StoredIssue {
   readonly lease?: Lease;
   /** Where reading the issue's comments continues: only later comments can hold commands. */
   readonly commentCursor: CommentCursor;
+  /** Where reading the issue's label events continues: only later ones can be actions (ADR-0023). */
+  readonly labelCursor: CommentCursor;
   /** What the agent runs on this issue have used so far, all runs together. */
   readonly usage: Usage;
 }
@@ -35,6 +37,8 @@ export interface StoredIssue {
 export interface RestoredIssue {
   readonly state: IssueState;
   readonly commentCursor: CommentCursor;
+  /** Where reading label events continues; a record written before 1.3 has none. */
+  readonly labelCursor?: CommentCursor;
   readonly usage: Usage;
 }
 
@@ -82,6 +86,8 @@ export interface Store {
   release(key: IssueKey, holder: string): StoreResult<undefined>;
   /** Moves the issue's comment cursor forward, past comments that have been handled. Never backwards. */
   advanceCommentCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
+  /** Moves the issue's label cursor forward, past label events that have been handled. */
+  advanceLabelCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
   /** Adds what one agent run used to the issue's total, and returns the new total. */
   addUsage(key: IssueKey, usage: Usage): StoreResult<Usage>;
   /** Closes the database. */
@@ -293,6 +299,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         state: state.data,
         updatedAtMs: parsed.data.updated_at,
         commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
+        labelCursor: { afterId: 0, since: parsed.data.comments_since },
         usage: { tokens: parsed.data.used_tokens, costUsd: parsed.data.used_micro_usd / MICRO },
         ...(lease === undefined ? {} : { lease }),
       },
@@ -471,6 +478,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         setCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
       });
+    },
+
+    advanceLabelCursor() {
+      return fail("");
     },
 
     addUsage(raw, usage) {
