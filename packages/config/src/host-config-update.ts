@@ -1,12 +1,19 @@
 // Changing the host config after `greenwright init`: listing a repository,
 // and taking one out. The file is only ever replaced as a whole, with a
-// valid config.
+// valid config, and on Windows also while another program, such as
+// `greenwright start`, has it open for a moment.
 import { randomBytes } from "node:crypto";
 import { readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createNewFile, describeOpenError, resolveHomePath } from "./files.js";
 import { listRepoInHostConfig, unlistRepoInHostConfig, type Provider } from "./repo-listing.js";
 import type { ConfigResult } from "./result.js";
+
+/** Where the host config is, and how its file is renamed: Node's rename unless given (tests give one that refuses at first). */
+export interface HostConfigEditOptions {
+  readonly home?: string;
+  readonly rename?: (from: string, to: string) => Promise<void>;
+}
 
 /**
  * Lists `repo` in the host config file, keeping its comments. The file is
@@ -18,7 +25,7 @@ export async function addRepoToHostConfig(
   configuredPath: string,
   repo: string,
   providers: readonly Provider[],
-  options: { readonly home?: string } = {},
+  options: HostConfigEditOptions = {},
 ): Promise<ConfigResult<{ readonly added: boolean }>> {
   const edited = await editHostConfig(configuredPath, options, (text) => {
     const listed = listRepoInHostConfig(text, repo, providers);
@@ -36,7 +43,7 @@ export async function addRepoToHostConfig(
 export async function removeRepoFromHostConfig(
   configuredPath: string,
   repo: string,
-  options: { readonly home?: string } = {},
+  options: HostConfigEditOptions = {},
 ): Promise<ConfigResult<{ readonly removed: boolean }>> {
   const edited = await editHostConfig(configuredPath, options, (text) => {
     const unlisted = unlistRepoInHostConfig(text, repo);
@@ -53,7 +60,7 @@ export async function removeRepoFromHostConfig(
  */
 async function editHostConfig(
   configuredPath: string,
-  options: { readonly home?: string },
+  options: HostConfigEditOptions,
   edit: (text: string) => ConfigResult<{ readonly text: string; readonly changed: boolean }>,
 ): Promise<ConfigResult<{ readonly changed: boolean }>> {
   const fail = (message: string): ConfigResult<{ readonly changed: boolean }> => ({ ok: false, errors: [{ path: "", message }] });
@@ -83,11 +90,41 @@ async function editHostConfig(
   if (error !== undefined) {
     return fail(error);
   }
-  try {
-    await rename(temporary, path);
-  } catch (renameError) {
+  const renamed = await renameTryingAgain(temporary, path, options.rename ?? rename);
+  if (renamed !== undefined) {
     await rm(temporary, { force: true });
-    return fail(describeOpenError(path, renameError));
+    return fail(describeOpenError(path, renamed));
   }
   return { ok: true, value: { changed: true } };
+}
+
+/**
+ * The refusals Windows gives for a while when another program has the file
+ * open (greenwright start reading the host config, say, or an antivirus
+ * scanning it): EPERM, EACCES and EBUSY. Elsewhere they last, and trying
+ * again only costs the waits below.
+ */
+const FOR_A_MOMENT = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/** The waits between attempts: about one and a half seconds in all, as graceful-fs does for the same reason. */
+const RENAME_WAITS_MS = [50, 100, 200, 400, 800];
+
+/**
+ * Renames `from` to `to`, trying again after each wait while the system
+ * refuses for a moment. Returns undefined once renamed, or the last error.
+ */
+async function renameTryingAgain(from: string, to: string, renameFile: (from: string, to: string) => Promise<void>): Promise<unknown> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await renameFile(from, to);
+      return undefined;
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      const wait = RENAME_WAITS_MS[attempt];
+      if (wait === undefined || typeof code !== "string" || !FOR_A_MOMENT.has(code)) {
+        return error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }

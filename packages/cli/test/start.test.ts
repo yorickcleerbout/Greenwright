@@ -1,0 +1,356 @@
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  DEFAULT_REPO_CONFIG,
+  addRepoToHostConfig,
+  removeRepoFromHostConfig,
+  renderHostConfig,
+  writeNewHostConfig,
+  writeNewPrivateKey,
+} from "@greenwright/config";
+import { openStore } from "@greenwright/core";
+import type { AdminClient } from "@greenwright/proxy";
+import { describeRuntime } from "@greenwright/sandbox";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ProxiesRequest, RunningProxies } from "../src/proxies.js";
+import { runStart } from "../src/start.js";
+import type { WatchDeps } from "../src/watch.js";
+
+/** A fresh RSA key for this test run, in memory. */
+const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: "pkcs1", format: "pem" },
+  publicKeyEncoding: { type: "spki", format: "pem" },
+});
+
+/** Test-only tokens: the fake GitHub hands out one that can read and one that can write issues. */
+const READ_TOKEN = "ghs_123456_test-only-issues-read";
+const WRITE_TOKEN = "ghs_123456_test-only-issues-write";
+const OPTIONS = { label: "wright", intervalMs: 60_000 };
+const APP = {
+  id: 123456,
+  slug: "greenwright-test",
+  name: "Greenwright (test)",
+  html_url: "https://github.com/apps/greenwright-test",
+  owner: { login: "acme" },
+};
+const CONFIG = "~/.greenwright/config.yml";
+/** How long a test of start may run before the fake GitHub stops it: less than Vitest's time for a test. */
+const GIVE_UP_MS = process.platform === "win32" ? 25_000 : 4_000;
+
+const issue = (repo: string, number: number) => ({
+  number,
+  title: `Issue ${number}`,
+  html_url: `https://github.com/${repo}/issues/${number}`,
+  user: { login: "dana" },
+});
+
+/** A temporary home with the files `greenwright init` would have written, listing acme/shop and acme/web. */
+let home: string;
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "greenwright-start-"));
+  await writeNewPrivateKey("~/.greenwright/app.pem", PRIVATE_KEY, { home });
+  await writeHostConfig();
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+/** Writes the host config with `extra` sections added, listing `repos`. */
+async function writeHostConfig({ repos = ["acme/shop", "acme/web"], extra = "" } = {}): Promise<void> {
+  await rm(join(home, ".greenwright", "config.yml"), { force: true });
+  await writeNewHostConfig(CONFIG, renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + extra, { home });
+  for (const repo of repos) {
+    await addRepoToHostConfig(CONFIG, repo, ["anthropic"], { home });
+  }
+}
+
+/** What the fake GitHub's repositories hold, and what it does along the way. */
+interface Repos {
+  /** Each repository's answers to the issue list, one per poll; when a script runs out, the list stays as it was (304). */
+  readonly scripts: Record<string, { status: number; body: unknown; etag?: string }[]>;
+  /** Each repository's .greenwright/config.yml; the proposed default unless set, none if null. */
+  readonly configs?: Record<string, string | null>;
+  /** Called before each answer to a repository's issue list, with how many it answered before: to change the host config, say. */
+  readonly onPoll?: (repo: string, polls: number) => Promise<void>;
+  /** When start is stopped, as Ctrl+C would: once this holds; once every script has run out, unless given. */
+  readonly until?: (printed: readonly string[]) => boolean;
+}
+
+/** A fake GitHub serving several repositories, and the deps start runs with. */
+function fakeGitHub(repos: Repos) {
+  const printed: string[] = [];
+  const configs: Record<string, string | null> = { ...repos.configs };
+  const polls: Record<string, number> = {};
+  const controller = new AbortController();
+  const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(body === null ? null : JSON.stringify(body), { status, headers });
+  const done = () => (repos.until === undefined ? Object.values(repos.scripts).every((script) => script.length === 0) : repos.until(printed));
+  let nextCommentId = 1000;
+  const started = Date.now();
+
+  const deps: WatchDeps = {
+    home,
+    env: {},
+    signal: controller.signal,
+    leaseHolder: "test-host:1:abcd",
+    print: (line) => printed.push(line),
+    // Lets the other repositories' loops run, as time passing would.
+    sleep: () => new Promise((resolve) => setImmediate(resolve)),
+    fetch: async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const bearer = (new Headers(init?.headers).get("authorization") ?? "").replace(/^Bearer /, "");
+      if (url === "https://api.github.com/app") return reply(200, APP);
+      const match = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+?)(\/.*|\?.*)?$/.exec(url);
+      if (match === null) {
+        if (/\/app\/installations\/\d+\/access_tokens$/.test(url)) {
+          const asked = JSON.parse(String(init?.body)) as { permissions: { issues?: string }; repositories?: string[] };
+          return reply(201, {
+            token: asked.permissions.issues === "write" ? WRITE_TOKEN : READ_TOKEN,
+            expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+            permissions: { metadata: "read", ...asked.permissions },
+            repository_selection: "selected",
+            repositories: (asked.repositories ?? []).map((name) => ({ name })),
+          });
+        }
+        return reply(404, { message: "Not Found" });
+      }
+      const repo = match[1] ?? "";
+      const rest = match[2] ?? "";
+      if (rest === "") return reply(200, { default_branch: "main" });
+      if (rest === "/installation") return reply(200, { id: 4242, account: { login: "acme" } });
+      if (rest === "/contents/.greenwright/config.yml?ref=main") {
+        const text = configs[repo] === undefined ? DEFAULT_REPO_CONFIG : configs[repo];
+        return text === null
+          ? reply(404, { message: "Not Found" })
+          : reply(200, { type: "file", encoding: "base64", size: Buffer.byteLength(text), content: Buffer.from(text).toString("base64") });
+      }
+      if (rest.startsWith("/issues?")) {
+        if (bearer !== READ_TOKEN) return reply(401, { message: "Bad credentials" });
+        await repos.onPoll?.(repo, polls[repo] ?? 0);
+        polls[repo] = (polls[repo] ?? 0) + 1;
+        const answer = repos.scripts[repo]?.shift();
+        // Stopped once the test's condition holds, or, so that a test whose
+        // condition never comes fails instead of hanging, after a while. A
+        // while, not a number of polls: on Windows, reading the host config
+        // checks its access control list through PowerShell, which takes up
+        // to a second (ADR-0015), and the other repositories poll hundreds
+        // of times meanwhile. Within Vitest's time for a test (vitest.config.ts).
+        if (done() || Date.now() - started >= GIVE_UP_MS) controller.abort();
+        return answer === undefined ? reply(304, null) : reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
+      }
+      if (/^\/issues\/\d+\/events\?per_page=100$/.test(rest)) return reply(200, [{ event: "labeled", actor: { login: "tara" }, label: { name: "wright" } }]);
+      if (/^\/collaborators\/tara\/permission$/.test(rest))
+        return reply(200, { permission: "read", role_name: "triage", user: { permissions: { pull: true, triage: true } } });
+      if (/^\/issues\/\d+\/comments/.test(rest)) {
+        if (method === "GET") return reply(200, []);
+        if (bearer !== WRITE_TOKEN) return reply(403, { message: "Resource not accessible by integration" });
+        const body = (JSON.parse(String(init?.body)) as { body: string }).body;
+        return reply(201, { id: (nextCommentId += 1), body, user: { login: `${APP.slug}[bot]` }, created_at: new Date().toISOString() });
+      }
+      if (/^\/issues\/comments\/\d+$/.test(rest) && method === "PATCH") return reply(200, { id: 1, body: "" });
+      return reply(404, { message: "Not Found" });
+    },
+  };
+  return { deps, printed, configs, stop: () => controller.abort() };
+}
+
+describe("runStart", () => {
+  it("watches every repository the host config lists, in one process, and each line names its repository", async () => {
+    const github = fakeGitHub({
+      scripts: {
+        "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }],
+        "acme/web": [{ status: 200, body: [issue("acme/web", 3)], etag: '"w1"' }],
+      },
+    });
+
+    expect(await runStart(github.deps, OPTIONS)).toBe(0);
+    expect(github.printed[0]).toBe('Watching the repositories in ~/.greenwright/config.yml for issues labelled "wright" (Ctrl+C to stop)');
+    expect(github.printed).toContain("[acme/shop] Watching");
+    expect(github.printed).toContain("[acme/web] Watching");
+    expect(github.printed).toContain(
+      "[acme/shop] + picked up: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
+    );
+    expect(github.printed).toContain(
+      "[acme/web] + picked up: #3 Issue 3 (by dana) https://github.com/acme/web/issues/3 [intake]; label added by tara (triage)",
+    );
+    expect(github.printed.at(-1)).toBe("Stopped watching.");
+    // Every line after the first names its repository, but the last.
+    expect(github.printed.slice(1, -1).every((line) => line.startsWith("[acme/shop] ") || line.startsWith("[acme/web] "))).toBe(true);
+
+    const opened = await openStore(join(home, ".greenwright", "state.db"));
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.value.get({ repo: "acme/shop", number: 7 })).toMatchObject({ ok: true, value: { state: { kind: "awaiting-spec-approval" } } });
+    expect(opened.value.get({ repo: "acme/web", number: 3 })).toMatchObject({ ok: true, value: { state: { kind: "awaiting-spec-approval" } } });
+    opened.value.close();
+  });
+
+  it("runs one pair of proxies for every repository, named for start, and stops them once", async () => {
+    const MODELS = `
+models:
+  claude-haiku-5-5:
+    provider: anthropic
+    prices: { input: 0.10, output: 0.50, cache_write: 0.20, cache_read: 0.01 }
+agents:
+  intake: { model: claude-haiku-5-5 }
+  spec_writer: { model: claude-haiku-5-5 }
+  planner: { model: claude-haiku-5-5 }
+  builder: { model: claude-haiku-5-5 }
+  reviewer: { model: claude-haiku-5-5 }
+proxies:
+  image: docker.io/library/node@sha256:${"e".repeat(64)}
+`;
+    await writeHostConfig({ extra: MODELS });
+    const requests: ProxiesRequest[] = [];
+    let stopped = 0;
+    const admin: AdminClient = {
+      issue: async () => ({ ok: true, value: "gwr_test-only-token" }),
+      usage: async () => ({ ok: true, value: { tokens: 0, costUsd: 0 } }),
+      revoke: async () => ({ ok: true, value: undefined }),
+    };
+    const running: RunningProxies = {
+      runtime: { command: "podman", platform: process.platform },
+      admin,
+      modelUrl: "http://10.89.0.7:8080",
+      egressEnv: { HTTPS_PROXY: "http://10.89.1.2:3128" },
+      stop: async () => {
+        stopped += 1;
+      },
+    };
+    const github = fakeGitHub({ scripts: { "acme/shop": [{ status: 200, body: [], etag: '"s1"' }], "acme/web": [{ status: 200, body: [], etag: '"w1"' }] } });
+
+    const env = { ANTHROPIC_API_KEY: "sk-ant-test-only-not-a-real-key-0123456789" };
+    const startProxies = async (request: ProxiesRequest) => (requests.push(request), { ok: true as const, value: running });
+    expect(await runStart({ ...github.deps, env, startProxies }, OPTIONS)).toBe(0);
+    expect(requests.map((request) => request.instance)).toEqual(["all"]);
+    expect(stopped).toBe(1);
+    expect(github.printed.filter((line) => line.includes("Model proxy and egress proxy running"))).toEqual([
+      `✓ Model proxy and egress proxy running (${describeRuntime(running.runtime)})`,
+    ]);
+  });
+
+  describe("while it runs", () => {
+    it("watches a repository listed after it started from the next check, and stops watching one taken off", async () => {
+      // What editing the host config answered, checked after start stopped (an
+      // error thrown in the fake GitHub would only fail a poll).
+      const edits: unknown[] = [];
+      const github = fakeGitHub({
+        scripts: {
+          "acme/shop": [{ status: 200, body: [], etag: '"s1"' }],
+          "acme/web": [{ status: 200, body: [], etag: '"w1"' }],
+          "acme/blog": [{ status: 200, body: [issue("acme/blog", 5)], etag: '"b1"' }],
+        },
+        onPoll: async (repo, polls) => {
+          if (repo === "acme/shop" && polls === 1) {
+            // What greenwright repo add and repo remove do, while start runs.
+            edits.push(await addRepoToHostConfig(CONFIG, "acme/blog", ["anthropic"], { home }));
+            edits.push(await removeRepoFromHostConfig(CONFIG, "acme/web", { home }));
+          }
+        },
+        until: (printed) =>
+          printed.some((line) => line.startsWith("[acme/blog] + picked up: #5")) &&
+          printed.includes("[acme/web] Stopped watching: no longer listed in ~/.greenwright/config.yml"),
+      });
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(edits).toEqual([
+        { ok: true, value: { added: true } },
+        { ok: true, value: { removed: true } },
+      ]);
+      expect(github.printed).toContain("[acme/blog] Watching");
+      expect(github.printed).toContain(
+        "[acme/blog] + picked up: #5 Issue 5 (by dana) https://github.com/acme/blog/issues/5 [intake]; label added by tara (triage)",
+      );
+      // Taken off: watched no more, and nothing else it says.
+      const gone = github.printed.indexOf("[acme/web] Stopped watching: no longer listed in ~/.greenwright/config.yml");
+      expect(github.printed.slice(gone + 1).some((line) => line.startsWith("[acme/web]"))).toBe(false);
+    });
+
+    it("tries a repository it cannot watch yet again at every check, saying why once, while the others go on", async () => {
+      const github = fakeGitHub({
+        scripts: {
+          "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }],
+          "acme/web": [{ status: 200, body: [issue("acme/web", 3)], etag: '"w1"' }],
+        },
+        configs: { "acme/web": null },
+        onPoll: async (repo, polls) => {
+          // Its onboarding pull request merged a while after start started.
+          if (repo === "acme/shop" && polls === 5) github.configs["acme/web"] = DEFAULT_REPO_CONFIG;
+        },
+        until: (printed) => printed.some((line) => line.startsWith("[acme/web] + picked up: #3")),
+      });
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      const web = github.printed.filter((line) => line.startsWith("[acme/web] "));
+      expect(web.slice(0, 2)).toEqual([expect.stringMatching(/^\[acme\/web\] ✗ /), "[acme/web] ! Not watched yet: start tries again every 5 minutes"]);
+      expect(web.filter((line) => line.startsWith("[acme/web] ✗ "))).toHaveLength(1);
+      expect(web).toContain("[acme/web] Watching");
+      expect(github.printed).toContain(
+        "[acme/shop] + picked up: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
+      );
+    });
+
+    it("says once that the host config changed beyond its repositories, which a restart applies, and once that it cannot be read", async () => {
+      // start's own checks of the host config: it sleeps a check's time (5 polls of a minute) between them.
+      let checks = 0;
+      let changeSeen: number | undefined;
+      let brokenSeen: number | undefined;
+      const path = join(home, ".greenwright", "config.yml");
+      // Written whole, as an editor saves it, so start never reads half a file.
+      const save = async (text: string) => {
+        await writeFile(`${path}.new`, text);
+        await rename(`${path}.new`, path);
+      };
+      const said = (start: string) => github.printed.some((line) => line.startsWith(start));
+      const github = fakeGitHub({
+        scripts: { "acme/shop": [{ status: 200, body: [], etag: '"s1"' }] },
+        onPoll: async (repo, polls) => {
+          if (repo !== "acme/shop") return;
+          const text = await readFile(path, "utf8");
+          if (polls === 2) await save(text.replace(/max_runtime_minutes: \d+/, "max_runtime_minutes: 30"));
+          // Three more checks after the change was reported, then a config that cannot be read.
+          if (changeSeen === undefined && said("! The host config changed")) changeSeen = checks;
+          if (changeSeen !== undefined && brokenSeen === undefined && checks >= changeSeen + 3 && !text.includes("not: [valid"))
+            await save(`${text}\nnot: [valid`);
+          if (brokenSeen === undefined && said("! The host config cannot be read")) brokenSeen = checks;
+        },
+        // Three more checks after that was reported too, so each is shown to be said once.
+        until: () => brokenSeen !== undefined && checks >= brokenSeen + 3,
+      });
+      await writeHostConfig({ repos: ["acme/shop"] });
+      const sleep = async (ms: number) => {
+        if (ms === OPTIONS.intervalMs * 5) checks += 1;
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+      github.deps = { ...github.deps, sleep };
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(checks).toBeGreaterThanOrEqual(6);
+      expect(github.printed.filter((line) => line.startsWith("! "))).toEqual([
+        "! The host config changed beyond its repositories: restart greenwright start to apply that",
+        expect.stringMatching(/^! The host config cannot be read now: .+; start keeps watching the repositories it has$/),
+      ]);
+    });
+
+    it("says once that no repository is listed, and keeps waiting for one", async () => {
+      await writeHostConfig({ repos: [] });
+      const github = fakeGitHub({ scripts: {} });
+      let sleeps = 0;
+      const sleep = async () => {
+        sleeps += 1;
+        if (sleeps === 3) github.stop();
+      };
+
+      expect(await runStart({ ...github.deps, sleep }, OPTIONS)).toBe(0);
+      expect(github.printed).toEqual([
+        'Watching the repositories in ~/.greenwright/config.yml for issues labelled "wright" (Ctrl+C to stop)',
+        "! No repository is listed in ~/.greenwright/config.yml: add one with greenwright repo add <owner/name>",
+        "Stopped watching.",
+      ]);
+      expect(sleeps).toBe(3);
+    });
+  });
+});

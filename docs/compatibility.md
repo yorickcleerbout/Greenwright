@@ -8,7 +8,7 @@ Greenwright follows [semantic versioning](https://semver.org) from 1.0.0 on. Thi
 
 ### The command line
 
-- **The commands and their flags:** `init` (`--user`, `--org`), `check` (`--repo`), `watch` (`--repo`, `--label`, `--interval`, `--log`), `doctor`, `repo add`, `repo remove` (since 1.1), `sandbox test`, `sandbox test-egress` and `sandbox test-model` (`--image`, `--model`, `--input-price`, `--output-price`), `--version`, and `--no-color` with any command (since 1.1). A 1.x release may add commands and flags; it never removes or renames one, or changes what one means.
+- **The commands and their flags:** `init` (`--user`, `--org`), `check` (`--repo`), `watch` (`--repo`, `--label`, `--interval`, `--log`), `start` (`--label`, `--interval`, `--log`; since 1.3), `doctor`, `repo add`, `repo remove` (since 1.1), `sandbox test`, `sandbox test-egress` and `sandbox test-model` (`--image`, `--model`, `--input-price`, `--output-price`), `--version`, and `--no-color` with any command (since 1.1). A 1.x release may add commands and flags; it never removes or renames one, or changes what one means.
 - **The log format:** each line of a `--log` file starts with the time in ISO 8601 (UTC), then a space, then what was printed. What was printed is for people, as below.
 - **Exit codes:** `0` the command succeeded, `1` it failed (a check found a problem, GitHub refused), `2` the command line was wrong.
 - **The defaults:** the label `wright`, polling every 60 seconds, the folder `~/.greenwright`.
