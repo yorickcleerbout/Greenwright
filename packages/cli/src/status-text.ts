@@ -18,7 +18,7 @@ export interface Waiting {
  * issue so far when `usage` is given (watch gives it when it runs the model
  * proxy, Section 8.4).
  */
-export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits, waiting?: Waiting): Status {
+export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits, waiting?: Waiting, lastAction?: string): Status {
   const status = statusOfState(state);
   const parts = [status.detail];
   if (waiting !== undefined) {
