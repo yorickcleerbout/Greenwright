@@ -26,7 +26,8 @@ Configs are strict: a key Greenwright does not know is an error, never ignored. 
 
 ### On GitHub
 
-- **The slash commands:** `/wright approve <spec-hash>`, `/wright revise <notes>`, `/wright retry`, `/wright cancel` and `/wright status`, and who may use each (the table in [the README](../README.md#commands)).
+- **The slash commands:** `/wright approve <spec-hash>`, `/wright revise <notes>`, `/wright retry`, `/wright cancel` and `/wright status`, and who may use each (the table in [the README](../README.md#commands)). Deprecated since 1.3, in favour of the labels below; they keep working throughout 1.x and are removed in 2.0.
+- **The labels (since 1.3):** the action labels `wright:approve`, `wright:revise`, `wright:retry` and `wright:cancel`, what each does and who may use it, and the state labels' names (`wright:intake` to `wright:cancelled`, as the README lists them). A 1.x release may add a label; it never removes or renames one. Their colours and descriptions can change.
 - **The check runs:** `greenwright / tdd`, and `greenwright / review: <name>` for each reviewer, so rulesets that require them keep working.
 - **The branches:** `greenwright/issue-<number>` for a build, and `greenwright/onboarding` for the onboarding pull request.
 - **The markers Greenwright leaves:** the hidden `<!-- greenwright:v1 … -->` marker in its comments and pull request bodies, the hidden `<!-- greenwright:record … -->` record in its status comment, and the `Greenwright-Run: <run> step=<step>` trailer in its commits. A 1.x release reads every marker and record an earlier 1.x release wrote, so an issue started by one version can be finished by the next.

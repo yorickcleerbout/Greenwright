@@ -32,67 +32,68 @@ The full design is in [ARCHITECTURE.md](ARCHITECTURE.md), the reasoning behind i
 
 ## A full run
 
-This is one issue from label to pull request, with the example in [examples/discount-codes](examples/discount-codes). A maintainer, `tara`, adds the `wright` label to issue #7, "Discount codes", and `watch` picks it up:
+This is one issue from label to pull request, with the example in [examples/discount-codes](examples/discount-codes). A maintainer, `tara`, adds the `wright` label to issue #7, "Discount codes", and `start`, which serves every repository on this machine's list, picks it up:
 
 ```text
-$ greenwright watch --repo acme/shop
+$ greenwright start
 ✓ Model proxy and egress proxy running (rootless podman)
-Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)
-1 issue(s) labelled
-+ picked up: #7 Discount codes (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)
-    #7 baseline: cloned acme/shop at 17d30a9 (npm)
-    #7 baseline: installing the dependencies
-    #7 baseline: running the tests: node --test …
-    #7 baseline: green, 2 test(s)
-    #7 spec: writing the spec (claude-sonnet-5-5)
-    #7 spec: 2 acceptance criteria, in 3 turns
-    #7 spec: planning (claude-sonnet-5-5)
-    #7 spec: 2 test(s) planned, in 3 turns
-    #7 spec: spec comment written, spec bace3ca23799
-    #7: intake → baseline → spec-and-plan → awaiting-spec-approval
-    status comment posted on #7
+Watching the repositories in ~/.greenwright/config.yml for issues labelled "wright" (Ctrl+C to stop)
+[acme/shop] Watching
+[acme/shop] 1 issue(s) labelled
+[acme/shop] + picked up: #7 Discount codes (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)
+[acme/shop]     #7 baseline: cloned acme/shop at 17d30a9 (npm)
+[acme/shop]     #7 baseline: installing the dependencies
+[acme/shop]     #7 baseline: running the tests: node --test …
+[acme/shop]     #7 baseline: green, 2 test(s)
+[acme/shop]     #7 spec: writing the spec (claude-sonnet-5-5)
+[acme/shop]     #7 spec: 2 acceptance criteria, in 3 turns
+[acme/shop]     #7 spec: planning (claude-sonnet-5-5)
+[acme/shop]     #7 spec: 2 test(s) planned, in 3 turns
+[acme/shop]     #7 spec: spec comment written, spec bace3ca23799
+[acme/shop]     #7: intake → baseline → spec-and-plan → awaiting-spec-approval
+[acme/shop]     status comment posted on #7
 ```
 
-The issue now has two comments from Greenwright's App: the spec and plan (acceptance criteria as given-when-then, and one planned test per criterion), and a status comment that says what happens next:
+The issue now carries the label `wright:awaiting-spec-approval`, and two comments from Greenwright's App: the spec and plan (acceptance criteria as given-when-then, and one planned test per criterion), and a status comment that says what happens next:
 
 > ### Greenwright: Waiting for spec approval
 >
 > The spec and plan are ready (spec `bace3ca23799`): read them in Greenwright's spec comment on this issue.
 >
-> Someone with write access can approve them by commenting:
+> Someone with write access can approve them by adding the `wright:approve` label, or by commenting:
 >
 > `/wright approve bace3ca23799`
 >
-> or ask for changes with `/wright revise <what to change>`.
+> To ask for changes, write them in a comment and add the `wright:revise` label, or comment `/wright revise <what to change>`.
 >
 > AI models used for this issue so far: 2,000 of 1,000,000 tokens, $0.02 of $5.00.
 
-A maintainer, `wanda`, reads the spec and comments `/wright approve bace3ca23799`. On the next poll:
+A maintainer, `wanda`, reads the spec and adds the `wright:approve` label. It approves the spec as it was when she added it, and nothing written later. On the next poll Greenwright removes the label and builds:
 
 ```text
-  #7: /wright approve from wanda carried out [build]
-    #7 build: cloned acme/shop at 17d30a9, the base of spec bace3ca23799
-    #7 build: cycle 1 of 2, red: SAVE10 takes 10% off
-    #7 build: pushed 377da58: test(red): SAVE10 takes 10% off
-    #7 build: cycle 1 of 2, green: SAVE10 takes 10% off
-    #7 build: pushed c375b4d: feat(green): SAVE10 takes 10% off
-    #7 build: cycle 1 needs no refactor commit: the builder found nothing to improve
-    #7 build: cycle 2 of 2, red: unknown codes are refused
-    #7 build: pushed 9a5c2c1: test(red): unknown codes are refused
-    #7 build: cycle 2 of 2, green: unknown codes are refused
-    #7 build: pushed 84cfe7d: feat(green): refuse unknown codes with a RangeError
-    #7 build: cycle 2 of 2, refactor: unknown codes are refused
-    #7 build: pushed 7778a9a: refactor: keep the discounts in one table
-    #7 build: pull request #31 opened: https://github.com/acme/shop/pull/31
-    #7 review: correctness: passed
-    #7 review: tests: passed
-    #7: build → review → awaiting-pr-approval
-    status comment updated on #7
+[acme/shop]   #7: wright:approve from wanda carried out [build]
+[acme/shop]     #7 build: cloned acme/shop at 17d30a9, the base of spec bace3ca23799
+[acme/shop]     #7 build: cycle 1 of 2, red: SAVE10 takes 10% off
+[acme/shop]     #7 build: pushed 377da58: test(red): SAVE10 takes 10% off
+[acme/shop]     #7 build: cycle 1 of 2, green: SAVE10 takes 10% off
+[acme/shop]     #7 build: pushed c375b4d: feat(green): SAVE10 takes 10% off
+[acme/shop]     #7 build: cycle 1 needs no refactor commit: the builder found nothing to improve
+[acme/shop]     #7 build: cycle 2 of 2, red: unknown codes are refused
+[acme/shop]     #7 build: pushed 9a5c2c1: test(red): unknown codes are refused
+[acme/shop]     #7 build: cycle 2 of 2, green: unknown codes are refused
+[acme/shop]     #7 build: pushed 84cfe7d: feat(green): refuse unknown codes with a RangeError
+[acme/shop]     #7 build: cycle 2 of 2, refactor: unknown codes are refused
+[acme/shop]     #7 build: pushed 7778a9a: refactor: keep the discounts in one table
+[acme/shop]     #7 build: pull request #31 opened: https://github.com/acme/shop/pull/31
+[acme/shop]     #7 review: correctness: passed
+[acme/shop]     #7 review: tests: passed
+[acme/shop]     #7: build → review → awaiting-pr-approval
+[acme/shop]     status comment updated on #7
 ```
 
-Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge.
+Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge, and the issue's label is `wright:awaiting-approval`.
 
-If anything goes wrong on the way (the existing tests fail, the budget runs out, a reviewer keeps finding problems), the issue stops with the reason in its status comment, and `/wright retry` resumes it where it stopped.
+If anything goes wrong on the way (the existing tests fail, the budget runs out, a reviewer keeps finding problems), the issue stops with the reason in its status comment and the label `wright:blocked` or `wright:failed`, and the `wright:retry` label resumes it where it stopped.
 
 ## Get started
 
@@ -103,10 +104,11 @@ npm install -g greenwright
 greenwright init --user <your-github-login>   # creates your own GitHub App
 greenwright repo add <owner/name>             # proposes .greenwright/config.yml in a PR
 greenwright doctor                            # checks the whole setup
-greenwright watch --repo <owner/name>         # works on labelled issues
+greenwright start                             # works on labelled issues in every listed repository
+greenwright service install                   # keeps it running, as a service of this system
 ```
 
-You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain. To keep it running for good, see [running as a service](docs/running-as-a-service.md) (systemd, launchd, Task Scheduler).
+You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain. [Running as a service](docs/running-as-a-service.md) covers systemd, launchd and Task Scheduler.
 
 ## Commands
 
@@ -115,7 +117,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright init --user <login>` or `--org <org>` | Creates your Greenwright GitHub App through GitHub's manifest flow and writes `~/.greenwright/` |
 | `greenwright check [--repo <owner/name>]` | Checks the App on GitHub, and that it can act on a repository |
 | `greenwright repo add <owner/name>` | Checks a repository's config, or proposes one in a pull request, and lists the repository on this machine |
-| `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `watch` (and `start`, since 1.3) no longer works on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
+| `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `start` and `watch` no longer work on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
 | `greenwright start [--label <name>] [--interval <seconds>] [--log <file>]` | Since 1.3. Works on the issues that carry the label (default `wright`, every 60 seconds) in every repository the host config lists, in one process; a repository added or removed while it runs is followed. `--log` also keeps every line, with its time, in a file |
 | `greenwright service install [--dry-run] [--label <name>] [--interval <seconds>]` | Since 1.3. Runs `greenwright start` as a service of this system, as you: a systemd user unit, a launch agent or a scheduled task, logging to `~/.greenwright/logs/greenwright.log`. `--dry-run` shows what it would write and run |
@@ -125,7 +127,18 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright --version` | Prints the version, for a bug report |
 | `--no-color` (with any command) | Prints without colours. Colours are only used in a terminal that shows them, never in a pipe, a file, a service's log or `--log`, and never with `NO_COLOR` set |
 
-On an issue or its pull request, people with the right access steer a run with comments:
+On an issue, people with write access steer a run with labels (since 1.3). Greenwright checks who added each one, carries it out once, removes it, and says what it did in the status comment:
+
+| Label | Effect |
+|---|---|
+| `wright:approve` | Approves the spec and test list as they were when the label was added, and starts the build; one added before the spec last changed is refused |
+| `wright:revise` | Rewrites the spec and plan with the comments you wrote since it was posted |
+| `wright:retry` | Resumes a failed or blocked run where it stopped |
+| `wright:cancel` | Stops the run |
+
+The issue's state shows as a label too: `wright:intake`, `wright:needs-info`, `wright:baseline`, `wright:spec`, `wright:awaiting-spec-approval`, `wright:build`, `wright:review`, `wright:awaiting-approval`, `wright:blocked`, `wright:failed`, `wright:declined` or `wright:cancelled`. Greenwright sets these; adding one by hand changes nothing.
+
+The comment commands do the same, and keep working throughout 1.x; they are deprecated, and go in 2.0:
 
 | Comment | Who | Effect |
 |---|---|---|

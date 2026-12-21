@@ -6,6 +6,8 @@ What Greenwright intends to do over the next year (2027), and what it does not i
 
 - **Supply chain and assurance.** The OpenSSF Best Practices badge at silver and then gold, and a higher OpenSSF Scorecard score.
 - **Toolchain upgrades,** one at a time, with the test suite as the judge: TypeScript 7 is the last one left, after Vitest 5 and the Ubuntu 26.04 CI runners. Node.js 24 stays the minimum, as the [compatibility promise](compatibility.md) says.
+
+F1 is done: 1.3 serves every listed repository from one `greenwright start`, sets it up as a service with `greenwright service install`, shows each issue's state as a label, and lets a maintainer steer a run with four action labels ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)).
 - **Fixes and small improvements** from issues and the trials, in minor and patch releases.
 
 ## Next: from one repository to a software factory
@@ -14,7 +16,7 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 
 | Phase | What | Release |
 |---|---|---|
-| **F1** | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands, and action labels (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) to steer a run without typing commands ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)). | 1.3 |
+| **F1** (done) | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands, and action labels (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) to steer a run without typing commands ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)). | 1.3 |
 | **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can approve, revise, retry or cancel from there. | 1.4 |
 | **F3** | **Pipelines as code** in `.greenwright/pipelines/`: agent steps, check steps in the sandbox, and gates. Config presets (`extends`), and scheduled and chained jobs. | 1.5 |
 | **F4** | **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with fallback models, and the two reviewers on different providers to reduce shared blind spots. | 1.6 |
