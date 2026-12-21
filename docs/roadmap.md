@@ -5,7 +5,7 @@ What Greenwright intends to do over the next year (2027), and what it does not i
 ## Now: 1.x
 
 - **Supply chain and assurance.** The OpenSSF Best Practices badge at silver and then gold, and a higher OpenSSF Scorecard score.
-- **Toolchain upgrades,** one at a time, with the test suite as the judge: TypeScript 7, Vitest 5 and the Ubuntu 26 CI runners. Node.js 24 stays the minimum, as the [compatibility promise](compatibility.md) says.
+- **Toolchain upgrades,** one at a time, with the test suite as the judge: TypeScript 7 is the last one left, after Vitest 5 and the Ubuntu 26.04 CI runners. Node.js 24 stays the minimum, as the [compatibility promise](compatibility.md) says.
 - **Fixes and small improvements** from issues and the trials, in minor and patch releases.
 
 ## Next: from one repository to a software factory
