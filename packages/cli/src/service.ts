@@ -80,7 +80,10 @@ export async function runService(deps: ServiceDeps, command: ServiceCommand): Pr
       print(`✗ ${answer.error}`);
       return 1;
     }
-    print(`${name}: ${describeStatus(deps.platform, answer.value.exitCode, answer.value.stdout)}`);
+    const status = describeStatus(deps.platform, answer.value.exitCode, answer.value.stdout);
+    // When the manager could not tell, what it said instead: no session to ask, say.
+    const why = status === "unknown" ? firstLine(answer.value.stderr) : "";
+    print(`${name}: ${status}${why === "" ? "" : ` (${why})`}`);
     print(`Its log: ${log}`);
     return 0;
   }
