@@ -39,13 +39,31 @@ export function stateLabel(state: IssueState): string | undefined {
   }
 }
 
-/** The labels a maintainer adds to steer a run (ADR-0023): each does what the /wright command of the same name does. */
-export const ACTION_LABELS: readonly LabelSpec[] = [];
+/**
+ * The labels a maintainer adds to steer a run (ADR-0023): each does what the
+ * /wright command of the same name does, for someone with write permission.
+ * Greenwright removes the label once it has handled it, and says what
+ * happened in the status comment.
+ */
+export const ACTION_LABELS: readonly LabelSpec[] = [
+  { name: "wright:approve", color: "2ea44f", description: "Approve the spec and plan Greenwright waits on, as they are now" },
+  { name: "wright:revise", color: "fef2c0", description: "Revise the spec with your comments written since it was posted" },
+  { name: "wright:retry", color: "0075ca", description: "Run the stage that failed or was blocked again" },
+  { name: "wright:cancel", color: "e4e669", description: "Stop Greenwright on this issue" },
+];
 
 /** Every label Greenwright creates in a repository: the state labels, then the action labels. */
-export const GREENWRIGHT_LABELS: readonly LabelSpec[] = STATE_LABELS;
+export const GREENWRIGHT_LABELS: readonly LabelSpec[] = [...STATE_LABELS, ...ACTION_LABELS];
 
-/** The action a label asks for, or undefined when it is not an action label. */
+/** The actions, by their label's name. */
+const ACTIONS: ReadonlyMap<string, "approve" | "revise" | "retry" | "cancel"> = new Map([
+  ["wright:approve", "approve"],
+  ["wright:revise", "revise"],
+  ["wright:retry", "retry"],
+  ["wright:cancel", "cancel"],
+]);
+
+/** The action a label asks for, or undefined when it is not an action label (exactly, as GitHub keeps the name). */
 export function actionOfLabel(name: string): "approve" | "revise" | "retry" | "cancel" | undefined {
-  return name === "" ? "approve" : undefined;
+  return ACTIONS.get(name);
 }

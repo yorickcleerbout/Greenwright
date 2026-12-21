@@ -70,7 +70,7 @@ import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import type { ProxyHost } from "./proxy-host.js";
 import type { RunSlots } from "./run-slots.js";
-import { STATE_LABELS, stateLabel } from "./state-labels.js";
+import { GREENWRIGHT_LABELS, STATE_LABELS, stateLabel } from "./state-labels.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
@@ -621,9 +621,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
     const token = await tokens.get(repo, { issues: "write" });
     if (token.ok && !labelsCreated) {
-      // At the repository's first update: every state label, with its colour
+      // At the repository's first update: every state and action label, with its colour
       // and description. One that exists already is left as it is.
-      const created = await createLabels(token.value.token, repo, STATE_LABELS, deps.fetch);
+      const created = await createLabels(token.value.token, repo, GREENWRIGHT_LABELS, deps.fetch);
       if (created.ok) {
         labelsCreated = true;
         if (created.value.created.length > 0) {
