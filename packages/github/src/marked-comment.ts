@@ -24,6 +24,8 @@ const IssueComment = z.object({
   body: z.string().nullable(),
   // null when the author's account was deleted.
   user: z.object({ login: z.string() }).nullable(),
+  // When the text last changed, as GitHub says: what an approval is bound to (ADR-0023).
+  updated_at: z.string().optional(),
 });
 
 /**
@@ -35,7 +37,7 @@ export async function findMarkedComment(
   target: CommentTarget,
   step: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<Result<{ readonly id: number; readonly body: string } | undefined>> {
+): Promise<Result<{ readonly id: number; readonly body: string; readonly updatedAt?: string } | undefined>> {
   const { repo, issue } = target;
   const where = `${repo.owner}/${repo.name}#${issue}`;
   // Every page: on a long discussion, Greenwright's comment may be past the
@@ -60,7 +62,10 @@ export async function findMarkedComment(
     const marker = findOwnMarker({ body: comment.body ?? "", author: comment.user?.login ?? "" }, target.appSlug);
     return marker !== undefined && marker.issue === issue && marker.step === step;
   });
-  return { ok: true, value: ours === undefined ? undefined : { id: ours.id, body: ours.body ?? "" } };
+  return {
+    ok: true,
+    value: ours === undefined ? undefined : { id: ours.id, body: ours.body ?? "", ...(ours.updated_at === undefined ? {} : { updatedAt: ours.updated_at }) },
+  };
 }
 
 const CreatedComment = z.object({ id: z.number().int().positive() });
