@@ -21,7 +21,7 @@ concurrency:
 jobs:
   build:
     name: Verify, test and build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -170,7 +170,7 @@ jobs:
   publish:
     name: Publish to npm
     needs: [build, macos]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     # The npm environment: its rules (who may approve, which tags) are set in
     # the repository's settings, and npm trusts this workflow only in it.
@@ -213,7 +213,7 @@ jobs:
   github-release:
     name: Create the GitHub release
     needs: [build, publish]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
