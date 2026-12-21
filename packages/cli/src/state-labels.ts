@@ -1,13 +1,40 @@
 // The state labels (ADR-0023): one label per state, mirroring where an issue
 // is, so a repository's issue list and boards show it at a glance. They are
-// set by Greenwright and never read as instructions.
+// set by Greenwright and never read as instructions: one added or removed by
+// anyone else changes nothing, and the next update puts the right one back.
 import type { IssueState } from "@greenwright/core";
 import type { LabelSpec } from "@greenwright/github";
 
-/** Every state label, as Greenwright creates them in a repository. */
-export const STATE_LABELS: readonly LabelSpec[] = [];
+/**
+ * Every state label, as Greenwright creates them in a repository: blues
+ * while Greenwright works, orange and green when a person is needed, red
+ * when it stopped, grey when it is over.
+ */
+export const STATE_LABELS: readonly LabelSpec[] = [
+  { name: "wright:intake", color: "c5def5", description: "Greenwright is reading this issue" },
+  { name: "wright:needs-info", color: "fbca04", description: "Greenwright waits for the reporter to answer its questions" },
+  { name: "wright:baseline", color: "bfd4f2", description: "Greenwright is running the existing tests" },
+  { name: "wright:spec", color: "d4c5f9", description: "Greenwright is writing the spec and the plan" },
+  { name: "wright:awaiting-spec-approval", color: "f9a03f", description: "The spec and plan wait for a maintainer's approval" },
+  { name: "wright:build", color: "1d76db", description: "Greenwright is building the approved spec, test first" },
+  { name: "wright:review", color: "5319e7", description: "Greenwright's reviewers are reviewing the pull request" },
+  { name: "wright:awaiting-approval", color: "0e8a16", description: "The pull request waits for a maintainer to merge it" },
+  { name: "wright:blocked", color: "b60205", description: "Stopped by a problem in the repository: fix it, then retry" },
+  { name: "wright:failed", color: "d93f0b", description: "The run failed: the status comment says why" },
+  { name: "wright:declined", color: "6a737d", description: "Greenwright will not work on this issue" },
+  { name: "wright:cancelled", color: "6a737d", description: "Cancelled by a maintainer" },
+];
 
-/** The state label for `state`, or undefined for a merged issue. */
+/** The state label for `state`, or undefined for a merged issue: its pull request says the rest. */
 export function stateLabel(state: IssueState): string | undefined {
-  return state.kind === "merged" ? "" : undefined;
+  switch (state.kind) {
+    case "spec-and-plan":
+      return "wright:spec";
+    case "awaiting-pr-approval":
+      return "wright:awaiting-approval";
+    case "merged":
+      return undefined;
+    default:
+      return `wright:${state.kind}`;
+  }
 }
