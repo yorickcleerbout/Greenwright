@@ -1108,7 +1108,7 @@ agents:
         const status = world.writes.at(-1)?.body ?? "";
         expect(status).toContain("Blocked");
         expect(status).toContain("The existing tests fail on the default branch (commit `0a1b2c3`): 1 of 2 failed.\n\n- cart.test.ts › totals");
-        expect(status).toContain("then comment `/wright retry`");
+        expect(status).toContain("then add the `wright:retry` label, or comment `/wright retry`");
       });
     });
 
