@@ -173,6 +173,8 @@ Merged, declined and cancelled runs are final: no event changes them, not even a
 
 Labels mirror the current state for visibility. They are **not** the control channel; the orchestrator never trusts a state label it did not set itself.
 
+Amended by [ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md), from 1.3: state labels stay a mirror (with `wright:baseline` added), and four **action labels**, `wright:approve`, `wright:revise`, `wright:retry` and `wright:cancel`, steer a run under the same checks as the commands below: the permission of the person who added the label, an approval bound to the spec that was there when the label was added, and each label event handled exactly once.
+
 | Label | Meaning |
 |---|---|
 | `wright` (configurable) | Trigger: request Greenwright to pick up this issue |
@@ -193,6 +195,8 @@ All labels are created by `greenwright repo add` with consistent colors and desc
 ### 4.2 Slash commands
 
 Humans control Greenwright through comments. Every command is checked against the commenter's repository permission through the API at the moment it is processed.
+
+From 1.3 ([ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md)), the action labels of Section 4.1 and the dashboard do the same, and the commands are deprecated: they keep working throughout 1.x and are removed in 2.0.
 
 | Command | Where | Who | Effect |
 |---|---|---|---|

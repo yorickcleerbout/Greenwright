@@ -14,8 +14,8 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 
 | Phase | What | Release |
 |---|---|---|
-| **F1** | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands. | 1.3 |
-| **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you. | 1.4 |
+| **F1** | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands, and action labels (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) to steer a run without typing commands ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)). | 1.3 |
+| **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can approve, revise, retry or cancel from there. | 1.4 |
 | **F3** | **Pipelines as code** in `.greenwright/pipelines/`: agent steps, check steps in the sandbox, and gates. Config presets (`extends`), and scheduled and chained jobs. | 1.5 |
 | **F4** | **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with fallback models, and the two reviewers on different providers to reduce shared blind spots. | 1.6 |
 | **F5** | **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI) beside the built-in agent loop, in the same sandbox, reaching models only through the proxy. | 1.7 |
@@ -23,6 +23,8 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 | **F7** | **A PR steward:** when CI fails on a Greenwright pull request, or the base branch conflicts with it, a fix run on the same branch, up to a retry limit, never over your commits. | 1.9 |
 | **F8** | **A merge gate and an `auto` merge mode:** a risk rating for each pull request against a merge policy. `auto` is off by default and merges only low-risk pull requests whose checks all pass, decided by code, not by a model. | 1.10 |
 | **F9** | **Scale:** remote runners, signed sandbox images, gVisor, Postgres and several workers. | 2.0 |
+
+The `/wright` comment commands keep working throughout 1.x, deprecated from 1.3 in favour of the labels and the dashboard, and are removed in 2.0.
 
 Every phase keeps the security model of 1.0: agents and runners never hold GitHub credentials, the host never runs git on a tree an agent wrote, and models are reached only through the proxy.
 
