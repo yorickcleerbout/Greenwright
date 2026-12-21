@@ -30,6 +30,8 @@ export type DoctorDeps = CheckDeps & {
   readonly nodeVersion?: string;
   /** Runs the container runtime's command line; the real one unless given (tests give a fake). */
   readonly run?: RunProcess;
+  /** The system whose services to look at; this one unless given. */
+  readonly platform?: NodeJS.Platform;
 };
 
 /** The oldest Node.js major version Greenwright supports (the current LTS). */
