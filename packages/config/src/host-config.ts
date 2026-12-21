@@ -87,6 +87,12 @@ export const HostConfigSchema = z
       max_tokens_per_issue: positiveInteger,
       max_cost_usd_per_issue: positiveAmount,
       max_runtime_minutes: positiveInteger,
+      /**
+       * How many issues' agents run at once on this machine, across every
+       * repository (ADR-0023). Optional, with a default, so a config written
+       * before it existed stays valid.
+       */
+      max_concurrent_runs: positiveInteger.max(16).optional(),
     }),
     gates: z.strictObject({
       spec_approval: z.boolean(),
@@ -241,6 +247,14 @@ export function modelPricesFrom(config: HostConfig): Record<string, ModelPriceTa
 export interface AgentModel {
   readonly model: string;
   readonly provider: (typeof PROVIDERS)[number];
+}
+
+/** How many issues' agents may run at once on this machine when the host config does not say. */
+export const DEFAULT_MAX_CONCURRENT_RUNS = 2;
+
+/** How many issues' agents may run at once on this machine, across every repository it serves. */
+export function maxConcurrentRuns(config: HostConfig): number {
+  return config.limits.max_concurrent_runs ?? DEFAULT_MAX_CONCURRENT_RUNS;
 }
 
 /**

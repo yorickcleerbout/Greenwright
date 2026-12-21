@@ -10,7 +10,7 @@ import {
   writeNewHostConfig,
   writeNewPrivateKey,
 } from "@greenwright/config";
-import { openStore } from "@greenwright/core";
+import { createStubAgents, openStore } from "@greenwright/core";
 import type { AdminClient } from "@greenwright/proxy";
 import { describeRuntime } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -58,10 +58,12 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** Writes the host config with `extra` sections added, listing `repos`. */
-async function writeHostConfig({ repos = ["acme/shop", "acme/web"], extra = "" } = {}): Promise<void> {
+/** Writes the host config with `extra` sections added, listing `repos`, with `runs` as limits.max_concurrent_runs when given. */
+async function writeHostConfig({ repos = ["acme/shop", "acme/web"], extra = "", runs = undefined as number | undefined } = {}): Promise<void> {
   await rm(join(home, ".greenwright", "config.yml"), { force: true });
-  await writeNewHostConfig(CONFIG, renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" }) + extra, { home });
+  const text = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" });
+  const limited = runs === undefined ? text : text.replace("  max_runtime_minutes: 90", `  max_runtime_minutes: 90\n  max_concurrent_runs: ${runs}`);
+  await writeNewHostConfig(CONFIG, limited + extra, { home });
   for (const repo of repos) {
     await addRepoToHostConfig(CONFIG, repo, ["anthropic"], { home });
   }
@@ -82,8 +84,11 @@ interface Repos {
 /** A fake GitHub serving several repositories, and the deps start runs with. */
 function fakeGitHub(repos: Repos) {
   const printed: string[] = [];
+  /** The comments Greenwright posted: its status comments. */
+  const comments: { repo: string; issue: number; body: string }[] = [];
   const configs: Record<string, string | null> = { ...repos.configs };
   const polls: Record<string, number> = {};
+  const last: Record<string, { status: number; body: unknown; etag?: string }> = {};
   const controller = new AbortController();
   const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers });
@@ -132,7 +137,11 @@ function fakeGitHub(repos: Repos) {
         if (bearer !== READ_TOKEN) return reply(401, { message: "Bad credentials" });
         await repos.onPoll?.(repo, polls[repo] ?? 0);
         polls[repo] = (polls[repo] ?? 0) + 1;
-        const answer = repos.scripts[repo]?.shift();
+        // A script that ran out answers as GitHub would: the list unchanged, so
+        // 304 to a poll that sends its ETag, and the last list again to one
+        // that does not (as after an issue that waits for its turn).
+        const answer = repos.scripts[repo]?.shift() ?? (new Headers(init?.headers).has("if-none-match") ? undefined : last[repo]);
+        if (answer !== undefined) last[repo] = answer;
         // Stopped once the test's condition holds, or, so that a test whose
         // condition never comes fails instead of hanging, after a while. A
         // while, not a number of polls: on Windows, reading the host config
@@ -149,13 +158,14 @@ function fakeGitHub(repos: Repos) {
         if (method === "GET") return reply(200, []);
         if (bearer !== WRITE_TOKEN) return reply(403, { message: "Resource not accessible by integration" });
         const body = (JSON.parse(String(init?.body)) as { body: string }).body;
+        comments.push({ repo, issue: Number(/^\/issues\/(\d+)/.exec(rest)?.[1]), body });
         return reply(201, { id: (nextCommentId += 1), body, user: { login: `${APP.slug}[bot]` }, created_at: new Date().toISOString() });
       }
       if (/^\/issues\/comments\/\d+$/.test(rest) && method === "PATCH") return reply(200, { id: 1, body: "" });
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, configs, stop: () => controller.abort() };
+  return { deps, printed, configs, comments, stop: () => controller.abort() };
 }
 
 describe("runStart", () => {
@@ -351,6 +361,52 @@ proxies:
         "Stopped watching.",
       ]);
       expect(sleeps).toBe(3);
+    });
+  });
+
+  describe("the cap on agent runs (limits.max_concurrent_runs)", () => {
+    it("runs the agents of one issue at a time when the cap is 1: the other waits its turn, says so once, and runs when the slot is free", async () => {
+      await writeHostConfig({ runs: 1 });
+      let running = 0;
+      let most = 0;
+      // The repository whose issue got the slot first: its intake waits until released.
+      let first: string | undefined;
+      let release: (() => void) | undefined;
+      const agents = createStubAgents({
+        intake: async (issue) => {
+          running += 1;
+          most = Math.max(most, running);
+          if (first === undefined) {
+            first = issue.repo;
+            await new Promise<void>((resolve) => (release = resolve));
+          }
+          running -= 1;
+          return "actionable";
+        },
+      });
+      const settled = (line: string) => / {4}#\d+: intake → baseline → spec-and-plan → awaiting-spec-approval$/.test(line);
+      const github = fakeGitHub({
+        scripts: {
+          "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }],
+          "acme/web": [{ status: 200, body: [issue("acme/web", 3)], etag: '"w1"' }],
+        },
+        // Once the other issue has said that it waits (or, without a cap, got past intake), the first one's intake ends.
+        onPoll: async () => {
+          if (release !== undefined && github.printed.some((line) => line.includes("waits for its turn") || settled(line))) release();
+        },
+        until: (printed) => printed.filter(settled).length === 2,
+      });
+
+      expect(await runStart({ ...github.deps, agents }, OPTIONS)).toBe(0);
+      expect(most).toBe(1);
+      const other = first === "acme/shop" ? { repo: "acme/web", issue: 3 } : { repo: "acme/shop", issue: 7 };
+      expect(github.printed.filter((line) => line.includes("waits for its turn"))).toEqual([
+        `[${other.repo}]     #${other.issue}: waits for its turn (1 of 1 run slots in use)`,
+      ]);
+      const waitingComments = github.comments.filter((comment) => comment.body.includes("Waiting for its turn"));
+      expect(waitingComments.map(({ repo, issue }) => ({ repo, issue }))).toEqual([other]);
+      expect(waitingComments[0]?.body).toContain("this machine runs the agents of 1 issue at a time, across every repository it serves");
+      expect(github.printed).toContain(`[${other.repo}]     #${other.issue}: intake → baseline → spec-and-plan → awaiting-spec-approval`);
     });
   });
 });
