@@ -33,10 +33,19 @@ export type ShrinkwrapResult = { readonly ok: true; readonly shrinkwrap: Shrinkw
 
 /** What the shrinkwrap reads of pnpm's lockfile (version 9). */
 interface PnpmLockfile {
-  readonly packages?: Readonly<Record<string, { readonly resolution?: { readonly integrity?: unknown } }>>;
-  readonly snapshots?: Readonly<
-    Record<string, { readonly dependencies?: Readonly<Record<string, string>>; readonly optionalDependencies?: Readonly<Record<string, string>> }>
-  >;
+  readonly packages?: Readonly<Record<string, PnpmPackage>>;
+  readonly snapshots?: Readonly<Record<string, PnpmSnapshot>>;
+}
+
+/** A package in pnpm's lockfile: where it came from. */
+interface PnpmPackage {
+  readonly resolution?: { readonly integrity?: unknown };
+}
+
+/** A package as pnpm installed it: what it needs. */
+interface PnpmSnapshot {
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
 }
 
 /** Where npm's registry serves a package's tarball. */
@@ -55,16 +64,18 @@ export function releaseShrinkwrap(version: string, dependencies: Readonly<Record
   // From pnpm 11 on, the lockfile holds two YAML documents: pnpm's own
   // install, then the project's. Their packages are read together: only
   // those greenwright's dependencies lead to are taken.
-  const lock: { packages: Record<string, unknown>; snapshots: Record<string, unknown> } = { packages: {}, snapshots: {} };
+  const packages: Record<string, PnpmPackage> = {};
+  const snapshots: Record<string, PnpmSnapshot> = {};
   for (const document of parseAllDocuments(lockfile)) {
     if (!("errors" in document) || document.errors.length > 0) {
       const error = "errors" in document ? document.errors[0]?.message : "it is empty";
       return { ok: false, error: `pnpm's lockfile cannot be read: ${error ?? "it is not YAML"}` };
     }
     const part = (document.toJS() ?? {}) as PnpmLockfile;
-    Object.assign(lock.packages, part.packages ?? {});
-    Object.assign(lock.snapshots, part.snapshots ?? {});
+    Object.assign(packages, part.packages ?? {});
+    Object.assign(snapshots, part.snapshots ?? {});
   }
+  const lock: PnpmLockfile = { packages, snapshots };
 
   // Each package an install gets, by name: its version, and what it needs.
   const placed = new Map<string, ShrinkwrapEntry>();
@@ -77,11 +88,11 @@ export function releaseShrinkwrap(version: string, dependencies: Readonly<Record
       return { ok: false, error: `${name} is needed as ${earlier.version} and as ${wanted} (by ${by}); the shrinkwrap holds one version of each package` };
     }
     const key = `${name}@${wanted}`;
-    const integrity = (lock as PnpmLockfile).packages?.[key]?.resolution?.integrity;
+    const integrity = lock.packages?.[key]?.resolution?.integrity;
     if (typeof integrity !== "string" || integrity === "") {
       return { ok: false, error: `${key} (needed by ${by}) is not in pnpm's lockfile with an integrity hash; run pnpm install` };
     }
-    const needs = needsOf(lock as PnpmLockfile, key);
+    const needs = needsOf(lock, key);
     const bare = name.startsWith("@") ? (name.split("/")[1] ?? name) : name;
     placed.set(name, {
       version: wanted,
@@ -95,11 +106,11 @@ export function releaseShrinkwrap(version: string, dependencies: Readonly<Record
   }
 
   // Sorted, as npm writes them, so the same lockfile gives the same bytes.
-  const packages: Record<string, ShrinkwrapEntry> = { "": { name: "greenwright", version, dependencies: sorted(dependencies) } };
+  const entries: Record<string, ShrinkwrapEntry> = { "": { name: "greenwright", version, dependencies: sorted(dependencies) } };
   for (const name of [...placed.keys()].sort()) {
-    packages[`node_modules/${name}`] = placed.get(name) as ShrinkwrapEntry;
+    entries[`node_modules/${name}`] = placed.get(name) as ShrinkwrapEntry;
   }
-  return { ok: true, shrinkwrap: { name: "greenwright", version, lockfileVersion: 3, requires: true, packages } };
+  return { ok: true, shrinkwrap: { name: "greenwright", version, lockfileVersion: 3, requires: true, packages: entries } };
 }
 
 /**
