@@ -8,3 +8,5 @@ export { releaseManifest } from "./manifest.js";
 export type { ManifestResult, ReleaseManifest, WorkspacePackage } from "./manifest.js";
 export { buildPackage } from "./build.js";
 export type { BuildOptions, BuildResult } from "./build.js";
+export { releaseShrinkwrap } from "./shrinkwrap.js";
+export type { Shrinkwrap, ShrinkwrapEntry, ShrinkwrapResult } from "./shrinkwrap.js";

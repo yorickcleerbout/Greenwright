@@ -1,6 +1,7 @@
 // Builds the published package, greenwright, from the workspace (ADR-0021):
 // every package's code as JavaScript under lib/<package>/, with its files
-// next to it, one command in bin/, and the manifest.
+// next to it, one command in bin/, the manifest, and npm-shrinkwrap.json,
+// which pins every dependency an install gets to what CI tested.
 //
 // Each package keeps its layout, so every file a package reads at run time
 // by a path relative to its own code (an agent's instructions, the agent
@@ -13,6 +14,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { dirname, join } from "node:path";
 import { rewriteWorkspaceImports } from "./imports.js";
 import { releaseManifest, type WorkspacePackage } from "./manifest.js";
+import { releaseShrinkwrap } from "./shrinkwrap.js";
 
 /** What to build, and where. */
 export interface BuildOptions {
@@ -54,6 +56,9 @@ export async function buildPackage(options: BuildOptions): Promise<BuildResult> 
 
     const manifest = releaseManifest(options.version, sources);
     if (!manifest.ok) return manifest;
+    // From the lockfile CI installed and tested with: no registry is asked.
+    const shrinkwrap = releaseShrinkwrap(options.version, manifest.manifest.dependencies, await readFile(join(options.root, "pnpm-lock.yaml"), "utf8"));
+    if (!shrinkwrap.ok) return shrinkwrap;
 
     // Where each package name and subpath ("@greenwright/platform/testing") lives in the build.
     const targets: Record<string, string> = {};
@@ -91,6 +96,9 @@ export async function buildPackage(options: BuildOptions): Promise<BuildResult> 
     await write("bin/greenwright.mjs", BIN);
     await chmod(join(options.out, "bin", "greenwright.mjs"), 0o755);
     await write("package.json", `${JSON.stringify(manifest.manifest, null, 2)}\n`);
+    // npm installs a package's own shrinkwrap exactly; package.json's
+    // "files" names it, so npm packs it.
+    await write("npm-shrinkwrap.json", `${JSON.stringify(shrinkwrap.shrinkwrap, null, 2)}\n`);
     for (const name of ["README.md", "LICENSE"]) {
       await copyFile(join(options.root, name), join(options.out, name));
       files += 1;

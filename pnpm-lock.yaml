@@ -317,7 +317,11 @@ importers:
 
   packages/proxy: {}
 
-  packages/release: {}
+  packages/release:
+    dependencies:
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/sandbox:
     dependencies:
