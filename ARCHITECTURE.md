@@ -19,7 +19,7 @@ Greenwright runs **fully locally** as a single Node.js process on the user's mac
 - **Secure by default.** Agents hold no GitHub credentials and no model API keys. No sandbox has both model access and open network egress. The host never operates on untrusted git working trees.
 - **Stateless with respect to GitHub.** All user-facing state lives on the issue and PR, so runs are auditable, idempotent and resumable after a crash or a deleted database.
 - **Easy to import into any repository.** One command adds a repo; an onboarding PR makes the opt-in explicit; zero-config defaults and devcontainer support make most repos work without tuning.
-- **Easy to self-host.** `npm install -g greenwright`, then `greenwright init`, `greenwright repo add owner/repo`, `greenwright watch --repo owner/repo` ([running as a service](docs/running-as-a-service.md)).
+- **Easy to self-host.** `npm install -g greenwright`, then `greenwright init`, `greenwright repo add owner/repo`, `greenwright start`, and `greenwright service install` to keep it running ([running as a service](docs/running-as-a-service.md)).
 
 ### 1.2 Non-goals (v1)
 
@@ -56,7 +56,7 @@ This document describes the design; sections marked *As built* say what the code
 | Area | Decision | ADR |
 |---|---|---|
 | Language | TypeScript on Node.js LTS | — |
-| Runtime | Single host process (`greenwright watch`, one per repository in 1.0), no cloud infrastructure | [0002](docs/adr/0002-host-orchestrator-and-commit-manifests.md) |
+| Runtime | Single host process (`greenwright start` for every listed repository since 1.3; `greenwright watch`, one per repository, in 1.0), no cloud infrastructure | [0002](docs/adr/0002-host-orchestrator-and-commit-manifests.md) |
 | GitHub identity | Self-hosted GitHub App created via the App Manifest flow; short-lived installation tokens | [0001](docs/adr/0001-github-app-identity.md) |
 | GitHub events | Polling with conditional requests by default; App webhooks via a forwarder as an option | [0001](docs/adr/0001-github-app-identity.md) |
 | Writing code to GitHub | Sandboxes emit commit manifests; orchestrator validates them against the diff policy and creates commits through the Git Data API | [0002](docs/adr/0002-host-orchestrator-and-commit-manifests.md) |

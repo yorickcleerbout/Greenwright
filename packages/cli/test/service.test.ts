@@ -168,6 +168,8 @@ describe("runService", () => {
     it.each([
       ["linux", exit(3, "inactive\n"), "greenwright.service: inactive"],
       ["linux", exit(0, "active\n"), "greenwright.service: active"],
+      // No user session to ask, as under WSL without systemd: what systemd said.
+      ["linux", exit(1, "", "Failed to connect to bus: No medium found\nmore"), "greenwright.service: unknown (Failed to connect to bus: No medium found)"],
       ["darwin", exit(0, "gui/501/dev.greenwright.start = {\n\tactive count = 1\n\tstate = running\n}"), "dev.greenwright.start: running"],
       ["darwin", exit(113, "", 'Could not find service "dev.greenwright.start" in domain for port'), "dev.greenwright.start: not loaded"],
       ["win32", exit(0, "running"), "Greenwright (scheduled task): running"],

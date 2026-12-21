@@ -82,7 +82,7 @@ function statusOfState(state: IssueState): Status {
       // text there. It says what blocks: failing tests, or why they could not run.
       return {
         headline: "Blocked",
-        detail: `${state.reason}\n\nFix this on the default branch, then comment \`/wright retry\`.`,
+        detail: `${state.reason}\n\nFix this on the default branch, then add the \`wright:retry\` label, or comment \`/wright retry\`.`,
       };
     case "spec-and-plan":
       return {
@@ -97,11 +97,12 @@ function statusOfState(state: IssueState): Status {
         detail: [
           `The spec and plan are ready (spec \`${shown}\`): read them in Greenwright's spec comment on this issue.`,
           "",
-          "Someone with write access can approve them by commenting:",
+          // The labels first (ADR-0023); the commands still work throughout 1.x.
+          "Someone with write access can approve them by adding the `wright:approve` label, or by commenting:",
           "",
           `\`/wright approve ${shown}\``,
           "",
-          "or ask for changes with `/wright revise <what to change>`.",
+          "To ask for changes, write them in a comment and add the `wright:revise` label, or comment `/wright revise <what to change>`.",
         ].join("\n"),
       };
     }
@@ -134,7 +135,7 @@ function statusOfState(state: IssueState): Status {
       // anyone, links anywhere or fakes a marker.
       return {
         headline: `Failed during ${state.from.kind}`,
-        detail: `${plainMarkdown(state.reason)}\n\nComment \`/wright retry\` to resume where it stopped, or \`/wright cancel\` to stop.`,
+        detail: `${plainMarkdown(state.reason)}\n\nAdd the \`wright:retry\` label to resume where it stopped, or \`wright:cancel\` to stop; the comments \`/wright retry\` and \`/wright cancel\` do the same.`,
       };
     case "cancelled":
       return { headline: "Cancelled", detail: "This run was cancelled. Remove and re-add the label to start a new one." };

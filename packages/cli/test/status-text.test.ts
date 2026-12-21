@@ -64,7 +64,9 @@ describe("statusFor", () => {
     const status = statusFor({ kind: "failed", from: { kind: "baseline" }, reason: "the baseline agent failed: no sandbox" });
     expect(status.headline).toBe("Failed during baseline");
     expect(status.detail).toContain("the baseline agent failed: no sandbox");
-    expect(status.detail).toContain("`/wright retry`");
+    expect(status.detail).toContain(
+      "Add the `wright:retry` label to resume where it stopped, or `wright:cancel` to stop; the comments `/wright retry` and `/wright cancel` do the same.",
+    );
   });
 
   it.each([
@@ -150,7 +152,7 @@ describe("statusFor around the baseline", () => {
     const reason = "The existing tests fail on the default branch (commit `0a1b2c3`): 1 of 3 failed.\n\n- cart.test.ts › totals";
     expect(statusFor({ kind: "blocked", reason })).toEqual({
       headline: "Blocked",
-      detail: `${reason}\n\nFix this on the default branch, then comment \`/wright retry\`.`,
+      detail: `${reason}\n\nFix this on the default branch, then add the \`wright:retry\` label, or comment \`/wright retry\`.`,
     });
   });
 });
@@ -170,11 +172,11 @@ describe("statusFor around the spec", () => {
       detail: [
         "The spec and plan are ready (spec `3f9c2e1a7b4d`): read them in Greenwright's spec comment on this issue.",
         "",
-        "Someone with write access can approve them by commenting:",
+        "Someone with write access can approve them by adding the `wright:approve` label, or by commenting:",
         "",
         "`/wright approve 3f9c2e1a7b4d`",
         "",
-        "or ask for changes with `/wright revise <what to change>`.",
+        "To ask for changes, write them in a comment and add the `wright:revise` label, or comment `/wright revise <what to change>`.",
       ].join("\n"),
     });
   });
