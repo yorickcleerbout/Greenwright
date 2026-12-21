@@ -103,4 +103,12 @@ describe("releaseShrinkwrap", () => {
     const result = releaseShrinkwrap("1.2.0", { yaml: "2.9.1", zod: "4.6.7" }, withPeers);
     expect(result.ok && result.shrinkwrap.packages["node_modules/yaml"]?.dependencies).toEqual({ helper: "1.2.3" });
   });
+
+  it("reads the project's part of a lockfile that also holds pnpm's own, as pnpm writes it from version 11", () => {
+    const pnpmFirst = `---\nlockfileVersion: '9.0'\n\nimporters:\n  .:\n    packageManagerDependencies:\n      pnpm: 12.28.0\n\npackages:\n\n  pnpm@12.28.0:\n    resolution: {integrity: sha512-pnpm==}\n\n---\n${LOCKFILE}`;
+    expect(releaseShrinkwrap("1.2.0", { yaml: "2.9.1", zod: "4.6.7" }, pnpmFirst)).toEqual(
+      releaseShrinkwrap("1.2.0", { yaml: "2.9.1", zod: "4.6.7" }, LOCKFILE),
+    );
+    expect(releaseShrinkwrap("1.2.0", { yaml: "2.9.1", zod: "4.6.7" }, pnpmFirst)).toMatchObject({ ok: true });
+  });
 });
