@@ -74,8 +74,9 @@ export function releaseManifest(version: string, packages: readonly WorkspacePac
       homepage: `${REPOSITORY}#readme`,
       bugs: { url: `${REPOSITORY}/issues` },
       keywords: ["github", "github-app", "ai", "agents", "tdd", "test-driven-development", "pull-requests", "automation"],
-      // npm adds README.md, LICENSE and package.json itself.
-      files: ["bin", "lib"],
+      // npm adds README.md, LICENSE and package.json itself; the shrinkwrap
+      // must be named, or npm leaves it out of the package.
+      files: ["bin", "lib", "npm-shrinkwrap.json"],
       dependencies,
     },
   };

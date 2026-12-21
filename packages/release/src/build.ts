@@ -96,8 +96,8 @@ export async function buildPackage(options: BuildOptions): Promise<BuildResult> 
     await write("bin/greenwright.mjs", BIN);
     await chmod(join(options.out, "bin", "greenwright.mjs"), 0o755);
     await write("package.json", `${JSON.stringify(manifest.manifest, null, 2)}\n`);
-    // npm always packs npm-shrinkwrap.json, and installs a package's own
-    // shrinkwrap exactly (package.json's "files" need not name it).
+    // npm installs a package's own shrinkwrap exactly; package.json's
+    // "files" names it, so npm packs it.
     await write("npm-shrinkwrap.json", `${JSON.stringify(shrinkwrap.shrinkwrap, null, 2)}\n`);
     for (const name of ["README.md", "LICENSE"]) {
       await copyFile(join(options.root, name), join(options.out, name));
