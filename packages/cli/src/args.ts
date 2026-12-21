@@ -266,5 +266,35 @@ export function parseSandboxArgs(args: readonly string[]): Result<SandboxCommand
 
 /** Reads `greenwright service <install|uninstall|status> [--dry-run] [--label <name>] [--interval <seconds>]`. Never throws. */
 export function parseServiceArgs(args: readonly string[]): Result<ServiceCommand> {
-  return { ok: false, error: "" };
+  const [action, ...rest] = args;
+  if (action !== "install" && action !== "uninstall" && action !== "status") {
+    return { ok: false, error: "say install, uninstall or status" };
+  }
+  let values: { "dry-run"?: boolean | undefined; label?: string | undefined; interval?: string | undefined };
+  try {
+    ({ values } = parseArgs({
+      args: [...rest],
+      options: { "dry-run": { type: "boolean" }, label: { type: "string" }, interval: { type: "string" } },
+      strict: true,
+      allowPositionals: false,
+    }));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  if (action === "status" && Object.keys(values).length > 0) {
+    return { ok: false, error: "status takes no options" };
+  }
+  if (action !== "install" && (values.label !== undefined || values.interval !== undefined)) {
+    return { ok: false, error: "only install takes --label and --interval" };
+  }
+  // Checked as start checks them, then passed on as given: the service runs start with them.
+  const checked = readCommon({ label: values.label, interval: values.interval });
+  if (!checked.ok) {
+    return checked;
+  }
+  const startArgs = [
+    ...(values.label === undefined ? [] : ["--label", values.label]),
+    ...(values.interval === undefined ? [] : ["--interval", values.interval]),
+  ];
+  return { ok: true, value: { action, dryRun: values["dry-run"] === true, startArgs } };
 }

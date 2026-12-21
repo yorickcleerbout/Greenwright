@@ -1,9 +1,11 @@
 // The `greenwright` command: reads the command line and runs the right command.
+import { hostname, userInfo } from "node:os";
 import { withGitHubRetries, type Result } from "@greenwright/github";
 import { runProcess, type RunProcess } from "@greenwright/sandbox";
-import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseSandboxArgs, parseStartArgs, parseWatchArgs } from "./args.js";
+import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseSandboxArgs, parseServiceArgs, parseStartArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
+import { findOnPath, runService } from "./service.js";
 import { runStart } from "./start.js";
 import { runWatch, type WatchDeps } from "./watch.js";
 import { runDoctor } from "./doctor.js";
@@ -49,6 +51,10 @@ const USAGE = [
   "  greenwright watch --repo <owner/name>         the same, for one repository",
   "        [--label <name>] [--interval <seconds>] [--log <file>]",
   "  greenwright doctor                            check the whole setup on this machine",
+  "  greenwright service install [--dry-run]       run greenwright start as a service of this system",
+  "        [--label <name>] [--interval <seconds>]   (passed on to start)",
+  "  greenwright service uninstall [--dry-run]     stop the service and remove it",
+  "  greenwright service status                    say whether the service runs",
   "  greenwright repo add <owner/name>             check a repository's Greenwright config,",
   "                                                or propose one in a pull request",
   "  greenwright repo remove <owner/name>          stop working on a repository on this machine",
@@ -117,6 +123,32 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
       return 2;
     }
     return repo.value.action === "add" ? runRepoAdd(deps, repo.value.repo) : runRepoRemove(deps, repo.value.repo);
+  }
+
+  if (command === "service") {
+    const options = parseServiceArgs(rest);
+    if (!options.ok) {
+      deps.print(`✗ ${options.error}`);
+      deps.print(USAGE);
+      return 2;
+    }
+    const me = userInfo();
+    return runService(
+      {
+        platform: process.platform,
+        home: deps.home,
+        env: deps.env,
+        print: deps.print,
+        node: process.execPath,
+        script: process.argv[1],
+        // On Windows the task names its user as DOMAIN\name.
+        user: { name: process.platform === "win32" ? `${deps.env.USERDOMAIN ?? hostname()}\\${me.username}` : me.username, uid: me.uid },
+        isRoot: process.getuid?.() === 0,
+        findProgram: (name) => findOnPath(name, deps.env, process.platform),
+        run: deps.run ?? runProcess,
+      },
+      options.value,
+    );
   }
 
   if (command === "sandbox") {

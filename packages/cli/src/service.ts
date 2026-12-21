@@ -1,8 +1,9 @@
 // `greenwright service install | uninstall | status` (ADR-0023): sets up the
 // system's service manager to run `greenwright start` as the current user,
 // with the Node.js and the installed Greenwright that run this command.
-import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { constants } from "node:fs";
+import { access, mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { RunProcess } from "@greenwright/sandbox";
 import { serviceDefinition, TASK, type ServiceStep } from "./service-files.js";
 
@@ -175,5 +176,19 @@ function describeStatus(platform: NodeJS.Platform, exitCode: number | null, stdo
 
 /** The absolute path of the program `name` on `env`'s PATH (with PATHEXT's endings on Windows), or undefined. Never throws. */
 export async function findOnPath(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Promise<string | undefined> {
+  const folders = (env.PATH ?? env.Path ?? "").split(platform === "win32" ? ";" : ":").filter((folder) => isAbsolute(folder));
+  const endings = platform === "win32" ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((ending) => ending !== "") : [""];
+  for (const folder of folders) {
+    for (const ending of endings) {
+      const candidate = join(folder, `${name}${ending.toLowerCase()}`);
+      try {
+        // Executable where that means something; on Windows, there is.
+        await access(candidate, platform === "win32" ? constants.F_OK : constants.X_OK);
+        return candidate;
+      } catch {
+        // Not here: the next folder.
+      }
+    }
+  }
   return undefined;
 }
