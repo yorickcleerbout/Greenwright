@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_REPO_CONFIG, addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
-import { createStubAgents, openStore } from "@greenwright/core";
+import { createStubAgents, decodeIssueRecord, openStore } from "@greenwright/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AdminClient, Grant } from "@greenwright/proxy";
 import { describeRuntime, hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
@@ -84,10 +84,12 @@ type Answer = {
   newComments?: Record<number, { author: string; body: string }[]>;
   /** The repository's .greenwright/config.yml from this poll on, as if a pull request changing it was merged. */
   repoConfig?: string | null;
+  /** What people do on GitHub before this poll, in order: comment, or add a label. After newComments. */
+  actions?: ({ number: number; comment: { author: string; body: string } } | { number: number; label: string; by: string })[];
 };
 
 /** A comment as the fake GitHub keeps it. */
-type FakeComment = { id: number; body: string; user: { login: string }; created_at: string };
+type FakeComment = { id: number; body: string; user: { login: string }; created_at: string; updated_at?: string };
 
 /** What the fake repository holds besides the issue list. */
 interface World {
@@ -105,6 +107,8 @@ interface World {
   labels?: Record<number, string[]>;
   /** Whether GitHub refuses to add a label to an issue (as without issues: write). */
   refuseLabels?: boolean;
+  /** Whether GitHub refuses to remove a label from an issue. */
+  refuseUnlabel?: boolean;
 }
 
 /**
@@ -125,11 +129,29 @@ function fakeWorld(script: Answer[], world: World = {}) {
   /** The labels created in the repository, in order: a name twice means it was created twice. */
   const created: string[] = [];
   let nextCommentId = 1000;
+  /** GitHub's clock: whole seconds, never earlier than now, one second on per thing that happens, so their order shows. */
+  let clock = 0;
+  const stamp = () => {
+    clock = Math.max(clock + 1000, Math.ceil(Date.now() / 1000) * 1000);
+    return new Date(clock).toISOString().replace(".000Z", "Z");
+  };
   /** Adds a comment, written now, as GitHub would. */
   const addComment = (number: number, login: string, body: string): FakeComment => {
-    const created = { id: (nextCommentId += 1), body, user: { login }, created_at: new Date().toISOString() };
+    const at = stamp();
+    const created = { id: (nextCommentId += 1), body, user: { login }, created_at: at, updated_at: at };
     comments[number] = [...(comments[number] ?? []), created];
     return created;
+  };
+  /** Each issue's label events after the trigger label (added long ago, by labelledBy). */
+  const labelEvents: Record<number, { id: number; event: string; actor: { login: string }; label: { name: string }; created_at: string }[]> = {};
+  let nextEventId = 5000;
+  /** Adds a label to an issue now, as `by` would on GitHub. */
+  const addLabel = (number: number, name: string, by: string) => {
+    labelEvents[number] = [
+      ...(labelEvents[number] ?? []),
+      { id: (nextEventId += 1), event: "labeled", actor: { login: by }, label: { name }, created_at: stamp() },
+    ];
+    issueLabels[number] = [...(issueLabels[number] ?? ["wright"]), name];
   };
   const controller = new AbortController();
   const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -191,6 +213,10 @@ function fakeWorld(script: Answer[], world: World = {}) {
             addComment(Number(number), author, body);
           }
         }
+        for (const action of answer.actions ?? []) {
+          if ("comment" in action) addComment(action.number, action.comment.author, action.comment.body);
+          else addLabel(action.number, action.label, action.by);
+        }
         return reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
       }
 
@@ -221,7 +247,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
             200,
             current.map((name) => ({ name })),
           );
-        if (bearer !== WRITE_TOKEN || (world.refuseLabels === true && method === "POST")) {
+        if (bearer !== WRITE_TOKEN || (world.refuseLabels === true && method === "POST") || (world.refuseUnlabel === true && method === "DELETE")) {
           return reply(403, { message: "Resource not accessible by integration" });
         }
         if (method === "POST") {
@@ -235,8 +261,12 @@ function fakeWorld(script: Answer[], world: World = {}) {
       }
       const events = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/events\?per_page=100$/.exec(url);
       if (events !== null) {
-        const login = world.labelledBy?.[Number(events[1])] ?? "tara";
-        return reply(200, [{ event: "labeled", actor: { login }, label: { name: "wright" } }]);
+        const number = Number(events[1]);
+        const login = world.labelledBy?.[number] ?? "tara";
+        return reply(200, [
+          { id: 1, event: "labeled", actor: { login }, label: { name: "wright" }, created_at: "2020-01-01T00:00:00Z" },
+          ...(labelEvents[number] ?? []),
+        ]);
       }
       const permission = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/collaborators\/([^/]+)\/permission$/.exec(url);
       if (permission !== null) {
@@ -279,7 +309,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, sleeps, ifNoneMatch, writes, reactions, comments, issueLabels, created };
+  return { deps, printed, sleeps, ifNoneMatch, writes, reactions, comments, issueLabels, created, labelEvents };
 }
 
 describe("runWatch", () => {
@@ -300,6 +330,129 @@ describe("runWatch", () => {
       "- no longer labelled: #7",
       "Stopped watching.",
     ]);
+  });
+
+  describe("action labels (ADR-0023)", () => {
+    /** The spec comment as the spec agent would write it: the App's, with its marker. */
+    const SPEC = { author: `${APP.slug}[bot]`, body: "### Greenwright: spec and plan\n\nThe spec.\n\n<!-- greenwright:v1 run=7f3a9c issue=7 step=spec -->" };
+    /** The last status comment Greenwright wrote on #7. */
+    const lastStatus = (world: ReturnType<typeof fakeWorld>) => world.writes.filter((write) => write.url.includes("/comments")).at(-1)?.body ?? "";
+
+    it("approves the spec with wright:approve from someone with write permission, removes the label, and says so in the status comment", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        {
+          status: 200,
+          body: [issue(7)],
+          etag: '"e2"',
+          actions: [
+            { number: 7, comment: SPEC },
+            { number: 7, label: "wright:approve", by: "wanda" },
+          ],
+        },
+      ]);
+
+      expect(await runWatch(world.deps, OPTIONS)).toBe(0);
+      expect(world.printed).toContain("  #7: wright:approve from wanda carried out [build]");
+      expect(world.printed).toContain("    #7: build → review → awaiting-pr-approval");
+      expect(world.issueLabels[7]).toEqual(["wright", "wright:awaiting-approval"]);
+      expect(lastStatus(world)).toContain("Last action: approved by wanda with the `wright:approve` label.");
+      // The record in the status comment keeps the label cursor, so a rebuilt store never carries the label out again.
+      const record = /<!-- greenwright:record ([A-Za-z0-9_-]+) -->/.exec(lastStatus(world))?.[1] ?? "";
+      expect(decodeIssueRecord(record)?.labelCursor?.afterId).toBe(world.labelEvents[7]?.at(-1)?.id);
+    });
+
+    it("refuses wright:approve added before the spec last changed: the person cannot have seen the spec it would approve", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        {
+          status: 200,
+          body: [issue(7)],
+          etag: '"e2"',
+          actions: [
+            { number: 7, label: "wright:approve", by: "wanda" },
+            { number: 7, comment: SPEC },
+          ],
+        },
+      ]);
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain(
+        "  #7: wright:approve from wanda refused: it was added before the spec last changed; add it again to approve the spec as it is now",
+      );
+      expect(world.printed.some((line) => line.includes("→ build"))).toBe(false);
+      expect(world.issueLabels[7]).toEqual(["wright", "wright:awaiting-spec-approval"]);
+      expect(lastStatus(world)).toContain(
+        "Last action: `wright:approve` from wanda refused: it was added before the spec last changed; add it again to approve the spec as it is now.",
+      );
+    });
+
+    it("refuses an action label from someone without write permission, and one added when there is nothing to do", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        { status: 200, body: [issue(7)], etag: '"e2"', actions: [{ number: 7, label: "wright:cancel", by: "tara" }] },
+        { status: 200, body: [issue(7)], etag: '"e3"', actions: [{ number: 7, label: "wright:retry", by: "wanda" }] },
+      ]);
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain("  #7: wright:cancel from tara refused: it needs write permission (triage)");
+      expect(world.printed.filter((line) => line.startsWith("  #7: wright:retry from wanda refused: "))).toHaveLength(1);
+      expect(world.issueLabels[7]).toEqual(["wright", "wright:awaiting-spec-approval"]);
+    });
+
+    it("revises the spec with the comments its adder wrote since the spec last changed, and refuses without one", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [issue(7)], etag: '"e1"' },
+        {
+          status: 200,
+          body: [issue(7)],
+          etag: '"e2"',
+          actions: [
+            { number: 7, comment: SPEC },
+            { number: 7, label: "wright:revise", by: "wanda" },
+          ],
+        },
+        {
+          status: 200,
+          body: [issue(7)],
+          etag: '"e3"',
+          actions: [
+            { number: 7, comment: { author: "dana", body: "Not my notes." } },
+            { number: 7, comment: { author: "wanda", body: "Use SAVE20 instead." } },
+            { number: 7, comment: { author: "wanda", body: "And round down." } },
+            { number: 7, label: "wright:revise", by: "wanda" },
+          ],
+        },
+      ]);
+      const revisions: string[] = [];
+      const agents = createStubAgents({
+        specAndPlan: async (issue) => {
+          if (issue.revision !== undefined) revisions.push(issue.revision.notes);
+          return `The spec for ${issue.repo}#${issue.number}, revision ${revisions.length}.`;
+        },
+      });
+
+      await runWatch({ ...world.deps, agents }, OPTIONS);
+      expect(world.printed).toContain("  #7: wright:revise from wanda refused: write your notes in a comment first, then add the label again");
+      expect(world.printed).toContain("  #7: wright:revise from wanda carried out [spec-and-plan]");
+      expect(revisions).toEqual(["Use SAVE20 instead.\n\nAnd round down."]);
+    });
+
+    it("carries out each label once, leaves labels added before the issue was picked up and Greenwright's own alone, and says once when it cannot remove one", async () => {
+      const world = fakeWorld(
+        [
+          { status: 200, body: [issue(7)], etag: '"e1"', actions: [{ number: 7, label: `wright:cancel`, by: `${APP.slug}[bot]` }] },
+          { status: 200, body: [issue(7)], etag: '"e2"', actions: [{ number: 7, label: "wright:cancel", by: "wanda" }] },
+          { status: 200, body: [issue(7)], etag: '"e3"' },
+          { status: 200, body: [issue(7)], etag: '"e4"' },
+        ],
+        { refuseUnlabel: true },
+      );
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed.filter((line) => line.startsWith("  #7: wright:cancel from"))).toEqual(["  #7: wright:cancel from wanda carried out [cancelled]"]);
+      expect(world.printed.filter((line) => line.startsWith("! #7: could not remove the label wright:cancel"))).toHaveLength(1);
+    });
   });
 
   describe("state labels (ADR-0023)", () => {
