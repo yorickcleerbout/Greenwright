@@ -123,6 +123,37 @@ describe("runCli", () => {
     });
   });
 
+  describe("start", () => {
+    it("is in the usage", async () => {
+      const { deps, printed } = recordingDeps();
+      await runCli(["help"], deps);
+      expect(printed.join("\n")).toContain("  greenwright start                             work on every repository this machine lists");
+    });
+
+    it.each([
+      ["with --repo, which only watch takes", ["start", "--repo", "acme/shop"]],
+      ["with an interval below 10 seconds", ["start", "--interval", "5"]],
+    ])("refuses %s", async (_description, args) => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(args, deps)).toBe(2);
+      expect(printed[0]).toMatch(/^✗ /);
+    });
+
+    it("runs start, which reports a missing setup instead of calling GitHub, to the log given with --log as well", async () => {
+      const { deps, printed } = recordingDeps();
+      const dir = await mkdtemp(join(tmpdir(), "greenwright-cli-log-"));
+      try {
+        const log = join(dir, "greenwright.log");
+        expect(await runCli(["start", "--log", log], deps)).toBe(1);
+        expect(printed.join("\n")).toContain("run greenwright init first");
+        const lines = (await readFile(log, "utf8").catch(() => "")).trimEnd().split("\n");
+        expect(lines.map((line) => line.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, ""))).toEqual(printed);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("doctor", () => {
     it("refuses arguments", async () => {
       const { deps, printed } = recordingDeps();
