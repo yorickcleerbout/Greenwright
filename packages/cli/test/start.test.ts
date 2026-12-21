@@ -234,6 +234,9 @@ proxies:
 
   describe("while it runs", () => {
     it("watches a repository listed after it started from the next check, and stops watching one taken off", async () => {
+      // What editing the host config answered, checked after start stopped (an
+      // error thrown in the fake GitHub would only fail a poll).
+      const edits: unknown[] = [];
       const github = fakeGitHub({
         scripts: {
           "acme/shop": [{ status: 200, body: [], etag: '"s1"' }],
@@ -242,8 +245,9 @@ proxies:
         },
         onPoll: async (repo, polls) => {
           if (repo === "acme/shop" && polls === 1) {
-            await addRepoToHostConfig(CONFIG, "acme/blog", ["anthropic"], { home });
-            await removeRepoFromHostConfig(CONFIG, "acme/web", { home });
+            // What greenwright repo add and repo remove do, while start runs.
+            edits.push(await addRepoToHostConfig(CONFIG, "acme/blog", ["anthropic"], { home }));
+            edits.push(await removeRepoFromHostConfig(CONFIG, "acme/web", { home }));
           }
         },
         until: (printed) =>
@@ -252,6 +256,10 @@ proxies:
       });
 
       expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(edits).toEqual([
+        { ok: true, value: { added: true } },
+        { ok: true, value: { removed: true } },
+      ]);
       expect(github.printed).toContain("[acme/blog] Watching");
       expect(github.printed).toContain(
         "[acme/blog] + picked up: #5 Issue 5 (by dana) https://github.com/acme/blog/issues/5 [intake]; label added by tara (triage)",
