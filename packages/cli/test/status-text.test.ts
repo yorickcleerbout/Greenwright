@@ -23,6 +23,24 @@ describe("statusFor", () => {
     expect(renderStatusComment(status, "7f3a9c", 7)).toMatchObject({ ok: true });
   });
 
+  it("says when an issue waits for its turn, before what the models used", () => {
+    const usage = { tokens: 2_400, costUsd: 0.01 };
+    const one = statusFor({ kind: "intake" }, usage, undefined, { maxRuns: 1 });
+    expect(one.headline).toBe("Picked up");
+    expect(one.detail).toBe(
+      [
+        "Greenwright has picked up this issue and will read it next. Nothing is needed from you yet.",
+        "",
+        "Waiting for its turn: this machine runs the agents of 1 issue at a time, across every repository it serves.",
+        "",
+        "AI models used for this issue so far: 2,400 tokens, $0.01.",
+      ].join("\n"),
+    );
+    expect(statusFor({ kind: "spec-and-plan" }, undefined, undefined, { maxRuns: 2 }).detail).toMatch(
+      /\n\nWaiting for its turn: this machine runs the agents of 2 issues at a time, across every repository it serves\.$/,
+    );
+  });
+
   it("tells how to resume a failed run", () => {
     const status = statusFor({ kind: "failed", from: { kind: "baseline" }, reason: "the baseline agent failed: no sandbox" });
     expect(status.headline).toBe("Failed during baseline");

@@ -8,12 +8,17 @@ import { plainMarkdown } from "@greenwright/agents";
 /** How much of a spec hash is shown: enough to approve with (ADR-0005). */
 const SHOWN_HASH_LENGTH = 12;
 
+/** An issue whose agents wait for a free slot (ADR-0023): how many issues' agents run at once. */
+export interface Waiting {
+  readonly maxRuns: number;
+}
+
 /**
  * The status for `state`, ending with what the AI models have used for the
  * issue so far when `usage` is given (watch gives it when it runs the model
  * proxy, Section 8.4).
  */
-export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits): Status {
+export function statusFor(state: IssueState, usage?: Usage, limits?: IssueLimits, waiting?: Waiting): Status {
   const status = statusOfState(state);
   return usage === undefined ? status : { ...status, detail: `${status.detail}\n\nAI models used for this issue so far: ${describeUsage(usage, limits)}.` };
 }
