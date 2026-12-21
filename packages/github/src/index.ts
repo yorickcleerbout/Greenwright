@@ -69,3 +69,5 @@ export { readBranchRules } from "./branch-rules.js";
 export type { BranchRules, RequiredCheck } from "./branch-rules.js";
 export { createLabels, setIssueLabel } from "./labels.js";
 export type { LabelChoice, LabelSpec } from "./labels.js";
+export { listNewLabelEvents } from "./label-events.js";
+export type { LabelEvent } from "./label-events.js";

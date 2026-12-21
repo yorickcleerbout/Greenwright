@@ -38,6 +38,19 @@ describe("findMarkedComment", () => {
     expect(await findMarkedComment(TARGET, "spec", github.fetchImpl)).toEqual({ ok: true, value: { id: 3, body: SPEC_BODY } });
   });
 
+  it("says when the comment last changed, as GitHub says it, so an approval can be bound to the text that was there (ADR-0023)", async () => {
+    const github = fakeGitHub({
+      [`GET ${COMMENTS}`]: {
+        status: 200,
+        body: [{ ...comment(3, "greenwright-yorick[bot]", SPEC_BODY), created_at: "2026-12-21T09:00:00Z", updated_at: "2026-12-21T09:30:00Z" }],
+      },
+    });
+    expect(await findMarkedComment(TARGET, "spec", github.fetchImpl)).toEqual({
+      ok: true,
+      value: { id: 3, body: SPEC_BODY, updatedAt: "2026-12-21T09:30:00Z" },
+    });
+  });
+
   it("finds none on an issue without one", async () => {
     const github = fakeGitHub({ [`GET ${COMMENTS}`]: { status: 200, body: [comment(1, "dana", "Hello")] } });
     expect(await findMarkedComment(TARGET, "spec", github.fetchImpl)).toEqual({ ok: true, value: undefined });
