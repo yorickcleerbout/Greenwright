@@ -37,6 +37,8 @@ const APP = {
   owner: { login: "acme" },
 };
 const CONFIG = "~/.greenwright/config.yml";
+/** How long a test of start may run before the fake GitHub stops it: less than Vitest's time for a test. */
+const GIVE_UP_MS = process.platform === "win32" ? 25_000 : 4_000;
 
 const issue = (repo: string, number: number) => ({
   number,
@@ -87,7 +89,7 @@ function fakeGitHub(repos: Repos) {
     new Response(body === null ? null : JSON.stringify(body), { status, headers });
   const done = () => (repos.until === undefined ? Object.values(repos.scripts).every((script) => script.length === 0) : repos.until(printed));
   let nextCommentId = 1000;
-  let totalPolls = 0;
+  const started = Date.now();
 
   const deps: WatchDeps = {
     home,
@@ -132,9 +134,12 @@ function fakeGitHub(repos: Repos) {
         polls[repo] = (polls[repo] ?? 0) + 1;
         const answer = repos.scripts[repo]?.shift();
         // Stopped once the test's condition holds, or, so that a test whose
-        // condition never comes fails instead of hanging, after 500 polls.
-        totalPolls += 1;
-        if (done() || totalPolls >= 500) controller.abort();
+        // condition never comes fails instead of hanging, after a while. A
+        // while, not a number of polls: on Windows, reading the host config
+        // checks its access control list through PowerShell, which takes up
+        // to a second (ADR-0015), and the other repositories poll hundreds
+        // of times meanwhile. Within Vitest's time for a test (vitest.config.ts).
+        if (done() || Date.now() - started >= GIVE_UP_MS) controller.abort();
         return answer === undefined ? reply(304, null) : reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
       }
       if (/^\/issues\/\d+\/events\?per_page=100$/.test(rest)) return reply(200, [{ event: "labeled", actor: { login: "tara" }, label: { name: "wright" } }]);
@@ -281,27 +286,41 @@ proxies:
     });
 
     it("says once that the host config changed beyond its repositories, which a restart applies, and once that it cannot be read", async () => {
-      let shopPolls = 0;
+      // start's own checks of the host config: it sleeps a check's time (5 polls of a minute) between them.
+      let checks = 0;
+      let changeSeen: number | undefined;
+      let brokenSeen: number | undefined;
       const path = join(home, ".greenwright", "config.yml");
+      // Written whole, as an editor saves it, so start never reads half a file.
+      const save = async (text: string) => {
+        await writeFile(`${path}.new`, text);
+        await rename(`${path}.new`, path);
+      };
+      const said = (start: string) => github.printed.some((line) => line.startsWith(start));
       const github = fakeGitHub({
         scripts: { "acme/shop": [{ status: 200, body: [], etag: '"s1"' }] },
         onPoll: async (repo, polls) => {
           if (repo !== "acme/shop") return;
-          shopPolls = polls;
-          // Written whole, as an editor saves it, so start never reads half a file.
-          const save = async (text: string) => {
-            await writeFile(`${path}.new`, text);
-            await rename(`${path}.new`, path);
-          };
           const text = await readFile(path, "utf8");
           if (polls === 2) await save(text.replace(/max_runtime_minutes: \d+/, "max_runtime_minutes: 30"));
-          if (polls === 20) await save(`${text}\nnot: [valid`);
+          // Three more checks after the change was reported, then a config that cannot be read.
+          if (changeSeen === undefined && said("! The host config changed")) changeSeen = checks;
+          if (changeSeen !== undefined && brokenSeen === undefined && checks >= changeSeen + 3 && !text.includes("not: [valid"))
+            await save(`${text}\nnot: [valid`);
+          if (brokenSeen === undefined && said("! The host config cannot be read")) brokenSeen = checks;
         },
-        until: () => shopPolls >= 40,
+        // Three more checks after that was reported too, so each is shown to be said once.
+        until: () => brokenSeen !== undefined && checks >= brokenSeen + 3,
       });
       await writeHostConfig({ repos: ["acme/shop"] });
+      const sleep = async (ms: number) => {
+        if (ms === OPTIONS.intervalMs * 5) checks += 1;
+        await new Promise((resolve) => setImmediate(resolve));
+      };
+      github.deps = { ...github.deps, sleep };
 
       expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(checks).toBeGreaterThanOrEqual(6);
       expect(github.printed.filter((line) => line.startsWith("! "))).toEqual([
         "! The host config changed beyond its repositories: restart greenwright start to apply that",
         expect.stringMatching(/^! The host config cannot be read now: .+; start keeps watching the repositories it has$/),
