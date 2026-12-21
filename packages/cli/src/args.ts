@@ -1,4 +1,5 @@
 // Reading the arguments of `greenwright init`.
+import type { ServiceCommand } from "./service.js";
 import { isAbsolute, win32 } from "node:path";
 import { parseArgs } from "node:util";
 import { isGitHubLogin, isLabelName, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
@@ -261,4 +262,9 @@ export function parseSandboxArgs(args: readonly string[]): Result<SandboxCommand
   }
   const [input = 0, output = 0] = prices;
   return { ok: true, value: { command: "test-model", image: values.image, model, prices: { input, output } } };
+}
+
+/** Reads `greenwright service <install|uninstall|status> [--dry-run] [--label <name>] [--interval <seconds>]`. Never throws. */
+export function parseServiceArgs(args: readonly string[]): Result<ServiceCommand> {
+  return { ok: false, error: "" };
 }

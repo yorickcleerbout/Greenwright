@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { delimiter, join, posix } from "node:path";
 import type { ProcessOutcome } from "@greenwright/sandbox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runService, type ServiceDeps } from "../src/service.js";
+import { findOnPath, runService, type ServiceDeps } from "../src/service.js";
 
 let home: string;
 let script: string;
@@ -172,5 +172,21 @@ describe("runService", () => {
       expect(machine.printed[0]).toBe(line);
       expect(machine.printed).toContain(`Its log: ${join(home, ".greenwright", "logs", "greenwright.log")}`);
     });
+  });
+});
+
+describe("findOnPath", () => {
+  it("finds a program in the PATH's folders, in order, and nothing that is not there", async () => {
+    const first = join(home, "first");
+    const second = join(home, "second");
+    await mkdir(first, { recursive: true });
+    await mkdir(second, { recursive: true });
+    const file = process.platform === "win32" ? "tool.exe" : "tool";
+    await writeFile(join(second, file), "", { mode: 0o755 });
+    const env = { PATH: [first, second].join(delimiter), PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+
+    expect(await findOnPath("tool", env, process.platform)).toBe(join(second, file));
+    expect(await findOnPath("missing", env, process.platform)).toBeUndefined();
+    expect(await findOnPath("tool", {}, process.platform)).toBeUndefined();
   });
 });

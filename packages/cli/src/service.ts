@@ -172,3 +172,8 @@ function describeStatus(platform: NodeJS.Platform, exitCode: number | null, stdo
   // systemctl is-active prints the state, with a non-zero exit code when it is not active.
   return firstLine(stdout) || "unknown";
 }
+
+/** The absolute path of the program `name` on `env`'s PATH (with PATHEXT's endings on Windows), or undefined. Never throws. */
+export async function findOnPath(name: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Promise<string | undefined> {
+  return undefined;
+}

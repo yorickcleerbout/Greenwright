@@ -154,6 +154,26 @@ describe("runCli", () => {
     });
   });
 
+  describe("service", () => {
+    it("is in the usage", async () => {
+      const { deps, printed } = recordingDeps();
+      await runCli(["help"], deps);
+      expect(printed.join("\n")).toContain("  greenwright service install [--dry-run]       run greenwright start as a service of this system");
+    });
+
+    it("refuses a missing action", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["service"], deps)).toBe(2);
+      expect(printed[0]).toBe("✗ say install, uninstall or status");
+    });
+
+    it("sets up only the installed Greenwright, not the one these tests run", async () => {
+      const { deps, printed } = recordingDeps();
+      expect(await runCli(["service", "install", "--dry-run"], deps)).toBe(1);
+      expect(printed.at(-1)).toMatch(/^✗ (greenwright service install sets up the installed Greenwright|Run greenwright service install as yourself)/);
+    });
+  });
+
   describe("doctor", () => {
     it("refuses arguments", async () => {
       const { deps, printed } = recordingDeps();
