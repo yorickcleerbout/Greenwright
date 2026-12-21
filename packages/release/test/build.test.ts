@@ -70,6 +70,22 @@ describe("buildPackage", () => {
     expect(built.ok && built.files).toBe(files.length);
   });
 
+  it("ships an npm-shrinkwrap.json that pins every dependency an install gets to the version and integrity pnpm installed", async () => {
+    expect(built).toMatchObject({ ok: true });
+    const shrinkwrap = JSON.parse(await readFile(join(out, "npm-shrinkwrap.json"), "utf8").catch(() => "{}"));
+    expect(shrinkwrap).toMatchObject({
+      name: "greenwright",
+      version: "0.26.0",
+      lockfileVersion: 3,
+      packages: { "": { name: "greenwright", version: "0.26.0" } },
+    });
+    const manifest = JSON.parse(await readFile(join(out, "package.json"), "utf8"));
+    expect(shrinkwrap.packages[""].dependencies).toEqual(manifest.dependencies);
+    for (const name of Object.keys(manifest.dependencies)) {
+      expect(shrinkwrap.packages[`node_modules/${name}`]).toMatchObject({ version: manifest.dependencies[name], integrity: expect.stringMatching(/^sha512-/) });
+    }
+  });
+
   it("runs as the greenwright command", async () => {
     expect(built).toMatchObject({ ok: true });
     const run = await new Promise<{ code: number | null; stdout: string }>((resolve) => {
