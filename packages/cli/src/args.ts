@@ -100,6 +100,15 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
     return repo;
   }
 
+  const common = readCommon(values);
+  return common.ok ? { ok: true, value: { repo: repo.value, ...common.value } } : common;
+}
+
+/**
+ * The flags watch and start share: the trigger label, the interval and the
+ * log, checked and with their defaults.
+ */
+function readCommon(values: { label?: string | undefined; interval?: string | undefined; log?: string | undefined }): Result<StartCommand> {
   const label = values.label ?? "wright";
   if (!isLabelName(label)) {
     return { ok: false, error: `"${label}" cannot be used as a label (at most 50 characters, no commas)` };
@@ -115,7 +124,7 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
     };
   }
 
-  const options = { repo: repo.value, label, intervalMs: seconds * 1000 };
+  const options = { label, intervalMs: seconds * 1000 };
   if (values.log === undefined) {
     return { ok: true, value: options };
   }
@@ -138,7 +147,24 @@ export interface StartCommand {
 
 /** Reads `greenwright start [--label wright] [--interval 60] [--log <file>]`. Never throws. */
 export function parseStartArgs(args: readonly string[]): Result<StartCommand> {
-  return { ok: false, error: "" };
+  let values: { label?: string | undefined; interval?: string | undefined; log?: string | undefined };
+  try {
+    // strict: start serves every repository the host config lists, so
+    // --repo, which only watch takes, is refused rather than ignored.
+    ({ values } = parseArgs({
+      args: [...args],
+      options: {
+        label: { type: "string", default: "wright" },
+        interval: { type: "string", default: "60" },
+        log: { type: "string" },
+      },
+      strict: true,
+      allowPositionals: false,
+    }));
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  return readCommon(values);
 }
 
 /** What `greenwright repo ...` was asked to do: list a repository on this machine, or take it off. */
