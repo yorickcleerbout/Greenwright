@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInitArgs, parseWatchArgs } from "../src/args.js";
+import { parseInitArgs, parseStartArgs, parseWatchArgs } from "../src/args.js";
 
 describe("parseInitArgs", () => {
   it("reads a personal App's owner", () => {
@@ -47,5 +47,28 @@ describe("parseWatchArgs", () => {
       ok: false,
       error: "--log takes an absolute path, or one starting with ~/ (a service's working folder is not yours to guess)",
     });
+  });
+});
+
+describe("parseStartArgs", () => {
+  it("reads the label, the interval and the log, with watch's defaults, and no repository: start serves every listed one", () => {
+    expect(parseStartArgs([])).toEqual({ ok: true, value: { label: "wright", intervalMs: 60_000 } });
+    expect(parseStartArgs(["--label", "build-me", "--interval", "30", "--log", "~/.greenwright/logs/greenwright.log"])).toEqual({
+      ok: true,
+      value: { label: "build-me", intervalMs: 30_000, log: "~/.greenwright/logs/greenwright.log" },
+    });
+  });
+
+  it("refuses what watch refuses, and --repo, which only watch takes", () => {
+    expect(parseStartArgs(["--interval", "5"])).toEqual({ ok: false, error: "--interval must be a whole number of seconds from 10 to 3600" });
+    expect(parseStartArgs(["--label", "wright,bug"])).toEqual({
+      ok: false,
+      error: '"wright,bug" cannot be used as a label (at most 50 characters, no commas)',
+    });
+    expect(parseStartArgs(["--log", "start.log"])).toEqual({
+      ok: false,
+      error: "--log takes an absolute path, or one starting with ~/ (a service's working folder is not yours to guess)",
+    });
+    expect(parseStartArgs(["--repo", "acme/shop"])).toMatchObject({ ok: false, error: expect.stringContaining("--repo") });
   });
 });

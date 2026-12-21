@@ -126,6 +126,21 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
   return { ok: true, value: { ...options, log: values.log } };
 }
 
+/** What `greenwright start` was asked to do: the trigger label, the time between polls, and where to keep a log. */
+export interface StartCommand {
+  /** The trigger label, the same in every repository. */
+  readonly label: string;
+  /** Time between each repository's polls while all is well. */
+  readonly intervalMs: number;
+  /** A file to append every line to, with its time: an absolute path, or one starting with `~/`. */
+  readonly log?: string;
+}
+
+/** Reads `greenwright start [--label wright] [--interval 60] [--log <file>]`. Never throws. */
+export function parseStartArgs(args: readonly string[]): Result<StartCommand> {
+  return { ok: false, error: "" };
+}
+
 /** What `greenwright repo ...` was asked to do: list a repository on this machine, or take it off. */
 export interface RepoCommand {
   readonly action: "add" | "remove";
