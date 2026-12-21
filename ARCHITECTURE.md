@@ -31,7 +31,7 @@ Greenwright runs **fully locally** as a single Node.js process on the user's mac
 
 ### 1.4 What 1.0 is
 
-This document describes the design; sections marked *As built* say what the code does. Version 1.0 is: one maintainer self-hosting Greenwright with Anthropic's models, on Node.js repositories (npm, pnpm, Yarn with a lockfile), one `greenwright watch` process per repository, with the stability promise in [docs/compatibility.md](docs/compatibility.md). These parts of the design come after 1.0, and the sections that describe them say so:
+This document describes the design; sections marked *As built* say what the code does. Version 1.0 is: one maintainer self-hosting Greenwright with Anthropic's models, on Node.js repositories (npm, pnpm, Yarn with a lockfile), one `greenwright watch` process per repository, with the stability promise in [docs/compatibility.md](docs/compatibility.md). These parts of the design come after 1.0, and the sections that describe them say so; the [roadmap](docs/roadmap.md) orders them into nine phases ([ADR-0022](docs/adr/0022-software-factory-phases.md)):
 
 - **Other model providers** (OpenAI, Gemini, OpenAI-compatible endpoints) and reviewers on different providers (Sections 5.5, 10): only the `anthropic` adapter exists; both reviewers use the models in the host config.
 - **Other ecosystems and devcontainer images** (Sections 8, 13.4): only Node.js projects, on the stock Node.js image pinned by digest.
