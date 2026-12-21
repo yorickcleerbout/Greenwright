@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPrivate } from "@greenwright/platform/testing";
@@ -73,5 +73,55 @@ describe("removeRepoFromHostConfig", () => {
       ok: false,
       errors: [{ message: expect.stringContaining("run greenwright init first") }],
     });
+  });
+});
+
+describe("replacing the host config while another program has it open", () => {
+  /** A rename the system refuses with `code` the first `times` times, as Windows does while another program has the file open. */
+  function refusing(code: string, times: number) {
+    let attempts = 0;
+    const flaky = async (from: string, to: string) => {
+      attempts += 1;
+      if (attempts <= times) throw Object.assign(new Error(`${code}: operation not permitted, rename '${from}' -> '${to}'`), { code });
+      await rename(from, to);
+    };
+    return { rename: flaky, attempts: () => attempts };
+  }
+
+  it.each(["EPERM", "EACCES", "EBUSY"])("tries again when the rename is refused with %s for a moment, and then replaces the file", async (code) => {
+    const flaky = refusing(code, 2);
+    expect(await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home, rename: flaky.rename })).toEqual({
+      ok: true,
+      value: { added: true },
+    });
+    expect(flaky.attempts()).toBe(3);
+    const config = await readHostConfig("~/.greenwright/config.yml", { home });
+    expect(config.ok && config.value.repos).toEqual({ "acme/shop": { allowed_providers: ["anthropic"] } });
+    expect(await readdir(join(home, ".greenwright"))).toEqual(["config.yml"]);
+
+    const again = refusing(code, 1);
+    expect(await removeRepoFromHostConfig("~/.greenwright/config.yml", "acme/shop", { home, rename: again.rename })).toEqual({
+      ok: true,
+      value: { removed: true },
+    });
+    expect(again.attempts()).toBe(2);
+  });
+
+  it("gives up when the refusal lasts, says why, and leaves the file as it was, with no temporary file", async () => {
+    const before = await readFile(join(home, ".greenwright", "config.yml"), "utf8");
+    const flaky = refusing("EBUSY", 100);
+    expect(await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home, rename: flaky.rename })).toMatchObject({
+      ok: false,
+      errors: [{ message: expect.stringContaining("config.yml") }],
+    });
+    expect(flaky.attempts()).toBe(6);
+    expect(await readFile(join(home, ".greenwright", "config.yml"), "utf8")).toBe(before);
+    expect(await readdir(join(home, ".greenwright"))).toEqual(["config.yml"]);
+  });
+
+  it("does not try again when the refusal is of another kind", async () => {
+    const flaky = refusing("EXDEV", 100);
+    expect(await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home, rename: flaky.rename })).toMatchObject({ ok: false });
+    expect(flaky.attempts()).toBe(1);
   });
 });

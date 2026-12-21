@@ -8,6 +8,12 @@ import { createNewFile, describeOpenError, resolveHomePath } from "./files.js";
 import { listRepoInHostConfig, unlistRepoInHostConfig, type Provider } from "./repo-listing.js";
 import type { ConfigResult } from "./result.js";
 
+/** Where the host config is, and how its file is renamed: Node's rename unless given (tests give one that refuses at first). */
+export interface HostConfigEditOptions {
+  readonly home?: string;
+  readonly rename?: (from: string, to: string) => Promise<void>;
+}
+
 /**
  * Lists `repo` in the host config file, keeping its comments. The file is
  * replaced in one step: the new text is written to a new private file next
@@ -18,7 +24,7 @@ export async function addRepoToHostConfig(
   configuredPath: string,
   repo: string,
   providers: readonly Provider[],
-  options: { readonly home?: string } = {},
+  options: HostConfigEditOptions = {},
 ): Promise<ConfigResult<{ readonly added: boolean }>> {
   const edited = await editHostConfig(configuredPath, options, (text) => {
     const listed = listRepoInHostConfig(text, repo, providers);
@@ -36,7 +42,7 @@ export async function addRepoToHostConfig(
 export async function removeRepoFromHostConfig(
   configuredPath: string,
   repo: string,
-  options: { readonly home?: string } = {},
+  options: HostConfigEditOptions = {},
 ): Promise<ConfigResult<{ readonly removed: boolean }>> {
   const edited = await editHostConfig(configuredPath, options, (text) => {
     const unlisted = unlistRepoInHostConfig(text, repo);
