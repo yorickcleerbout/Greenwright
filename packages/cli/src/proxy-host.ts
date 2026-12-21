@@ -37,27 +37,19 @@ export interface ProxyHost {
 export function createProxyHost(deps: ProxyHostDeps, hostConfig: HostConfig, instance: string): ProxyHost {
   const { print } = deps;
   let proxies: RunningProxies | undefined;
+  // The start in progress, so that two repositories asking at once share it
+  // instead of starting a second pair; cleared when it fails, so a later
+  // call tries again.
+  let starting: Promise<RunningProxies | undefined> | undefined;
   return {
-    async ensure(image) {
+    ensure(image) {
       if (proxies !== undefined) {
-        return proxies;
+        return Promise.resolve(proxies);
       }
-      const apiKey = await readAnthropicKey(deps.env, { home: deps.home });
-      if (!apiKey.ok) {
-        for (const error of apiKey.errors) {
-          print(`✗ Anthropic API key: ${error.message}`);
-        }
-        return undefined;
-      }
-      const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
-      const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig), instance });
-      if (!started.ok) {
-        print(`✗ Proxies: ${started.error}`);
-        return undefined;
-      }
-      proxies = started.value;
-      print(`✓ Model proxy and egress proxy running (${describeRuntime(proxies.runtime)})`);
-      return proxies;
+      starting ??= begin(image).finally(() => {
+        starting = undefined;
+      });
+      return starting;
     },
     async stop() {
       if (proxies !== undefined) {
@@ -66,4 +58,24 @@ export function createProxyHost(deps: ProxyHostDeps, hostConfig: HostConfig, ins
       }
     },
   };
+
+  /** Starts both proxies on `image`, with the API key. */
+  async function begin(image: string): Promise<RunningProxies | undefined> {
+    const apiKey = await readAnthropicKey(deps.env, { home: deps.home });
+    if (!apiKey.ok) {
+      for (const error of apiKey.errors) {
+        print(`✗ Anthropic API key: ${error.message}`);
+      }
+      return undefined;
+    }
+    const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
+    const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig), instance });
+    if (!started.ok) {
+      print(`✗ Proxies: ${started.error}`);
+      return undefined;
+    }
+    proxies = started.value;
+    print(`✓ Model proxy and egress proxy running (${describeRuntime(proxies.runtime)})`);
+    return proxies;
+  }
 }
