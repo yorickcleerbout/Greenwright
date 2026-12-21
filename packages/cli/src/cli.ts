@@ -1,9 +1,10 @@
 // The `greenwright` command: reads the command line and runs the right command.
-import { withGitHubRetries } from "@greenwright/github";
+import { withGitHubRetries, type Result } from "@greenwright/github";
 import { runProcess, type RunProcess } from "@greenwright/sandbox";
-import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseSandboxArgs, parseWatchArgs } from "./args.js";
+import { parseCheckArgs, parseInitArgs, parseRepoArgs, parseSandboxArgs, parseStartArgs, parseWatchArgs } from "./args.js";
 import { runInit, type InitDeps } from "./init.js";
 import { runCheck } from "./check.js";
+import { runStart } from "./start.js";
 import { runWatch, type WatchDeps } from "./watch.js";
 import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
@@ -42,9 +43,11 @@ const USAGE = [
   "  greenwright init --org <organization>         create it for an organization",
   "  greenwright check [--repo <owner/name>]       check this machine's setup with GitHub,",
   "                                                and that Greenwright can act on a repository",
-  "  greenwright watch --repo <owner/name>         work on the issues that carry the trigger label",
+  "  greenwright start                             work on every repository this machine lists",
   "        [--label <name>] [--interval <seconds>]   (defaults: wright, every 60 seconds)",
   "        [--log <file>]                          also append every line, with its time, to a file",
+  "  greenwright watch --repo <owner/name>         the same, for one repository",
+  "        [--label <name>] [--interval <seconds>] [--log <file>]",
   "  greenwright doctor                            check the whole setup on this machine",
   "  greenwright repo add <owner/name>             check a repository's Greenwright config,",
   "                                                or propose one in a pull request",
@@ -135,18 +138,21 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
     }
   }
 
-  if (command === "watch") {
-    const options = parseWatchArgs(rest);
-    if (!options.ok) {
-      deps.print(`✗ ${options.error}`);
+  if (command === "watch" || command === "start") {
+    // watch serves one repository, start every one the host config lists;
+    // both read the same label, interval and log.
+    const parsed = command === "watch" ? withRun(parseWatchArgs(rest), runWatch) : withRun(parseStartArgs(rest), runStart);
+    if (!parsed.ok) {
+      deps.print(`✗ ${parsed.error}`);
       deps.print(USAGE);
       return 2;
     }
-    if (options.value.log === undefined) {
-      return runWatch(deps, options.value);
+    const { log: logPath, run } = parsed.value;
+    if (logPath === undefined) {
+      return run(deps);
     }
     // A service has no terminal to read: every line goes to the log as well.
-    const log = await openLogFile(options.value.log, { home: deps.home });
+    const log = await openLogFile(logPath, { home: deps.home });
     if (!log.ok) {
       deps.print(`✗ ${log.error}`);
       return 1;
@@ -156,7 +162,7 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
         deps.print(line);
         log.value.write(line);
       };
-      return await runWatch({ ...deps, print }, options.value);
+      return await run({ ...deps, print });
     } finally {
       log.value.close();
     }
@@ -164,4 +170,12 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
 
   deps.print(USAGE);
   return command === undefined || command === "help" || command === "--help" ? 0 : 2;
+}
+
+/** A command's parsed options, with how to run the command on them. */
+function withRun<T extends { readonly log?: string }>(
+  parsed: Result<T>,
+  command: (deps: CliDeps, options: T) => Promise<number>,
+): Result<{ readonly log: string | undefined; readonly run: (deps: CliDeps) => Promise<number> }> {
+  return parsed.ok ? { ok: true, value: { log: parsed.value.log, run: (deps) => command(deps, parsed.value) } } : parsed;
 }
