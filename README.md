@@ -115,9 +115,10 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright init --user <login>` or `--org <org>` | Creates your Greenwright GitHub App through GitHub's manifest flow and writes `~/.greenwright/` |
 | `greenwright check [--repo <owner/name>]` | Checks the App on GitHub, and that it can act on a repository |
 | `greenwright repo add <owner/name>` | Checks a repository's config, or proposes one in a pull request, and lists the repository on this machine |
-| `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `watch` no longer works on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
+| `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `watch` (and `start`, since 1.3) no longer works on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
-| `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>] [--log <file>]` | Works on the issues that carry the label (default `wright`, every 60 seconds); `--log` also keeps every line, with its time, in a file |
+| `greenwright start [--label <name>] [--interval <seconds>] [--log <file>]` | Since 1.3. Works on the issues that carry the label (default `wright`, every 60 seconds) in every repository the host config lists, in one process; a repository added or removed while it runs is followed. `--log` also keeps every line, with its time, in a file |
+| `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>] [--log <file>]` | The same, for one repository |
 | `greenwright sandbox test`, `test-egress`, `test-model` | Proves on this machine that the sandbox, the egress proxy and the model proxy hold |
 | `greenwright --version` | Prints the version, for a bug report |
 | `--no-color` (with any command) | Prints without colours. Colours are only used in a terminal that shows them, never in a pipe, a file, a service's log or `--log`, and never with `NO_COLOR` set |

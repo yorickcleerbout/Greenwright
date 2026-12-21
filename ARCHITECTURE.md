@@ -37,7 +37,7 @@ This document describes the design; sections marked *As built* say what the code
 - **Other ecosystems and devcontainer images** (Sections 8, 13.4): only Node.js projects, on the stock Node.js image pinned by digest.
 - **Config presets** with `extends`, fallback models and the other keys Section 11's examples show that the [configuration reference](docs/config-reference.md) does not list.
 - **State labels** `wright:<state>` (Section 4.1): the status comment carries the state; only the trigger label is used.
-- **`greenwright start`**, `greenwright service install` and watching every listed repository in one process: `greenwright watch --repo` serves one repository, and the service managers run it ([running as a service](docs/running-as-a-service.md)).
+- **`greenwright service install`**: the service managers run `greenwright start` or `watch` as the [service guide](docs/running-as-a-service.md) shows. Since 1.3, `greenwright start` watches every listed repository in one process ([ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md)), following the host config's `repos` while it runs; `greenwright watch --repo` serves one.
 - **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI), the `auto` merge mode, signed sandbox images, and Postgres with several workers.
 - **Further hardening:** the OS keychain for the App's key, gVisor, dependency requests checked against allow and deny lists and OSV, and `doctor` auditing a repository's workflows for exposed secrets. The [threat model](docs/threat-model.md) marks them, and the [assurance case](docs/assurance-case.md) does not rely on them.
 
