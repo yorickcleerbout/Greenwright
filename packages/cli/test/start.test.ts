@@ -1,8 +1,15 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_REPO_CONFIG, addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import {
+  DEFAULT_REPO_CONFIG,
+  addRepoToHostConfig,
+  removeRepoFromHostConfig,
+  renderHostConfig,
+  writeNewHostConfig,
+  writeNewPrivateKey,
+} from "@greenwright/config";
 import { openStore } from "@greenwright/core";
 import type { AdminClient } from "@greenwright/proxy";
 import { describeRuntime } from "@greenwright/sandbox";
@@ -80,6 +87,7 @@ function fakeGitHub(repos: Repos) {
     new Response(body === null ? null : JSON.stringify(body), { status, headers });
   const done = () => (repos.until === undefined ? Object.values(repos.scripts).every((script) => script.length === 0) : repos.until(printed));
   let nextCommentId = 1000;
+  let totalPolls = 0;
 
   const deps: WatchDeps = {
     home,
@@ -123,7 +131,10 @@ function fakeGitHub(repos: Repos) {
         await repos.onPoll?.(repo, polls[repo] ?? 0);
         polls[repo] = (polls[repo] ?? 0) + 1;
         const answer = repos.scripts[repo]?.shift();
-        if (done()) controller.abort();
+        // Stopped once the test's condition holds, or, so that a test whose
+        // condition never comes fails instead of hanging, after 500 polls.
+        totalPolls += 1;
+        if (done() || totalPolls >= 500) controller.abort();
         return answer === undefined ? reply(304, null) : reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
       }
       if (/^\/issues\/\d+\/events\?per_page=100$/.test(rest)) return reply(200, [{ event: "labeled", actor: { login: "tara" }, label: { name: "wright" } }]);
@@ -139,7 +150,7 @@ function fakeGitHub(repos: Repos) {
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, configs };
+  return { deps, printed, configs, stop: () => controller.abort() };
 }
 
 describe("runStart", () => {
@@ -214,5 +225,105 @@ proxies:
     expect(github.printed.filter((line) => line.includes("Model proxy and egress proxy running"))).toEqual([
       `✓ Model proxy and egress proxy running (${describeRuntime(running.runtime)})`,
     ]);
+  });
+
+  describe("while it runs", () => {
+    it("watches a repository listed after it started from the next check, and stops watching one taken off", async () => {
+      const github = fakeGitHub({
+        scripts: {
+          "acme/shop": [{ status: 200, body: [], etag: '"s1"' }],
+          "acme/web": [{ status: 200, body: [], etag: '"w1"' }],
+          "acme/blog": [{ status: 200, body: [issue("acme/blog", 5)], etag: '"b1"' }],
+        },
+        onPoll: async (repo, polls) => {
+          if (repo === "acme/shop" && polls === 1) {
+            await addRepoToHostConfig(CONFIG, "acme/blog", ["anthropic"], { home });
+            await removeRepoFromHostConfig(CONFIG, "acme/web", { home });
+          }
+        },
+        until: (printed) =>
+          printed.some((line) => line.startsWith("[acme/blog] + picked up: #5")) &&
+          printed.includes("[acme/web] Stopped watching: no longer listed in ~/.greenwright/config.yml"),
+      });
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(github.printed).toContain("[acme/blog] Watching");
+      expect(github.printed).toContain(
+        "[acme/blog] + picked up: #5 Issue 5 (by dana) https://github.com/acme/blog/issues/5 [intake]; label added by tara (triage)",
+      );
+      // Taken off: watched no more, and nothing else it says.
+      const gone = github.printed.indexOf("[acme/web] Stopped watching: no longer listed in ~/.greenwright/config.yml");
+      expect(github.printed.slice(gone + 1).some((line) => line.startsWith("[acme/web]"))).toBe(false);
+    });
+
+    it("tries a repository it cannot watch yet again at every check, saying why once, while the others go on", async () => {
+      const github = fakeGitHub({
+        scripts: {
+          "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }],
+          "acme/web": [{ status: 200, body: [issue("acme/web", 3)], etag: '"w1"' }],
+        },
+        configs: { "acme/web": null },
+        onPoll: async (repo, polls) => {
+          // Its onboarding pull request merged a while after start started.
+          if (repo === "acme/shop" && polls === 5) github.configs["acme/web"] = DEFAULT_REPO_CONFIG;
+        },
+        until: (printed) => printed.some((line) => line.startsWith("[acme/web] + picked up: #3")),
+      });
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      const web = github.printed.filter((line) => line.startsWith("[acme/web] "));
+      expect(web.slice(0, 2)).toEqual([expect.stringMatching(/^\[acme\/web\] ✗ /), "[acme/web] ! Not watched yet: start tries again every 5 minutes"]);
+      expect(web.filter((line) => line.startsWith("[acme/web] ✗ "))).toHaveLength(1);
+      expect(web).toContain("[acme/web] Watching");
+      expect(github.printed).toContain(
+        "[acme/shop] + picked up: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
+      );
+    });
+
+    it("says once that the host config changed beyond its repositories, which a restart applies, and once that it cannot be read", async () => {
+      let shopPolls = 0;
+      const path = join(home, ".greenwright", "config.yml");
+      const github = fakeGitHub({
+        scripts: { "acme/shop": [{ status: 200, body: [], etag: '"s1"' }] },
+        onPoll: async (repo, polls) => {
+          if (repo !== "acme/shop") return;
+          shopPolls = polls;
+          // Written whole, as an editor saves it, so start never reads half a file.
+          const save = async (text: string) => {
+            await writeFile(`${path}.new`, text);
+            await rename(`${path}.new`, path);
+          };
+          const text = await readFile(path, "utf8");
+          if (polls === 2) await save(text.replace(/max_runtime_minutes: \d+/, "max_runtime_minutes: 30"));
+          if (polls === 20) await save(`${text}\nnot: [valid`);
+        },
+        until: () => shopPolls >= 40,
+      });
+      await writeHostConfig({ repos: ["acme/shop"] });
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(github.printed.filter((line) => line.startsWith("! "))).toEqual([
+        "! The host config changed beyond its repositories: restart greenwright start to apply that",
+        expect.stringMatching(/^! The host config cannot be read now: .+; start keeps watching the repositories it has$/),
+      ]);
+    });
+
+    it("says once that no repository is listed, and keeps waiting for one", async () => {
+      await writeHostConfig({ repos: [] });
+      const github = fakeGitHub({ scripts: {} });
+      let sleeps = 0;
+      const sleep = async () => {
+        sleeps += 1;
+        if (sleeps === 3) github.stop();
+      };
+
+      expect(await runStart({ ...github.deps, sleep }, OPTIONS)).toBe(0);
+      expect(github.printed).toEqual([
+        'Watching the repositories in ~/.greenwright/config.yml for issues labelled "wright" (Ctrl+C to stop)',
+        "! No repository is listed in ~/.greenwright/config.yml: add one with greenwright repo add <owner/name>",
+        "Stopped watching.",
+      ]);
+      expect(sleeps).toBe(3);
+    });
   });
 });
