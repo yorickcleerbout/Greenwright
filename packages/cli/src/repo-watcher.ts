@@ -19,6 +19,7 @@ import {
   isLeftBehind,
   runUntilIdle,
   type Agents,
+  type IssueEvent,
   type IssueKey,
   type IssueState,
   type StepOptions,
@@ -38,6 +39,7 @@ import {
   getRepoAccess,
   listLabelledIssues,
   listNewComments,
+  listNewLabelEvents,
   openPullRequest,
   readFilesAt,
   readIssueBranch,
@@ -52,6 +54,7 @@ import {
   upsertMarkedComment,
   upsertStatusComment,
   type LabelledIssue,
+  type LabelEvent,
   type NewComment,
   type Reaction,
   type RepoRef,
@@ -70,10 +73,13 @@ import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import type { ProxyHost } from "./proxy-host.js";
 import type { RunSlots } from "./run-slots.js";
-import { GREENWRIGHT_LABELS, STATE_LABELS, stateLabel } from "./state-labels.js";
+import { GREENWRIGHT_LABELS, STATE_LABELS, actionOfLabel, stateLabel } from "./state-labels.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
+
+/** The longest notes wright:revise takes, as /wright revise does. */
+const MAX_REVISE_NOTES = 4_000;
 
 /** How long this process holds an issue while it writes the issue's status. */
 const LEASE_MS = 5 * 60_000;
@@ -151,6 +157,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const labelProblems = new Map<number, string>();
   // Whether the state labels exist in the repository, created at its first update.
   let labelsCreated = false;
+  // What the last action label on each issue did, for its status comment.
+  const lastActions = new Map<number, string>();
 
   return {
     async start() {
@@ -579,7 +587,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     if (commands === undefined) {
       return false;
     }
-    if (commands.moved) {
+    // Then the action labels added since last time (ADR-0023), which may
+    // find the issue where a command just moved it.
+    const actions = await readActionLabels(key, readToken);
+    if (actions === undefined) {
+      return false;
+    }
+    if (commands.moved || actions.moved) {
       state = await advance(key);
       if (state === undefined) {
         return false;
@@ -595,8 +609,10 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     // from it then never reads a handled command a second time.
     const now = store.get(key);
     const cursor = now.ok ? now.value?.commentCursor : undefined;
+    const labelCursor = now.ok ? now.value?.labelCursor : undefined;
     const turn = waiting.has(issue.number);
-    const status = JSON.stringify({ state, usage: shown, cursor, turn });
+    const lastAction = lastActions.get(issue.number);
+    const status = JSON.stringify({ state, usage: shown, cursor, labelCursor, turn, lastAction });
     let ok = true;
     if (commands.statusRequested || written.get(issue.number) !== status) {
       ok = await writeStatus(key, state, shown, turn);
@@ -867,6 +883,176 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     };
   }
 
+  /**
+   * Reads the labels added to the issue since its label cursor and carries
+   * out the action labels among them, oldest first (ADR-0023). Each is
+   * decided, then the cursor moves past it, then the label is removed: a
+   * crash can at worst leave a handled label in place, never carry one out
+   * twice. Returns whether any moved the issue, or undefined after printing
+   * why the labels could not be read (they are read again next time).
+   */
+  async function readActionLabels(key: IssueKey, readToken: string): Promise<{ moved: boolean } | undefined> {
+    const stored = store.get(key);
+    if (!stored.ok || stored.value === undefined) {
+      print(`✗ #${key.number}: ${stored.ok ? "not tracked" : stored.error}`);
+      return undefined;
+    }
+    const events = await listNewLabelEvents(readToken, repo, key.number, stored.value.labelCursor, deps.fetch);
+    if (!events.ok) {
+      print(`✗ #${key.number}: ${events.error}`);
+      return undefined;
+    }
+    let moved = false;
+    for (const event of events.value) {
+      const action = actionOfLabel(event.label);
+      // Any other label, and one Greenwright added itself, is no action.
+      const counts = action !== undefined && event.actor !== `${appSlug}[bot]`;
+      const outcome = counts ? await carryOutLabel(key, event, action, readToken) : { moved: false };
+      if (outcome === undefined) {
+        // Could not decide (GitHub did not answer, say): read it again next time.
+        return undefined;
+      }
+      const advanced = store.advanceLabelCursor(key, { afterId: event.id, since: event.createdAt });
+      if (!advanced.ok) {
+        print(`✗ #${key.number}: ${advanced.error}`);
+        return undefined;
+      }
+      if (outcome.note !== undefined) {
+        print(outcome.note);
+      }
+      if (outcome.lastAction !== undefined) {
+        lastActions.set(key.number, outcome.lastAction);
+      }
+      if (counts) {
+        await removeActionLabel(key, event.label);
+      }
+      moved ||= outcome.moved;
+    }
+    return { moved };
+  }
+
+  /**
+   * What one action label asks for, and whether it is carried out: only for
+   * someone with write permission, read now, as for a command. Undefined
+   * when it cannot be decided now.
+   */
+  async function carryOutLabel(
+    key: IssueKey,
+    event: LabelEvent,
+    action: "approve" | "revise" | "retry" | "cancel",
+    readToken: string,
+  ): Promise<{ note?: string; lastAction?: string; moved: boolean } | undefined> {
+    const name = event.label;
+    const who = printable(event.actor);
+    const refuse = (reason: string) => ({
+      moved: false,
+      note: `  #${key.number}: ${name} from ${who} refused: ${reason}`,
+      lastAction: `\`${name}\` from ${who} refused: ${reason}`,
+    });
+    const access = await getRepoAccess(readToken, repo, event.actor, deps.fetch);
+    if (!access.ok) {
+      print(`✗ #${key.number}: ${access.error}`);
+      return undefined;
+    }
+    if (!access.value.canWrite) {
+      return refuse(`it needs write permission (${printable(access.value.role)})`);
+    }
+    const stored = store.get(key);
+    if (!stored.ok || stored.value === undefined) {
+      print(`✗ #${key.number}: ${stored.ok ? "not tracked" : stored.error}`);
+      return undefined;
+    }
+    const state = stored.value.state;
+
+    let command: IssueEvent;
+    if (action === "approve" || action === "revise") {
+      if (state.kind !== "awaiting-spec-approval") {
+        return refuse(`no spec waits for approval [${state.kind}]`);
+      }
+      // What the person saw: the spec comment as it was when they added
+      // the label. Both times are GitHub's, so no clock here can disagree.
+      const spec = await findMarkedComment({ token: readToken, repo, issue: key.number, appSlug }, "spec", deps.fetch);
+      if (!spec.ok) {
+        print(`✗ #${key.number}: ${spec.error}`);
+        return undefined;
+      }
+      const changed = spec.value?.updatedAt;
+      if (changed === undefined) {
+        return refuse("there is no spec comment it could be about");
+      }
+      if (!(Date.parse(event.createdAt) > Date.parse(changed))) {
+        return refuse(
+          action === "approve"
+            ? "it was added before the spec last changed; add it again to approve the spec as it is now"
+            : "it was added before the spec last changed; add it again to revise the spec as it is now",
+        );
+      }
+      if (action === "approve") {
+        command = { type: "command.approve", specHash: state.specHash };
+      } else {
+        const notes = await reviseNotes(key, event, changed, readToken);
+        if (notes === undefined) {
+          return undefined;
+        }
+        if (notes === "") {
+          return refuse("write your notes in a comment first, then add the label again");
+        }
+        if (notes.length > MAX_REVISE_NOTES) {
+          return refuse(`the notes in your comments are longer than ${MAX_REVISE_NOTES.toLocaleString("en-US")} characters`);
+        }
+        command = { type: "command.revise", notes };
+      }
+    } else {
+      command = { type: action === "retry" ? "command.retry" : "command.cancel" };
+    }
+
+    const applied = store.apply(key, command);
+    if (!applied.ok) {
+      return refuse(applied.error);
+    }
+    const done = { approve: "approved", revise: "revision asked", retry: "retried", cancel: "cancelled" }[action];
+    return {
+      moved: true,
+      note: `  #${key.number}: ${name} from ${who} carried out [${applied.value.state.kind}]`,
+      lastAction: `${done} by ${who} with the \`${name}\` label`,
+    };
+  }
+
+  /**
+   * The notes for wright:revise: the comments its adder wrote after the spec
+   * last changed and before adding the label, oldest first, leaving out
+   * comments that are /wright commands. Undefined after printing why the
+   * comments could not be read.
+   */
+  async function reviseNotes(key: IssueKey, event: LabelEvent, specChanged: string, readToken: string): Promise<string | undefined> {
+    const comments = await listNewComments(readToken, repo, key.number, { afterId: 0, since: specChanged }, deps.fetch);
+    if (!comments.ok) {
+      print(`✗ #${key.number}: ${comments.error}`);
+      return undefined;
+    }
+    const after = Date.parse(specChanged);
+    const until = Date.parse(event.createdAt);
+    return comments.value
+      .filter((comment) => comment.author.toLowerCase() === event.actor.toLowerCase())
+      .filter((comment) => Date.parse(comment.createdAt) > after && Date.parse(comment.createdAt) <= until)
+      .filter((comment) => {
+        const parsed = parseCommand(comment.body);
+        return !parsed.ok && parsed.error.reason === "no-command";
+      })
+      .map((comment) => comment.body.trim())
+      .filter((body) => body !== "")
+      .join("\n\n");
+  }
+
+  /** Removes a handled action label from the issue. A failure is printed: the action itself stands. */
+  async function removeActionLabel(key: IssueKey, label: string): Promise<void> {
+    const token = await tokens.get(repo, { issues: "write" });
+    const removed = token.ok ? await setIssueLabel(token.value.token, repo, key.number, { wanted: undefined, family: [label] }, deps.fetch) : token;
+    if (!removed.ok) {
+      print(`! #${key.number}: could not remove the label ${label}: ${removed.error}`);
+    }
+  }
+
   /** Adds a reaction to a comment. A failure is printed, and otherwise ignored: the command itself stands. */
   async function react(issueNumber: number, commentId: number, reaction: Reaction): Promise<void> {
     const token = await tokens.get(repo, { issues: "write" });
@@ -895,12 +1081,12 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       // What the store knows of the issue, kept in the comment (ADR-0007).
       const record =
         stored.ok && stored.value !== undefined
-          ? encodeIssueRecord({ state, commentCursor: stored.value.commentCursor, usage: stored.value.usage })
+          ? encodeIssueRecord({ state, commentCursor: stored.value.commentCursor, labelCursor: stored.value.labelCursor, usage: stored.value.usage })
           : undefined;
       const result = await upsertStatusComment(
         target,
         run,
-        statusFor(state, usage, stepOptions.runs?.limits, turn ? { maxRuns: slots.max } : undefined),
+        statusFor(state, usage, stepOptions.runs?.limits, turn ? { maxRuns: slots.max } : undefined, lastActions.get(key.number)),
         deps.fetch,
         record,
       );
