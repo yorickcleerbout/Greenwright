@@ -13,8 +13,9 @@ import {
   readHostConfig,
   readPrivateKey,
 } from "@greenwright/config";
-import { createAppMinter, createTokenStore, getDefaultBranch, proposeFile, readRepoFile, type RepoRef } from "@greenwright/github";
+import { createAppMinter, createLabels, createTokenStore, getDefaultBranch, proposeFile, readRepoFile, type RepoRef } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
+import { STATE_LABELS } from "./state-labels.js";
 
 /** Where a repository keeps its Greenwright settings (Section 9.2). */
 const CONFIG_PATH = ".greenwright/config.yml";
@@ -124,8 +125,31 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
   print(`  Review and merge it, then run greenwright repo add ${fullName} again to check it.`);
   return listOnThisHost();
 
-  /** Lists the repository in the host config, unless it is listed already; returns the exit code. */
+  /**
+   * Creates the state labels (ADR-0023), with a token that may only write
+   * issues. A refusal does not stop the opt-in: start and watch create
+   * them too, at the repository's first status update.
+   */
+  async function createOurLabels(): Promise<void> {
+    const token = await tokens.get(repo, { issues: "write" });
+    const created = token.ok ? await createLabels(token.value.token, repo, STATE_LABELS, deps.fetch) : token;
+    if (!created.ok) {
+      print(`! Could not create Greenwright's labels in ${fullName}: ${created.error}; start and watch try again at the first status update`);
+      return;
+    }
+    print(
+      created.value.created.length > 0
+        ? `✓ Created ${created.value.created.length} of Greenwright's labels in ${fullName}`
+        : `✓ Greenwright's labels are in ${fullName}`,
+    );
+  }
+
+  /**
+   * Creates Greenwright's labels in the repository, then lists it in the
+   * host config, unless it is listed already; returns the exit code.
+   */
   async function listOnThisHost(): Promise<number> {
+    await createOurLabels();
     const listed = await addRepoToHostConfig(DEFAULT_HOST_CONFIG_PATH, fullName, FIRST_PROVIDERS, { home: deps.home });
     if (!listed.ok) {
       for (const error of listed.errors) {
