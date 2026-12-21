@@ -8,7 +8,7 @@
 // It is written from pnpm's lockfile, not by running npm against the
 // registry: what CI installed and tested is the source, and building the
 // package then needs no network at all.
-import { parse } from "yaml";
+import { parseAllDocuments } from "yaml";
 
 /** The published package's npm-shrinkwrap.json (npm's lockfile, version 3). */
 export interface Shrinkwrap {
@@ -52,11 +52,18 @@ const REGISTRY = "https://registry.npmjs.org";
  * Never throws.
  */
 export function releaseShrinkwrap(version: string, dependencies: Readonly<Record<string, string>>, lockfile: string): ShrinkwrapResult {
-  let lock: PnpmLockfile;
-  try {
-    lock = (parse(lockfile) ?? {}) as PnpmLockfile;
-  } catch (error) {
-    return { ok: false, error: `pnpm's lockfile cannot be read: ${error instanceof Error ? error.message : String(error)}` };
+  // From pnpm 11 on, the lockfile holds two YAML documents: pnpm's own
+  // install, then the project's. Their packages are read together: only
+  // those greenwright's dependencies lead to are taken.
+  const lock: { packages: Record<string, unknown>; snapshots: Record<string, unknown> } = { packages: {}, snapshots: {} };
+  for (const document of parseAllDocuments(lockfile)) {
+    if (!("errors" in document) || document.errors.length > 0) {
+      const error = "errors" in document ? document.errors[0]?.message : "it is empty";
+      return { ok: false, error: `pnpm's lockfile cannot be read: ${error ?? "it is not YAML"}` };
+    }
+    const part = (document.toJS() ?? {}) as PnpmLockfile;
+    Object.assign(lock.packages, part.packages ?? {});
+    Object.assign(lock.snapshots, part.snapshots ?? {});
   }
 
   // Each package an install gets, by name: its version, and what it needs.
@@ -70,11 +77,11 @@ export function releaseShrinkwrap(version: string, dependencies: Readonly<Record
       return { ok: false, error: `${name} is needed as ${earlier.version} and as ${wanted} (by ${by}); the shrinkwrap holds one version of each package` };
     }
     const key = `${name}@${wanted}`;
-    const integrity = lock.packages?.[key]?.resolution?.integrity;
+    const integrity = (lock as PnpmLockfile).packages?.[key]?.resolution?.integrity;
     if (typeof integrity !== "string" || integrity === "") {
       return { ok: false, error: `${key} (needed by ${by}) is not in pnpm's lockfile with an integrity hash; run pnpm install` };
     }
-    const needs = needsOf(lock, key);
+    const needs = needsOf(lock as PnpmLockfile, key);
     const bare = name.startsWith("@") ? (name.split("/")[1] ?? name) : name;
     placed.set(name, {
       version: wanted,
