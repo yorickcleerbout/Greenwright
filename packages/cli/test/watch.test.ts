@@ -101,6 +101,10 @@ interface World {
   repoConfig?: string | null;
   /** Each issue's body, as GitHub serves it to intake. */
   bodies?: Record<number, string>;
+  /** Each issue's labels; the trigger label alone unless set. */
+  labels?: Record<number, string[]>;
+  /** Whether GitHub refuses to add a label to an issue (as without issues: write). */
+  refuseLabels?: boolean;
 }
 
 /**
@@ -117,6 +121,9 @@ function fakeWorld(script: Answer[], world: World = {}) {
   const writes: { method: string; url: string; body: string }[] = [];
   const reactions: { commentId: number; content: string }[] = [];
   const comments: Record<number, FakeComment[]> = structuredClone(world.comments ?? {});
+  const issueLabels: Record<number, string[]> = structuredClone(world.labels ?? {});
+  /** The labels created in the repository, in order: a name twice means it was created twice. */
+  const created: string[] = [];
   let nextCommentId = 1000;
   /** Adds a comment, written now, as GitHub would. */
   const addComment = (number: number, login: string, body: string): FakeComment => {
@@ -198,6 +205,34 @@ function fakeWorld(script: Answer[], world: World = {}) {
           : reply(401, { message: "Bad credentials" });
       }
 
+      if (url === `${base}/repos/acme/shop/labels` && method === "POST") {
+        if (bearer !== WRITE_TOKEN) return reply(403, { message: "Resource not accessible by integration" });
+        const name = (JSON.parse(String(init?.body)) as { name: string }).name;
+        if (created.includes(name)) return reply(422, { message: "Validation Failed", errors: [{ code: "already_exists" }] });
+        created.push(name);
+        return reply(201, { name });
+      }
+      const labels = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/labels(?:\/([^/?]+))?(\?.*)?$/.exec(url);
+      if (labels !== null) {
+        const number = Number(labels[1]);
+        const current = issueLabels[number] ?? ["wright"];
+        if (method === "GET")
+          return reply(
+            200,
+            current.map((name) => ({ name })),
+          );
+        if (bearer !== WRITE_TOKEN || (world.refuseLabels === true && method === "POST")) {
+          return reply(403, { message: "Resource not accessible by integration" });
+        }
+        if (method === "POST") {
+          issueLabels[number] = [...current, ...(JSON.parse(String(init?.body)) as { labels: string[] }).labels];
+          return reply(200, []);
+        }
+        const name = decodeURIComponent(labels[2] ?? "");
+        if (!current.includes(name)) return reply(404, { message: "Label does not exist" });
+        issueLabels[number] = current.filter((label) => label !== name);
+        return reply(200, []);
+      }
       const events = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)\/events\?per_page=100$/.exec(url);
       if (events !== null) {
         const login = world.labelledBy?.[Number(events[1])] ?? "tara";
@@ -244,7 +279,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, sleeps, ifNoneMatch, writes, reactions, comments };
+  return { deps, printed, sleeps, ifNoneMatch, writes, reactions, comments, issueLabels, created };
 }
 
 describe("runWatch", () => {
@@ -265,6 +300,62 @@ describe("runWatch", () => {
       "- no longer labelled: #7",
       "Stopped watching.",
     ]);
+  });
+
+  describe("state labels (ADR-0023)", () => {
+    it("creates the state labels once, and gives the issue the label of its state, leaving its other labels alone", async () => {
+      const world = fakeWorld(
+        [
+          { status: 200, body: [issue(7)], etag: '"e1"' },
+          { status: 200, body: [issue(7), issue(9)], etag: '"e2"' },
+        ],
+        { labels: { 7: ["wright", "bug"] } },
+      );
+
+      expect(await runWatch(world.deps, OPTIONS)).toBe(0);
+      expect(world.created).toEqual([
+        "wright:intake",
+        "wright:needs-info",
+        "wright:baseline",
+        "wright:spec",
+        "wright:awaiting-spec-approval",
+        "wright:build",
+        "wright:review",
+        "wright:awaiting-approval",
+        "wright:blocked",
+        "wright:failed",
+        "wright:declined",
+        "wright:cancelled",
+      ]);
+      expect(world.issueLabels[7]).toEqual(["wright", "bug", "wright:awaiting-spec-approval"]);
+      expect(world.issueLabels[9]).toEqual(["wright", "wright:awaiting-spec-approval"]);
+    });
+
+    it("never takes a state label as an instruction: one set by someone else is replaced by the issue's own, and nothing is built", async () => {
+      const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }], { labels: { 7: ["wright", "wright:build", "wright:awaiting-approval"] } });
+
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
+      expect(world.issueLabels[7]).toEqual(["wright", "wright:awaiting-spec-approval"]);
+    });
+
+    it("says once when it cannot set a state label, and goes on with the status comment and the next polls", async () => {
+      const world = fakeWorld(
+        [
+          { status: 200, body: [issue(7)], etag: '"e1"' },
+          { status: 200, body: [issue(7)], etag: '"e2"' },
+          { status: 200, body: [issue(7)], etag: '"e3"' },
+        ],
+        { refuseLabels: true },
+      );
+
+      expect(await runWatch(world.deps, OPTIONS)).toBe(0);
+      expect(world.printed.filter((line) => line.includes("state label"))).toEqual([
+        "! #7: could not set its state label wright:awaiting-spec-approval: GitHub refused to add the label wright:awaiting-spec-approval to acme/shop#7 (HTTP 403)",
+      ]);
+      expect(world.printed).toContain("    status comment posted on #7");
+      expect(world.printed.some((line) => line.startsWith("✗"))).toBe(false);
+    });
   });
 
   it("ignores an issue whose label was added by someone who may not start runs, and says so once", async () => {

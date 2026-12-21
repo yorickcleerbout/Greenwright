@@ -83,6 +83,9 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   const issues = new Map<number, FakeIssue>();
   const pulls: Pull[] = [];
   const checkRuns: CheckRun[] = [];
+  /** The repository's labels, by name, and each issue's labels. */
+  const repoLabels = new Map<string, { color: string; description: string }>();
+  const issueLabels = new Map<number, string[]>();
   /** Calls the fake does not know, and requests GitHub refused, for the replays to assert on. */
   const unknown: string[] = [];
   const refused: string[] = [];
@@ -217,6 +220,40 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         user: { login: issue.author },
       }));
       return reply(200, listed, { etag: `"poll-${polls}"` });
+    }
+    // Labels: the repository's, and each issue's.
+    if (call === "POST /repos/acme/shop/labels") {
+      const denied = needs("issues", "write");
+      if (denied !== undefined) return denied;
+      const name = String(body?.name);
+      if (repoLabels.has(name)) return reply(422, { message: "Validation Failed", errors: [{ resource: "Label", code: "already_exists", field: "name" }] });
+      repoLabels.set(name, { color: String(body?.color), description: String(body?.description) });
+      return reply(201, { name });
+    }
+    const labelMatch = /^\/repos\/acme\/shop\/issues\/(\d+)\/labels(?:\/([^/]+))?$/.exec(path);
+    if (labelMatch !== null && issues.has(Number(labelMatch[1]))) {
+      const number = Number(labelMatch[1]);
+      const current = issueLabels.get(number) ?? ["wright"];
+      const denied = needs("issues", method === "GET" ? "read" : "write");
+      if (denied !== undefined) return denied;
+      if (method === "GET" && labelMatch[2] === undefined)
+        return reply(
+          200,
+          current.map((name) => ({ name })),
+        );
+      if (method === "POST" && labelMatch[2] === undefined) {
+        issueLabels.set(number, [...current, ...((body?.labels ?? []) as string[]).filter((name) => !current.includes(name))]);
+        return reply(200, []);
+      }
+      if (method === "DELETE" && labelMatch[2] !== undefined) {
+        const name = decodeURIComponent(labelMatch[2]);
+        if (!current.includes(name)) return reply(404, { message: "Label does not exist" });
+        issueLabels.set(
+          number,
+          current.filter((label) => label !== name),
+        );
+        return reply(200, []);
+      }
     }
     const issueMatch = /^\/repos\/acme\/shop\/issues\/(\d+)(\/events|\/comments)?$/.exec(path);
     if (issueMatch !== null) {
@@ -453,6 +490,10 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     unknown,
     refused,
     filesAt,
+    /** The labels of issue `number`: the trigger label until Greenwright sets others. */
+    labelsOf: (number: number): readonly string[] => issueLabels.get(number) ?? ["wright"],
+    /** The labels created in the repository. */
+    repoLabels,
     /** The messages of the commits on `branch` after main's base, oldest first. */
     branchMessages(branch: string): string[] {
       const head = refs.get(branch);
