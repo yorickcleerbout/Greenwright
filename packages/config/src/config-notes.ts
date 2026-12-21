@@ -70,6 +70,8 @@ export const HOST_NOTES: Readonly<Record<string, string>> = {
   "limits.max_cost_usd_per_issue": "US dollars spent on AI models for one issue. `init` writes 40. `watch` warns at 80% and stops the issue at 100%.",
   "limits.max_runtime_minutes":
     "Wall-clock minutes one agent run may use the AI model; its run token expires after that. `init` writes 90; a long build can need 240.",
+  "limits.max_concurrent_runs":
+    "How many issues' agents run at once on this machine, across every repository `start` serves. Another issue that needs its agents waits for a free slot, and its status comment says so; polls, commands and status comments go on meanwhile. Default 2. Each `watch` process counts on its own.",
   gates: "Gates a human must pass, for every repository.",
   "gates.spec_approval": "Whether a maintainer must approve every spec before anything is built. A repository can turn it on, never off.",
   tdd: "Red-green-refactor, for every repository.",
