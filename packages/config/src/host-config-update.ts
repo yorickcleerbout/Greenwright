@@ -13,6 +13,8 @@ import type { ConfigResult } from "./result.js";
 export interface HostConfigEditOptions {
   readonly home?: string;
   readonly rename?: (from: string, to: string) => Promise<void>;
+  /** Waits between attempts to rename: a timer unless given (tests give one that only records). */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /**
