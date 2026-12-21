@@ -34,10 +34,12 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 /**
  * An API path: "/" followed by path segments of safe characters. No "//",
  * no "." or ".." segments, no "?", "#", "%" or spaces: nothing that could
- * change which endpoint is called. Paths are built from checked parts, and
- * this is the last check before they become a URL.
+ * change which endpoint is called. A colon is allowed inside a segment, as
+ * in a label's name (wright:build): in a path it is an ordinary character.
+ * Paths are built from checked parts, and this is the last check before
+ * they become a URL.
  */
-const API_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]+)+$/;
+const API_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._:-]+)+$/;
 
 /**
  * Sends one request to GitHub's REST API. Any HTTP answer is a successful
