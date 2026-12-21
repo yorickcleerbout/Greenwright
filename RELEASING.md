@@ -112,3 +112,5 @@ gh attestation verify greenwright-1.1.1.tgz --repo yorickcleerbout/Greenwright -
 ```
 
 You can also build the package yourself and compare: `pnpm release:build v0.26.0`, then `npm pack` in `dist/greenwright`.
+
+Since 1.2 the package pins its whole dependency tree in its `npm-shrinkwrap.json`. npm honours it when the registry says the package has one, which `npm view greenwright@<version> _hasShrinkwrap` shows: it must print `true`.
