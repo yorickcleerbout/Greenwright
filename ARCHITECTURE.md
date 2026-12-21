@@ -180,6 +180,7 @@ Amended by [ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md), from 1.
 | `wright` (configurable) | Trigger: request Greenwright to pick up this issue |
 | `wright:intake` | Being triaged |
 | `wright:needs-info` | Waiting for the reporter to answer clarifying questions |
+| `wright:baseline` | The existing tests are being run (since 1.3) |
 | `wright:spec` | Spec and plan being written or revised |
 | `wright:awaiting-spec-approval` | Waiting for a maintainer to approve the spec and test list |
 | `wright:build` | Builder running |
@@ -191,6 +192,8 @@ Amended by [ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md), from 1.
 | `wright:cancelled` | Cancelled by a maintainer |
 
 All labels are created by `greenwright repo add` with consistent colors and descriptions.
+
+As built (1.3, [ADR-0023](docs/adr/0023-one-process-and-labels-to-steer.md)): every status update gives the issue the label of its new state and removes the state label it had, through a token that may only write issues; labels that are not state labels, such as the trigger label, are never touched. A merged issue keeps no state label. `repo add` creates the twelve state labels, and so does `start` or `watch` at a repository's first status update; one that exists is left as it is. A state label set by anyone else is not an instruction: it changes nothing, and the next update replaces it with the issue's own. A label that cannot be set is reported once and tried again at the next poll that looks at the issue; it never holds up the run.
 
 ### 4.2 Slash commands
 
