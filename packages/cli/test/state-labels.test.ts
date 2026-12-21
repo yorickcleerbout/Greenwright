@@ -1,6 +1,6 @@
 import { isLabelName } from "@greenwright/github";
 import { describe, expect, it } from "vitest";
-import { STATE_LABELS, stateLabel } from "../src/state-labels.js";
+import { ACTION_LABELS, GREENWRIGHT_LABELS, STATE_LABELS, actionOfLabel, stateLabel } from "../src/state-labels.js";
 
 const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
 
@@ -49,5 +49,26 @@ describe("STATE_LABELS", () => {
       expect(label.description.length).toBeGreaterThan(0);
       expect(label.description.length).toBeLessThanOrEqual(100);
     }
+  });
+});
+
+describe("the action labels (ADR-0023)", () => {
+  it("are four, each the command of the same name, valid as GitHub takes them", () => {
+    expect(ACTION_LABELS.map((label) => label.name)).toEqual(["wright:approve", "wright:revise", "wright:retry", "wright:cancel"]);
+    for (const label of ACTION_LABELS) {
+      expect(isLabelName(label.name)).toBe(true);
+      expect(label.color).toMatch(/^[0-9a-f]{6}$/);
+      expect(label.description.length).toBeGreaterThan(0);
+      expect(label.description.length).toBeLessThanOrEqual(100);
+    }
+    expect(["wright:approve", "wright:revise", "wright:retry", "wright:cancel"].map(actionOfLabel)).toEqual(["approve", "revise", "retry", "cancel"]);
+  });
+
+  it("are not state labels, and no other label is an action", () => {
+    for (const name of ["wright", "wright:status", "wright:build", "wright:cancelled", "Wright:Approve", "bug"]) {
+      expect(actionOfLabel(name)).toBeUndefined();
+    }
+    expect(GREENWRIGHT_LABELS.map((label) => label.name)).toEqual([...STATE_LABELS, ...ACTION_LABELS].map((label) => label.name));
+    expect(new Set(GREENWRIGHT_LABELS.map((label) => label.name)).size).toBe(16);
   });
 });

@@ -326,6 +326,10 @@ describe("runWatch", () => {
         "wright:failed",
         "wright:declined",
         "wright:cancelled",
+        "wright:approve",
+        "wright:revise",
+        "wright:retry",
+        "wright:cancel",
       ]);
       expect(world.issueLabels[7]).toEqual(["wright", "bug", "wright:awaiting-spec-approval"]);
       expect(world.issueLabels[9]).toEqual(["wright", "wright:awaiting-spec-approval"]);

@@ -158,9 +158,13 @@ describe("runRepoAdd", () => {
         "wright:failed",
         "wright:declined",
         "wright:cancelled",
+        "wright:approve",
+        "wright:revise",
+        "wright:retry",
+        "wright:cancel",
       ]);
       expect(new Set(created.map((call) => call.token))).toEqual(new Set(["test-token:issues=write"]));
-      expect(github.printed).toContain("✓ Created 12 of Greenwright's labels in acme/shop");
+      expect(github.printed).toContain("✓ Created 16 of Greenwright's labels in acme/shop");
     });
 
     it("says when they are there already", async () => {

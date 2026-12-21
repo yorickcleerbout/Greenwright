@@ -38,3 +38,14 @@ export function stateLabel(state: IssueState): string | undefined {
       return `wright:${state.kind}`;
   }
 }
+
+/** The labels a maintainer adds to steer a run (ADR-0023): each does what the /wright command of the same name does. */
+export const ACTION_LABELS: readonly LabelSpec[] = [];
+
+/** Every label Greenwright creates in a repository: the state labels, then the action labels. */
+export const GREENWRIGHT_LABELS: readonly LabelSpec[] = STATE_LABELS;
+
+/** The action a label asks for, or undefined when it is not an action label. */
+export function actionOfLabel(name: string): "approve" | "revise" | "retry" | "cancel" | undefined {
+  return name === "" ? "approve" : undefined;
+}
