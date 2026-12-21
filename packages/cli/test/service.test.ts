@@ -69,7 +69,11 @@ describe("runService", () => {
       expect(await runService(machine.deps, { action: "install", dryRun: false, startArgs: [] })).toBe(0);
 
       const unit = await readFile(UNIT(), "utf8");
-      expect(unit).toContain(`ExecStart="/usr/bin/node" "${installed}" "start" "--log" "${join(home, ".greenwright", "logs", "greenwright.log")}"`);
+      // systemd's quoting doubles each backslash: only a Windows path, as when this test runs on Windows, has any.
+      const quoted = (path: string) => path.replace(/\\/g, "\\\\");
+      expect(unit).toContain(
+        `ExecStart="/usr/bin/node" "${quoted(installed)}" "start" "--log" "${quoted(join(home, ".greenwright", "logs", "greenwright.log"))}"`,
+      );
       expect(machine.ran).toEqual([
         "systemctl --user daemon-reload",
         "systemctl --user enable --now greenwright.service",
