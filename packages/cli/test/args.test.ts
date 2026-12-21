@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInitArgs, parseStartArgs, parseWatchArgs } from "../src/args.js";
+import { parseInitArgs, parseServiceArgs, parseStartArgs, parseWatchArgs } from "../src/args.js";
 
 describe("parseInitArgs", () => {
   it("reads a personal App's owner", () => {
@@ -70,5 +70,28 @@ describe("parseStartArgs", () => {
       error: "--log takes an absolute path, or one starting with ~/ (a service's working folder is not yours to guess)",
     });
     expect(parseStartArgs(["--repo", "acme/shop"])).toMatchObject({ ok: false, error: expect.stringContaining("--repo") });
+  });
+});
+
+describe("parseServiceArgs", () => {
+  it("reads the action, --dry-run, and the label and interval install passes on to start", () => {
+    expect(parseServiceArgs(["install"])).toEqual({ ok: true, value: { action: "install", dryRun: false, startArgs: [] } });
+    expect(parseServiceArgs(["install", "--dry-run", "--label", "build-me", "--interval", "30"])).toEqual({
+      ok: true,
+      value: { action: "install", dryRun: true, startArgs: ["--label", "build-me", "--interval", "30"] },
+    });
+    expect(parseServiceArgs(["uninstall", "--dry-run"])).toEqual({ ok: true, value: { action: "uninstall", dryRun: true, startArgs: [] } });
+    expect(parseServiceArgs(["status"])).toEqual({ ok: true, value: { action: "status", dryRun: false, startArgs: [] } });
+  });
+
+  it.each([
+    [[], "say install, uninstall or status"],
+    [["restart"], "say install, uninstall or status"],
+    [["status", "--dry-run"], "status takes no options"],
+    [["uninstall", "--label", "x"], "only install takes --label and --interval"],
+    [["install", "--interval", "5"], "--interval must be a whole number of seconds from 10 to 3600"],
+    [["install", "--label", "a,b"], '"a,b" cannot be used as a label (at most 50 characters, no commas)'],
+  ])("refuses %j: %s", (args, error) => {
+    expect(parseServiceArgs(args)).toEqual({ ok: false, error });
   });
 });

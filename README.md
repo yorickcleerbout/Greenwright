@@ -118,6 +118,8 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `watch` (and `start`, since 1.3) no longer works on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
 | `greenwright start [--label <name>] [--interval <seconds>] [--log <file>]` | Since 1.3. Works on the issues that carry the label (default `wright`, every 60 seconds) in every repository the host config lists, in one process; a repository added or removed while it runs is followed. `--log` also keeps every line, with its time, in a file |
+| `greenwright service install [--dry-run] [--label <name>] [--interval <seconds>]` | Since 1.3. Runs `greenwright start` as a service of this system, as you: a systemd user unit, a launch agent or a scheduled task, logging to `~/.greenwright/logs/greenwright.log`. `--dry-run` shows what it would write and run |
+| `greenwright service uninstall [--dry-run]`, `greenwright service status` | Since 1.3. Stops and removes the service; says whether it runs |
 | `greenwright watch --repo <owner/name> [--label <name>] [--interval <seconds>] [--log <file>]` | The same, for one repository |
 | `greenwright sandbox test`, `test-egress`, `test-model` | Proves on this machine that the sandbox, the egress proxy and the model proxy hold |
 | `greenwright --version` | Prints the version, for a bug report |

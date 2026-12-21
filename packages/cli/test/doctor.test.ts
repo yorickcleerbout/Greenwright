@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -246,6 +246,54 @@ describe("runDoctor", () => {
       expect(printed).toContain(
         "✗ The network greenwright-egress is not internal without DNS; remove it (podman network rm greenwright-egress) and Greenwright creates it again",
       );
+    });
+  });
+
+  describe("services from the per-repository guide (ADR-0023)", () => {
+    /** Writes `name` in `folder` under the home. */
+    const touch = async (folder: string[], name: string) => {
+      await mkdir(join(home, ...folder), { recursive: true });
+      await writeFile(join(home, ...folder, name), "");
+    };
+
+    it("warns about each one still installed next to greenwright service's own on Linux, and says nothing while that is not installed", async () => {
+      await touch([".config", "systemd", "user"], "greenwright-acme-shop.service");
+      await touch([".config", "systemd", "user"], "other.service");
+      const before = world();
+      await runDoctor({ ...before.deps, platform: "linux" });
+      expect(before.printed.filter((line) => line.startsWith("!"))).toEqual([]);
+
+      await touch([".config", "systemd", "user"], "greenwright.service");
+      const { deps, printed } = world();
+      expect(await runDoctor({ ...deps, platform: "linux" })).toBe(0);
+      expect(printed.filter((line) => line.startsWith("!"))).toEqual([
+        "! greenwright-acme-shop.service, from the per-repository service guide, runs next to greenwright.service, which serves every repository: remove it with systemctl --user disable --now greenwright-acme-shop.service, then delete the file",
+      ]);
+    });
+
+    it("warns about launch agents on macOS", async () => {
+      const { deps, printed } = world();
+      await touch(["Library", "LaunchAgents"], "dev.greenwright.start.plist");
+      await touch(["Library", "LaunchAgents"], "dev.greenwright.acme-shop.plist");
+
+      await runDoctor({ ...deps, platform: "darwin" });
+      expect(printed.filter((line) => line.startsWith("!"))).toEqual([
+        '! dev.greenwright.acme-shop, from the per-repository service guide, runs next to dev.greenwright.start, which serves every repository: remove it with launchctl bootout "gui/$(id -u)/dev.greenwright.acme-shop", then delete its plist',
+      ]);
+    });
+
+    it("warns about scheduled tasks on Windows, listed through Task Scheduler's interface", async () => {
+      const { deps, printed } = world();
+      const reply = (stdout: string): ProcessOutcome => ({ ok: true, value: { exitCode: 0, stdout, stderr: "", timedOut: false, truncated: false } });
+      const run: RunProcess = async (command, args) =>
+        command === "powershell.exe"
+          ? reply("Greenwright\r\nGreenwright acme-shop\r\nOther\r\n")
+          : (deps.run ?? (async () => reply("")))(command, args, { timeoutMs: 1 });
+
+      await runDoctor({ ...deps, run, platform: "win32" });
+      expect(printed.filter((line) => line.startsWith("!"))).toEqual([
+        '! The task "Greenwright acme-shop", from the per-repository service guide, runs next to the task "Greenwright", which serves every repository: remove it with Unregister-ScheduledTask -TaskName "Greenwright acme-shop"',
+      ]);
     });
   });
 });

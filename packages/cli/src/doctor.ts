@@ -2,7 +2,8 @@
 // check, and keeps going after a problem so that one run shows everything
 // that needs fixing. Nothing is changed, apart from upgrading an old store:
 // sandbox networks are checked, never created.
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import {
   appIssuer,
   AGENTS,
@@ -21,7 +22,8 @@ import {
 import { openStore } from "@greenwright/core";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
-import { checkWindowsPrivate } from "@greenwright/platform";
+import { TASK } from "./service-files.js";
+import { checkWindowsPrivate, encodeCommand } from "@greenwright/platform";
 import { NETWORKS, checkNetworks, describeRuntime, detectRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
 
 /** What `greenwright doctor` needs from the outside world. */
@@ -30,6 +32,8 @@ export type DoctorDeps = CheckDeps & {
   readonly nodeVersion?: string;
   /** Runs the container runtime's command line; the real one unless given (tests give a fake). */
   readonly run?: RunProcess;
+  /** The system whose services to look at; this one unless given. */
+  readonly platform?: NodeJS.Platform;
 };
 
 /** The oldest Node.js major version Greenwright supports (the current LTS). */
@@ -109,6 +113,10 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
   await checkApiKey(deps, report);
   await checkContainers(deps.run ?? runProcess, report);
 
+  // 6. Services from the per-repository guide next to greenwright service's
+  //    own, which would work on the same repositories twice.
+  await checkOldServices(deps.platform ?? process.platform, deps.home, deps.run ?? runProcess, report);
+
   if (problems > 0) {
     deps.print(`${problems} problem(s) found.`);
     return 1;
@@ -116,6 +124,59 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
   deps.print(warnings > 0 ? `All checks passed, with ${warnings} warning(s).` : "All checks passed.");
   return 0;
 }
+
+/**
+ * Warns about each service from the per-repository service guide that is
+ * still installed while greenwright service's own is. Says nothing when
+ * either cannot be looked at: this check only helps.
+ */
+async function checkOldServices(platform: NodeJS.Platform, home: string, run: RunProcess, report: Report): Promise<void> {
+  if (platform === "win32") {
+    const listed = await run(
+      "powershell.exe",
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodeCommand(LIST_TASKS)],
+      {
+        timeoutMs: 30_000,
+      },
+    );
+    const names = listed.ok && listed.value.exitCode === 0 ? listed.value.stdout.split(/\r?\n/).filter((name) => name !== "") : [];
+    if (names.includes(TASK)) {
+      for (const name of names.filter((task) => task.startsWith(`${TASK} `))) {
+        report.warn(
+          `The task "${name}", from the per-repository service guide, runs next to the task "${TASK}", which serves every repository: remove it with Unregister-ScheduledTask -TaskName "${name}"`,
+        );
+      }
+    }
+    return;
+  }
+  const mac = platform === "darwin";
+  const folder = mac ? join(home, "Library", "LaunchAgents") : join(home, ".config", "systemd", "user");
+  const files = await readdir(folder).catch(() => [] as string[]);
+  const ours = mac ? "dev.greenwright.start.plist" : "greenwright.service";
+  if (!files.includes(ours)) {
+    return;
+  }
+  for (const file of files.filter((name) => (mac ? /^dev\.greenwright\..+\.plist$/ : /^greenwright-.+\.service$/).test(name) && name !== ours).sort()) {
+    if (mac) {
+      const label = file.replace(/\.plist$/, "");
+      report.warn(
+        `${label}, from the per-repository service guide, runs next to dev.greenwright.start, which serves every repository: remove it with launchctl bootout "gui/$(id -u)/${label}", then delete its plist`,
+      );
+    } else {
+      report.warn(
+        `${file}, from the per-repository service guide, runs next to greenwright.service, which serves every repository: remove it with systemctl --user disable --now ${file}, then delete the file`,
+      );
+    }
+  }
+}
+
+/** Lists the names of the scheduled tasks in Task Scheduler's root folder, one per line, through its COM interface (no cmdlets, ADR-0015). */
+const LIST_TASKS = [
+  "$ErrorActionPreference = 'Stop'",
+  '$service = [Activator]::CreateInstance([Type]::GetTypeFromProgID("Schedule.Service"))',
+  "$service.Connect()",
+  "foreach ($task in $service.GetFolder('\\').GetTasks(1)) { [Console]::Out.WriteLine($task.Name) }",
+].join("\n");
 
 /** Ways to report a check's outcome. */
 interface Report {

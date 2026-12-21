@@ -107,14 +107,20 @@ describe("replacing the host config while another program has it open", () => {
     expect(again.attempts()).toBe(2);
   });
 
-  it("gives up when the refusal lasts, says why, and leaves the file as it was, with no temporary file", async () => {
+  it("keeps trying for about ten seconds, as long as a virus scanner may hold a new file, then gives up, says why, and leaves the file as it was", async () => {
     const before = await readFile(join(home, ".greenwright", "config.yml"), "utf8");
     const flaky = refusing("EBUSY", 100);
-    expect(await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home, rename: flaky.rename })).toMatchObject({
+    // The waits, recorded instead of waited.
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
+    expect(await addRepoToHostConfig("~/.greenwright/config.yml", "acme/shop", ["anthropic"], { home, rename: flaky.rename, sleep })).toMatchObject({
       ok: false,
       errors: [{ message: expect.stringContaining("config.yml") }],
     });
-    expect(flaky.attempts()).toBe(6);
+    expect(waits).toEqual([50, 100, 200, 400, 800, 1600, 3200, 3200]);
+    expect(flaky.attempts()).toBe(9);
     expect(await readFile(join(home, ".greenwright", "config.yml"), "utf8")).toBe(before);
     expect(await readdir(join(home, ".greenwright"))).toEqual(["config.yml"]);
   });

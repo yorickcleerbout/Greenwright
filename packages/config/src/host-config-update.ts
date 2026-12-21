@@ -13,6 +13,8 @@ import type { ConfigResult } from "./result.js";
 export interface HostConfigEditOptions {
   readonly home?: string;
   readonly rename?: (from: string, to: string) => Promise<void>;
+  /** Waits between attempts to rename: a timer unless given (tests give one that only records). */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -90,7 +92,12 @@ async function editHostConfig(
   if (error !== undefined) {
     return fail(error);
   }
-  const renamed = await renameTryingAgain(temporary, path, options.rename ?? rename);
+  const renamed = await renameTryingAgain(
+    temporary,
+    path,
+    options.rename ?? rename,
+    options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+  );
   if (renamed !== undefined) {
     await rm(temporary, { force: true });
     return fail(describeOpenError(path, renamed));
@@ -106,14 +113,23 @@ async function editHostConfig(
  */
 const FOR_A_MOMENT = new Set(["EPERM", "EACCES", "EBUSY"]);
 
-/** The waits between attempts: about one and a half seconds in all, as graceful-fs does for the same reason. */
-const RENAME_WAITS_MS = [50, 100, 200, 400, 800];
+/**
+ * The waits between attempts: about ten seconds in all. A virus scanner
+ * (Defender on a CI runner, say) can hold a file it has just seen written
+ * for seconds; graceful-fs tries for up to a minute for the same reason.
+ */
+const RENAME_WAITS_MS = [50, 100, 200, 400, 800, 1600, 3200, 3200];
 
 /**
  * Renames `from` to `to`, trying again after each wait while the system
  * refuses for a moment. Returns undefined once renamed, or the last error.
  */
-async function renameTryingAgain(from: string, to: string, renameFile: (from: string, to: string) => Promise<void>): Promise<unknown> {
+async function renameTryingAgain(
+  from: string,
+  to: string,
+  renameFile: (from: string, to: string) => Promise<void>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<unknown> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       await renameFile(from, to);
@@ -124,7 +140,7 @@ async function renameTryingAgain(from: string, to: string, renameFile: (from: st
       if (wait === undefined || typeof code !== "string" || !FOR_A_MOMENT.has(code)) {
         return error;
       }
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      await sleep(wait);
     }
   }
 }

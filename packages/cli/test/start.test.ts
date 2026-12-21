@@ -69,6 +69,15 @@ async function writeHostConfig({ repos = ["acme/shop", "acme/web"], extra = "", 
   }
 }
 
+/**
+ * Time passing, for start's loops: a poll's wait lets the other loops run,
+ * and a wait for the next check of the host config is a real pause of 20 ms.
+ * Without it, start would read the host config without a break, and on
+ * Windows each read opens it in PowerShell, which keeps a test's own edit
+ * of the file from going through; in real use the checks are minutes apart.
+ */
+const pause = (ms: number) => new Promise<void>((resolve) => (ms >= OPTIONS.intervalMs * 5 ? setTimeout(resolve, 20) : setImmediate(resolve)));
+
 /** What the fake GitHub's repositories hold, and what it does along the way. */
 interface Repos {
   /** Each repository's answers to the issue list, one per poll; when a script runs out, the list stays as it was (304). */
@@ -103,7 +112,7 @@ function fakeGitHub(repos: Repos) {
     leaseHolder: "test-host:1:abcd",
     print: (line) => printed.push(line),
     // Lets the other repositories' loops run, as time passing would.
-    sleep: () => new Promise((resolve) => setImmediate(resolve)),
+    sleep: (ms) => pause(ms),
     fetch: async (input, init) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -337,7 +346,7 @@ proxies:
       await writeHostConfig({ repos: ["acme/shop"] });
       const sleep = async (ms: number) => {
         if (ms === OPTIONS.intervalMs * 5) checks += 1;
-        await new Promise((resolve) => setImmediate(resolve));
+        await pause(ms);
       };
       github.deps = { ...github.deps, sleep };
 
