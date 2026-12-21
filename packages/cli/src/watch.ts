@@ -13,9 +13,7 @@ import {
   DEFAULT_STORE_PATH,
   agentModel,
   agentsReady,
-  modelPricesFrom,
   privateKeyPathFrom,
-  readAnthropicKey,
   readHostConfig,
   readPrivateKey,
   resolveHomePath,
@@ -72,7 +70,7 @@ import {
   type RepoRef,
 } from "@greenwright/github";
 import type { Limits, MergeResult } from "@greenwright/policy";
-import { describeRuntime, runProcess, type RunProcess } from "@greenwright/sandbox";
+import { runProcess, type RunProcess } from "@greenwright/sandbox";
 import type { IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
 import { createBaselineAgent } from "./baseline-agent.js";
@@ -83,7 +81,8 @@ import { createSpecAgent } from "./spec-agent.js";
 import type { CheckDeps } from "./check.js";
 import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
-import { proxyInstance, startProxies, type ProxiesOutcome, type ProxiesRequest, type RunningProxies } from "./proxies.js";
+import { proxyInstance, type ProxiesOutcome, type ProxiesRequest } from "./proxies.js";
+import { createProxyHost } from "./proxy-host.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 
@@ -160,8 +159,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
   }
   const store = opened.value;
   // Started once the limits are known, when every agent has a model; stopped
-  // however watching ends.
-  let proxies: RunningProxies | undefined;
+  // however watching ends. Proxies of its own: a watch process for another
+  // repository on this machine runs its own, and neither replaces the other's.
+  const proxyHost = createProxyHost({ ...deps, print }, hostConfig, proxyInstance(options.repo));
 
   try {
     // Who Greenwright is on GitHub: its comments are written by "<slug>[bot]",
@@ -251,24 +251,9 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
       }
       // The proxies depend on the host config only: started once, and kept
       // when the repository's config changes.
+      const proxies = await proxyHost.ensure(image);
       if (proxies === undefined) {
-        const apiKey = await readAnthropicKey(deps.env, { home: deps.home });
-        if (!apiKey.ok) {
-          for (const error of apiKey.errors) {
-            print(`✗ Anthropic API key: ${error.message}`);
-          }
-          return "stop";
-        }
-        const start = deps.startProxies ?? ((request: ProxiesRequest) => startProxies({ run: deps.run ?? runProcess, fetch: deps.fetch }, request));
-        // Proxies of its own: a watch process for another repository on this
-        // machine runs its own, and neither replaces the other's.
-        const started = await start({ image, anthropicKey: apiKey.value.key, prices: modelPricesFrom(hostConfig), instance: proxyInstance(options.repo) });
-        if (!started.ok) {
-          print(`✗ Proxies: ${started.error}`);
-          return "stop";
-        }
-        proxies = started.value;
-        print(`✓ Model proxy and egress proxy running (${describeRuntime(proxies.runtime)})`);
+        return "stop";
       }
 
       const broker = createProxyBroker({
@@ -920,10 +905,7 @@ export async function runWatch(deps: WatchDeps, options: WatchOptions): Promise<
   } finally {
     // However watching ends, the proxies are removed (with them, every run
     // token they issued) and the database is closed properly.
-    if (proxies !== undefined) {
-      await proxies.stop();
-      print("Stopped the proxies.");
-    }
+    await proxyHost.stop();
     store.close();
   }
 }
