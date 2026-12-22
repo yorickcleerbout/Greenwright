@@ -3,3 +3,5 @@ export { DASHBOARD_ADDRESS, startDashboardServer } from "./server.js";
 export type { DashboardServer, DashboardServerOptions, DashboardSource } from "./server.js";
 export { probeDashboard } from "./probe.js";
 export type { ProbeResult } from "./probe.js";
+export { RECENT, createDashboardSource } from "./source.js";
+export type { DashboardSourceOptions, IssueView, Overview, RepoView } from "./source.js";
