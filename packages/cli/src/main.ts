@@ -7,7 +7,7 @@ import { styleText } from "node:util";
 import { runCli } from "./cli.js";
 import { colourChoice } from "./colour.js";
 import { paint } from "./paint.js";
-import { stopSignals } from "./stop-signals.js";
+import { STOPPING, stopSignals } from "./stop-signals.js";
 import { versionLine } from "./version.js";
 
 // Colours only for a person at a terminal that shows them, and not after
@@ -28,13 +28,17 @@ const print = choice.colour
       )
   : (text: string) => console.log(text);
 
-// Ctrl+C, a service manager's stop, a closed terminal: `watch` handles them
-// itself, to finish the current poll and say goodbye (stopSignals). Every
+// Ctrl+C, a service manager's stop, a closed terminal: `watch` and `start` handle
+// them themselves, to stop their agents and proxies (stopSignals). Every
 // other command keeps Node's default, which stops the process at once.
 // `once`: a second signal falls back to the default and stops immediately.
 const stop = new AbortController();
 for (const signal of stopSignals(choice.args[0])) {
-  process.once(signal, () => stop.abort());
+  process.once(signal, () => {
+    // Only Ctrl+C has a terminal that still shows it.
+    if (signal === "SIGINT") print(STOPPING);
+    stop.abort();
+  });
 }
 
 // The package's own package.json, three folders up in the published package

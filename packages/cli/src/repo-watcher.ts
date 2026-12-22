@@ -687,6 +687,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       if (!(await handle(issue, fresh, token.value.token))) {
         unfinished += 1;
       }
+      // Stopping: the next start reads the list again, and goes on with the others.
+      if (deps.signal.aborted) return undefined;
     }
     for (const issue of changes.removed) {
       print(`- no longer labelled: #${issue.number}`);
@@ -1049,7 +1051,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     atWork.set(key.number, stop);
     let run;
     try {
-      run = await runUntilIdle(store, key, agents, { ...stepOptions, signal: stop.signal });
+      run = await runUntilIdle(store, key, agents, { ...stepOptions, signal: AbortSignal.any([stop.signal, deps.signal]) });
     } finally {
       atWork.delete(key.number);
     }
@@ -1069,6 +1071,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     if (firstMove !== undefined) {
       const path = [firstMove.from, ...run.value.moves.map((move) => move.to)].map((state) => state.kind);
       print(`    #${key.number}: ${path.join(" → ")}`);
+    }
+    if (deps.signal.aborted && WORKING.has(run.value.state.kind)) {
+      print(`    #${key.number}: stopped in ${run.value.state.kind}; the next start goes on from there`);
     }
     return run.value.state;
   }

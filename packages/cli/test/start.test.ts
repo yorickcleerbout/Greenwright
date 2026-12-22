@@ -375,6 +375,8 @@ describe("runStart", () => {
         "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }],
         "acme/web": [{ status: 200, body: [issue("acme/web", 3)], etag: '"w1"' }],
       },
+      // A stop halfway would leave a run where it is.
+      until: (printed) => printed.filter((line) => line.includes("→ awaiting-spec-approval")).length === 2,
     });
 
     expect(await runStart(github.deps, OPTIONS)).toBe(0);

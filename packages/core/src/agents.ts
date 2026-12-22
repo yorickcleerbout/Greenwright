@@ -17,7 +17,7 @@ export interface AgentIssue {
   readonly run?: RunAccess;
   /** For the spec writer after /wright revise: the maintainer's notes, and the spec they are about. */
   readonly revision?: Revision;
-  /** Aborted when the work is no longer wanted, because its run was cancelled: the agent then stops, by throwing. */
+  /** Aborted when the work is no longer wanted, because its run was cancelled or the process is stopping: the agent then stops, by throwing. */
   readonly signal?: AbortSignal;
 }
 

@@ -72,7 +72,7 @@ The log is readable by you alone. When it reaches 10 MB, the next start sets it 
 
 ## How it stops
 
-When the service manager stops it, `start` finishes the polls it is in, gives up its issues, stops the dashboard and the proxies, and exits. If it is killed instead (a stop that takes too long, a crash, a power cut, or Windows, which ends the process at once), nothing is lost: the next start takes over the issues the dead process held, a build carries on from the commits it already pushed, and every issue carries on from the record in its status comment. At worst, the agent run that was cut off is run again.
+When the service manager stops it, or you press Ctrl+C, `start` stops the agents that are at work and leaves their runs where they are, gives up its issues, stops the dashboard and the proxies, and exits, within seconds. The next start goes on from there: only the step that was cut off is done again. If it is killed instead (a stop that takes too long, a crash, a power cut, or Windows, which ends the process at once), nothing is lost: the next start takes over the issues the dead process held, a build carries on from the commits it already pushed, and every issue carries on from the record in its status comment. At worst, the agent run that was cut off is run again.
 
 ## Upgrading
 

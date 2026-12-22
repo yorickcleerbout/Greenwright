@@ -73,8 +73,8 @@ export interface Replay {
   forgetStore(): Promise<void>;
   /** Runs watch until it has polled `polls` times; may be called again, as a restart. */
   watch(polls: number): Promise<number>;
-  /** The repository's watcher, started, for a test that polls it itself; `run` replaces the machine's. */
-  open(run?: WatchDeps["run"]): Promise<{ readonly watcher: RepoWatcher; close(): Promise<void> }>;
+  /** The repository's watcher, started, for a test that polls it itself; `run` replaces the machine's, and `signal` stops the process. */
+  open(run?: WatchDeps["run"], signal?: AbortSignal): Promise<{ readonly watcher: RepoWatcher; close(): Promise<void> }>;
   cleanUp(): Promise<void>;
 }
 
@@ -130,9 +130,9 @@ export async function replay(
     status,
     shownHash: () => /\/wright approve ([0-9a-f]{12})/.exec(status())?.[1] ?? "",
     watch: (polls) => runWatch(depsFor(github.pollTimes(polls)), { repo: { owner: "acme", name: "shop" }, label: "wright", intervalMs: 60_000 }),
-    open: async (run) => {
+    open: async (run, signal = new AbortController().signal) => {
       github.pollFreely();
-      const deps = { ...depsFor(new AbortController().signal), ...(run === undefined ? {} : { run }) };
+      const deps = { ...depsFor(signal), ...(run === undefined ? {} : { run }) };
       const opened = await openWatchProcess(deps, "all");
       if (opened === undefined) throw new Error(printed.join("\n"));
       const watcher = createRepoWatcher({ ...opened.shared, deps }, { owner: "acme", name: "shop" }, "wright");

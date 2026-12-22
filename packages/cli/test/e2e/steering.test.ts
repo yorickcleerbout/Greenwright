@@ -29,6 +29,35 @@ const hashOf = async (run: Replay): Promise<string> => {
   return state !== undefined && "specHash" in state ? state.specHash : "";
 };
 
+describe("Ctrl+C while an agent works", () => {
+  it("stops the agent, starts no other, and leaves the run where it is, so that the next start goes on from there", async () => {
+    const run = await replay({ ...goodRun(), "spec-writer": [answers(SPEC), answers(SPEC)] });
+    closing.push(() => run.cleanUp());
+    run.github.openIssue({ number: 8, title: "Other", body: "", author: "dana", labelledBy: "tara" });
+    const stop = new AbortController();
+    const sandboxes: string[] = [];
+    const first = await run.open(async (command, args, options) => {
+      const agent = /--name greenwright-([a-z-]+?)-[0-9a-f]/.exec(args.join(" "))?.[1];
+      if (agent !== undefined) sandboxes.push(agent);
+      if (agent !== "planner") return run.machine.run(command, args, options);
+      stop.abort();
+      return options.signal?.aborted === true ? { ok: false, error: "stopped" } : run.machine.run(command, args, options);
+    }, stop.signal);
+    await first.watcher.poll();
+    await first.close();
+    expect(sandboxes.at(-1)).toBe("planner");
+    expect((await run.stored()).issue).toMatchObject({ state: { kind: "spec-and-plan" } });
+    expect((await run.stored()).issue?.lease).toBeUndefined();
+    expect(run.printed).toContain("    #7: stopped in spec-and-plan; the next start goes on from there");
+    expect(run.printed.join("\n")).not.toMatch(/#8|failed/);
+
+    const second = await run.open();
+    closing.push(second.close);
+    await second.watcher.poll();
+    expect((await run.stored()).issue).toMatchObject({ state: { kind: "awaiting-spec-approval" } });
+  });
+});
+
 describe("the spec on the dashboard", () => {
   it("is the one the run waits on, or is built from, proved by its hash, and read from GitHub once", async () => {
     const { run, watcher, act } = await start();

@@ -253,6 +253,38 @@ describe("a run cancelled while its agent works (ADR-0024)", () => {
   });
 });
 
+describe("a run whose process stops while its agent works", () => {
+  it("stays where it was, for the next start to go on: a stopped agent is no failure, and no other agent starts", async () => {
+    for (const [answer, state, ran] of [
+      // Stopped halfway: that step is done again.
+      ["throws", "intake", ["intake"]],
+      // Its answer was there just in time: that counts, and it ends there.
+      ["finishes", "baseline", ["intake"]],
+    ] as const) {
+      const store = await storeWith();
+      const stop = new AbortController();
+      const recorded = recordingAgents({
+        intake: async () => {
+          stop.abort();
+          if (answer === "throws") throw new Error("stopped");
+          return "actionable";
+        },
+      });
+      const broker: RunBroker = {
+        begin: async () => ({ ok: true, value: { runId: "r", token: "t", modelUrl: "http://proxy" } }),
+        end: async () => ({ ok: true, value: { tokens: 700, costUsd: 0.5 } }),
+      };
+      const runs = { broker, limits: { maxTokens: 1_000_000, maxCostUsd: 10 } };
+      const outcome = await runUntilIdle(store, SHOP_7, recorded.agents, { ...OPTIONS, signal: stop.signal, runs });
+      expect({ outcome, ran: recorded.ran }).toMatchObject({ outcome: { ok: true, value: { state: { kind: state } } }, ran });
+      const kept = store.get(SHOP_7);
+      expect(kept).toMatchObject({ ok: true, value: { state: { kind: state }, usage: { tokens: 700, costUsd: 0.5 } } });
+      expect(kept.ok ? kept.value?.lease : "none").toBeUndefined();
+      store.close();
+    }
+  });
+});
+
 describe("runUntilIdle", () => {
   it("walks a new issue to the spec approval gate, and stops there", async () => {
     const store = await storeWith();
