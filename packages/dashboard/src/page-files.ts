@@ -21,7 +21,7 @@ export async function loadPageFiles(): Promise<ReadonlyMap<string, PageFile>> {
     ["/style.css", { type: "text/css; charset=utf-8", body: await text("style.css") }],
     ["/icon.svg", { type: "image/svg+xml", body: await text("icon.svg") }],
   ]);
-  for (const name of ["main", "app", "views", "tree"]) {
+  for (const name of ["main", "app", "views", "markdown", "tree"]) {
     files.set(`/${name}.js`, { type: JAVASCRIPT, body: await script(name, text) });
   }
   return files;

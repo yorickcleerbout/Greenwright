@@ -3,6 +3,7 @@
 // repository names and numbers, never from text.
 import type { IssueState, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
 import type { IssueDetailsView, IssueView, Overview } from "../source.js";
+import { markdown } from "./markdown.js";
 import { h, type Content, type Tree } from "./tree.js";
 
 const MINUTE = 60_000;
@@ -112,8 +113,26 @@ export interface PanelView {
 }
 
 /** The spec a run waits on or is built from, by its hash, when its panel shows it now: at the gate, or opened later. */
-export function specShown(_state: IssueState, _chosen: ReadonlyMap<number, boolean>): string | undefined {
-  return undefined;
+export function specShown(state: IssueState, chosen: ReadonlyMap<number, boolean>): string | undefined {
+  return state.kind === "awaiting-spec-approval" || chosen.get(APPROVAL) === true ? specOf(state) : undefined;
+}
+
+/** The hash of the spec in a run's state; a failed run has that of the stage it failed in. */
+function specOf(state: IssueState): string | undefined {
+  const at = state.kind === "failed" ? state.from : state;
+  return "specHash" in at ? at.specHash : undefined;
+}
+
+/** The spec and the plan to read, or what there is to say while they are not there. */
+function docOf(specHash: string, { spec }: PanelView): Content[] {
+  if (spec !== undefined && "problem" in spec) {
+    return [
+      h("p", { class: "problem", role: "alert" }, "The spec cannot be shown here: ", spec.problem, "."),
+      row(h("button", { class: "quiet", type: "button", "data-key": "again-spec" }, "Try again")),
+    ];
+  }
+  if (spec === undefined || spec.specHash !== specHash) return [h("p", { class: "empty" }, "Reading the spec from GitHub…")];
+  return [h("div", { class: "doc" }, ...markdown(spec.spec)), h("div", { class: "doc" }, ...markdown(spec.plan))];
 }
 
 /** The place on the panel of a stage that has output. */
@@ -330,9 +349,15 @@ function stagesOf(run: IssueDetailsView, nowMs: number, view: PanelView): Tree[]
     const took = index > at ? undefined : timeIn(history, index, nowMs);
     const note = here ? hereNote(run) : index < at ? doneNote(history, index) : undefined;
     const said = view.stages.has(index);
+    // Behind an approval that was given: what was approved.
+    const approved = index === APPROVAL && index < at ? specOf(state) : undefined;
     // Not where a person is asked something: that is what they should see there.
-    const open = said && (view.chosen.get(index) ?? (here && (toneOf(state) === "" || toneOf(state) === "bad")));
-    const body = [...(here ? bodyOf(run, view) : []), ...(open ? logOf(index, here && run.working) : [])];
+    const open = (said || approved !== undefined) && (view.chosen.get(index) ?? (said && here && (toneOf(state) === "" || toneOf(state) === "bad")));
+    const body = [
+      ...(here ? bodyOf(run, view) : []),
+      ...(open && said ? logOf(index, here && run.working) : []),
+      ...(open && approved !== undefined ? docOf(approved, view) : []),
+    ];
     const bar = [
       h("span", { class: "mark" }, here && run.working ? h("span", { class: "spin" }) : markOf(place, gate)),
       h("span", { class: "label" }, h("span", { class: "stage-name" }, name), note === undefined ? undefined : h("span", { class: "note" }, note)),
@@ -341,7 +366,7 @@ function stagesOf(run: IssueDetailsView, nowMs: number, view: PanelView): Tree[]
     return h(
       "li",
       { class: `stage ${place}${gate ? " gate" : ""}` },
-      said
+      said || approved !== undefined
         ? h("button", { class: "bar", type: "button", "aria-expanded": String(open), "data-key": `stage-${index}` }, ...bar, h("span", { class: "chevron" }))
         : h("div", { class: "bar" }, ...bar),
       body.length === 0 ? undefined : h("div", { class: "body" }, ...body),
@@ -406,15 +431,15 @@ function bodyOf(run: IssueView, view: PanelView): Content[] {
         state.questions === undefined ? undefined : h("ul", {}, ...state.questions.map((question) => h("li", {}, question))),
         issue("Answer on GitHub"),
       );
-    case "awaiting-spec-approval":
+    case "awaiting-spec-approval": {
+      const { spec } = view;
+      const read = spec !== undefined && "spec" in spec && spec.specHash === state.specHash;
+      const unreadable = spec !== undefined && "problem" in spec;
+      // Nobody approves what they could not read; when only the page cannot show it, GitHub can.
+      const asking = read || unreadable ? view : { ...view, sending: true };
       return ask(
-        h(
-          "p",
-          {},
-          "The spec and plan (",
-          h("code", {}, state.specHash.slice(0, SHOWN_HASH_LENGTH)),
-          ") are in a comment on the issue. Nothing is built until you approve.",
-        ),
+        ...docOf(state.specHash, view),
+        h("p", {}, "This is spec ", h("code", {}, state.specHash.slice(0, SHOWN_HASH_LENGTH)), ". Nothing is built until you approve."),
         ...(view.open === "revise"
           ? [
               h("textarea", { "aria-label": "What should change", rows: "5", maxlength: MAX_NOTES, "data-key": "notes" }),
@@ -422,12 +447,13 @@ function bodyOf(run: IssueView, view: PanelView): Content[] {
             ]
           : [
               row(
-                h("a", { class: "button other", href: issueAddress(run) }, "Read the spec on GitHub"),
-                action("act-approve", "Approve this spec", view),
-                action("open-revise", "Ask for changes", view, "button other"),
+                ...(unreadable ? [h("a", { class: "button other", href: issueAddress(run) }, "Read the spec on GitHub")] : []),
+                action("act-approve", "Approve this spec", asking),
+                action("open-revise", "Ask for changes", asking, "button other"),
               ),
             ]),
       );
+    }
     case "awaiting-pr-approval":
       return ask(
         h("p", {}, "Greenwright's reviewers passed it. Greenwright never merges: that is yours to do."),
