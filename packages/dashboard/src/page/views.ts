@@ -1,7 +1,7 @@
 // What each part of the page says (ADR-0024), as descriptions for render.
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
-import type { IssueState, StateChange } from "@greenwright/core";
+import type { IssueState, KeptOutputLine, OutputStage, StateChange } from "@greenwright/core";
 import type { IssueDetailsView, IssueView, Overview } from "../source.js";
 import { h, type Content, type Tree } from "./tree.js";
 
@@ -96,8 +96,24 @@ export function list(overview: Overview, repo?: string): Content[] {
   ];
 }
 
-/** One run, stage by stage. */
-export function runPanel(run: IssueDetailsView, nowMs: number): Content[] {
+/** Which stages have output to show, and which of them a person opened or closed; the others follow the run. */
+export interface PanelOutput {
+  readonly stages: ReadonlySet<number>;
+  readonly chosen: ReadonlyMap<number, boolean>;
+}
+
+/** The place on the panel of a stage that has output. */
+export function stageOfOutput(_stage: OutputStage): number {
+  return -1;
+}
+
+/** A line of a stage's output. */
+export function outputLine(_line: KeptOutputLine): Tree {
+  return h("span");
+}
+
+/** One run, stage by stage. A stage's output is an empty `pre` here, which the page fills as it comes. */
+export function runPanel(run: IssueDetailsView, nowMs: number, _output?: PanelOutput): Content[] {
   const { usage, history } = run;
   return [
     h(
