@@ -4,6 +4,11 @@
 
 export class FakeNode {
   children: FakeNode[] = [];
+  scrollTop = 0;
+  inert = false;
+  /** A select's choice. */
+  value = "";
+  private readonly listeners = new Map<string, () => void>();
   readonly attributes = new Map<string, string>();
   constructor(
     readonly tag: string,
@@ -22,6 +27,13 @@ export class FakeNode {
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
   }
+  addEventListener(name: string, listener: () => void): void {
+    this.listeners.set(name, listener);
+  }
+  /** What a person does to it: "click", or "change" after choosing. */
+  fire(name: string): void {
+    this.listeners.get(name)?.();
+  }
   focus(): void {
     if (this.page !== undefined) this.page.activeElement = this;
   }
@@ -37,6 +49,7 @@ export class FakeNode {
 export class FakeDocument {
   title = "";
   hidden = false;
+  readonly documentElement = new FakeNode("html");
   activeElement: FakeNode | null = null;
   readonly byId = new Map<string, FakeNode>();
   createElement(tag: string): FakeNode {
