@@ -124,6 +124,76 @@ describe("agentLoop", () => {
   });
 });
 
+describe("the steps agentLoop reports while it works (ADR-0024)", () => {
+  const call = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
+
+  it("are each tool it ran, with what it was about and whether it was refused, and what the model said on the way, never its reasoning", async () => {
+    const proxy = fakeFetch([
+      {
+        status: 200,
+        body: message("tool_use", [
+          { type: "thinking", thinking: "secret reasoning", signature: "sig" },
+          { type: "text", text: "Let me look at the package first." },
+          call("1", "list_files", {}),
+          call("2", "read_file", { path: "package.json", start_line: 1 }),
+          call("3", "search", { text: "shop", path: "src" }),
+          call("4", "read_file", { path: "../secret" }),
+        ]),
+      },
+      {
+        status: 200,
+        body: message("tool_use", [
+          call("5", "write_file", { path: "src/new.js", content: "export const secretContent = 1;" }),
+          call("6", "edit_file", { path: "package.json", old_text: "shop", new_text: "store" }),
+          call("7", "delete_file", { path: "src/new.js" }),
+          call("8", "no_such_tool", { path: "x" }),
+        ]),
+      },
+      { status: 200, body: message("end_turn", [{ type: "text", text: '{"message":"feat: x"}' }]) },
+    ]);
+    const steps: unknown[] = [];
+    await agentLoop({
+      input: { token: TOKEN, request: REQUEST, tools: "build" },
+      modelUrl: MODEL_URL,
+      root,
+      fetchImpl: proxy.fetchImpl,
+      report: (step: unknown) => steps.push(step),
+    });
+    expect(steps).toEqual([
+      { tool: "say", text: "Let me look at the package first." },
+      { tool: "list_files", text: "" },
+      { tool: "read_file", text: "package.json" },
+      { tool: "search", text: '"shop" in src', refused: true },
+      { tool: "read_file", text: "../secret", refused: true },
+      { tool: "write_file", text: "src/new.js" },
+      { tool: "edit_file", text: "package.json" },
+      { tool: "delete_file", text: "src/new.js" },
+      { tool: "no_such_tool", text: "x", refused: true },
+    ]);
+    expect(JSON.stringify(steps)).not.toMatch(/reasoning|secretContent/);
+  });
+
+  it("are cut to a line's length, and a report that fails never stops the work", async () => {
+    const proxy = fakeFetch([
+      { status: 200, body: message("tool_use", [{ type: "text", text: "x".repeat(5_000) }, call("1", "read_file", { path: "p".repeat(5_000) })]) },
+      { status: 200, body: FINAL },
+    ]);
+    const lengths: number[] = [];
+    const done = await agentLoop({
+      input: { token: TOKEN, request: REQUEST },
+      modelUrl: MODEL_URL,
+      root,
+      fetchImpl: proxy.fetchImpl,
+      report: (step: { text: string }) => {
+        lengths.push(step.text.length);
+        throw new Error("the pipe is closed");
+      },
+    });
+    expect(lengths).toEqual([500, 500]);
+    expect(done).toEqual({ status: 200, body: FINAL, turns: 2 });
+  });
+});
+
 describe("agentLoop when the model answers with more than the JSON object", () => {
   const PROSE = message("end_turn", [{ type: "text", text: 'I wrote the test. Here is my answer: {"title":"Discount codes"}' }]);
   const FENCED = message("end_turn", [{ type: "text", text: '```json\n{"title":"Discount codes"}\n```' }]);
@@ -231,12 +301,16 @@ describe("the agent loop as a program in the sandbox", () => {
     });
     let stdout = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
     child.stdin.end(agentLoopInput({ token: TOKEN, request: REQUEST }));
     const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
 
     expect(code).toBe(0);
     expect(stdout).toMatch(/^\{.*\}$/);
     expect(JSON.parse(stdout)).toEqual({ status: 200, body: FINAL, turns: 2 });
+    // Its steps, one line of JSON each, apart from the answer.
+    expect(stderr).toBe('{"tool":"read_file","text":"package.json"}\n{"tool":"read_file","text":"../secret","refused":true}\n');
     expect(received[1]).toContain('1\\t{ \\"name\\": \\"shop\\" }');
   });
 });

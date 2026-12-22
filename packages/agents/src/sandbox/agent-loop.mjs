@@ -142,6 +142,11 @@ export function createChanges() {
 
 /** @typedef {{ isError: boolean; text: string }} ToolAnswer */
 /** @typedef {{ readLeft: number }} ReadBudget */
+/**
+ * A step of the loop: a tool it ran (with what it was about, and whether it
+ * was refused), or something the model said ("say") before going on.
+ * @typedef {{ tool: string; text: string; refused?: true }} Step
+ */
 
 /** A problem the model is told about; never a crash. */
 class ToolError extends Error {}
@@ -764,7 +769,10 @@ function markLast(content) {
  * the input) also has the writing tools, and its final message comes with
  * the files it changed. Never throws.
  *
- * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch }} options
+ * While it works, it tells `report` each step it takes, for the person who
+ * watches: a tool it ran, or what the model said along the way.
+ *
+ * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch; report?: (step: Step) => void }} options
  * @returns {Promise<Record<string, unknown>>}
  */
 export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
