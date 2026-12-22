@@ -37,6 +37,8 @@ Configs are strict: a key Greenwright does not know is an error, never ignored. 
 
 `~/.greenwright/state.db` is upgraded automatically when a newer Greenwright first opens it. Before an upgrade, Greenwright keeps a private copy of the store as it was, next to it as `state.db.layout-<n>.backup`, so you can go back to the version you had with the store it used. An older Greenwright refuses a store that a newer one has upgraded, rather than misread it.
 
+The layouts so far: 1.3 has layout 5, and 1.4 has layout 7.
+
 The store holds nothing a run depends on that GitHub does not: deleting it is always safe. Each issue's status comment keeps a record of where the issue is, its comment cursor and what it has spent, and Greenwright restores the issue from it, without running any agent again. What is lost is history, which the dashboard shows (since 1.4): when an issue was picked up, and the changes of its state until then.
 
 ## Not covered
@@ -46,7 +48,7 @@ The store holds nothing a run depends on that GitHub does not: deleting it is al
 - **The sandbox's inside:** the agent loop, the proxies' scripts, and how they talk to each other.
 - **The layout of the store**, beyond the promise above.
 - **What is in `~/.greenwright/output`:** the output of the last runs, for the dashboard. Delete it whenever you like, while Greenwright is stopped.
-- **The dashboard's pages and its JSON API.** The API is for its own page; scripts should use the command line and the labels.
+- **[The dashboard](dashboard.md)'s pages and its JSON API.** The API is for its own page; scripts should use the command line and the labels.
 - **Experimental features**, which the release notes and the docs mark as such.
 
 ## Supported platforms

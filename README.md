@@ -26,6 +26,15 @@ It runs on your own machine, with your own API key, and is built so that a hosti
 - **Two opt-ins per repository:** the machine lists it, and a maintainer merges its `.greenwright/config.yml`. A repository can make every limit stricter, never looser.
 - **Humans hold the gates:** only someone with triage access can start a run, only someone with write access can approve a spec (by its hash), and only a human merges.
 
+Since 1.4 you follow and steer it all from **a dashboard on your own machine**: every run on a board, what each agent does as it does it, and the specs that wait for you, to read and approve there.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-board-dark.png">
+    <img src="docs/images/dashboard-board-light.png" alt="Greenwright's dashboard: runs in the columns Plan, Approve, Build, Merge and Done">
+  </picture>
+</p>
+
 The full design is in [ARCHITECTURE.md](ARCHITECTURE.md), the reasoning behind it in [docs/adr](docs/adr), the threats it answers in [docs/threat-model.md](docs/threat-model.md), and why its defences hold in the [assurance case](docs/assurance-case.md).
 
 > **Status: 1.x.** Everything below works and is tested on Linux, macOS and Windows. Greenwright speaks to Anthropic's models and works on Node.js repositories today; other providers and ecosystems come later. [What stays stable](docs/compatibility.md) only changes in a major release.
@@ -68,7 +77,7 @@ The issue now carries the label `wright:awaiting-spec-approval`, and two comment
 >
 > AI models used for this issue so far: 2,000 of 1,000,000 tokens, $0.02 of $5.00.
 
-A maintainer, `wanda`, reads the spec and adds the `wright:approve` label. It approves the spec as it was when she added it, and nothing written later. On the next poll Greenwright removes the label and builds:
+A maintainer, `wanda`, reads the spec and adds the `wright:approve` label (or reads and approves it on [the dashboard](docs/dashboard.md)). It approves the spec as it was when she added it, and nothing written later. On the next poll Greenwright removes the label and builds:
 
 ```text
 [acme/shop]   #7: wright:approve from wanda carried out [build]
@@ -93,7 +102,7 @@ A maintainer, `wanda`, reads the spec and adds the `wright:approve` label. It ap
 
 Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge, and the issue's label is `wright:awaiting-approval`. Within a few polls of the merge, Greenwright marks the run as finished and takes its state label off; closing the pull request without merging it cancels the run.
 
-If anything goes wrong on the way (the existing tests fail, the budget runs out, a reviewer keeps finding problems), the issue stops with the reason in its status comment and the label `wright:blocked` or `wright:failed`, and the `wright:retry` label resumes it where it stopped.
+If anything goes wrong on the way (the existing tests fail, the budget runs out, a reviewer keeps finding problems), the issue stops with the reason in its status comment and the label `wright:blocked` or `wright:failed`, and the `wright:retry` label, or *Retry* on the dashboard, resumes it where it stopped.
 
 ## Get started
 
@@ -105,10 +114,11 @@ greenwright init --user <your-github-login>   # creates your own GitHub App
 greenwright repo add <owner/name>             # proposes .greenwright/config.yml in a PR
 greenwright doctor                            # checks the whole setup
 greenwright start                             # works on labelled issues in every listed repository
+greenwright dashboard                         # prints the address of its dashboard, to follow and steer the runs
 greenwright service install                   # keeps it running, as a service of this system
 ```
 
-You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain. [Running as a service](docs/running-as-a-service.md) covers systemd, launchd and Task Scheduler.
+You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a low spending limit) and a repository you maintain. [Running as a service](docs/running-as-a-service.md) covers systemd, launchd and Task Scheduler, and [The dashboard](docs/dashboard.md) what the page shows and does.
 
 ## Commands
 
@@ -118,7 +128,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright check [--repo <owner/name>]` | Checks the App on GitHub, and that it can act on a repository |
 | `greenwright repo add <owner/name>` | Checks a repository's config, or proposes one in a pull request, and lists the repository on this machine |
 | `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `start` and `watch` no longer work on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
-| `greenwright dashboard` | Since 1.4. Prints the address of the dashboard `start` serves on this machine |
+| `greenwright dashboard` | Since 1.4. Prints the address of [the dashboard](docs/dashboard.md) `start` serves on this machine, with its token |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
 | `greenwright start [--label <name>] [--interval <seconds>] [--log <file>]` | Since 1.3. Works on the issues that carry the label (default `wright`, every 60 seconds) in every repository the host config lists, in one process; a repository added or removed while it runs is followed. `--log` also keeps every line, with its time, in a file |
 | `greenwright service install [--dry-run] [--label <name>] [--interval <seconds>]` | Since 1.3. Runs `greenwright start` as a service of this system, as you: a systemd user unit, a launch agent or a scheduled task, logging to `~/.greenwright/logs/greenwright.log`. `--dry-run` shows what it would write and run |
@@ -128,7 +138,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright --version` | Prints the version, for a bug report |
 | `--no-color` (with any command) | Prints without colours. Colours are only used in a terminal that shows them, never in a pipe, a file, a service's log or `--log`, and never with `NO_COLOR` set |
 
-On an issue, people with write access steer a run with labels (since 1.3). Greenwright checks who added each one, carries it out once, removes it, and says what it did in the status comment:
+The operator of the machine steers a run from [the dashboard](docs/dashboard.md) (since 1.4). On an issue, people with write access do it with labels (since 1.3). Greenwright checks who added each one, carries it out once, removes it, and says what it did in the status comment:
 
 | Label | Effect |
 |---|---|
