@@ -25,6 +25,7 @@ import {
   type IssueKey,
   type IssueState,
   type RunAction,
+  type SpecText,
   type StepOptions,
   type Store,
   type StoreResult,
@@ -68,7 +69,9 @@ import {
 import type { Limits, MergeResult } from "@greenwright/policy";
 import { runProcess } from "@greenwright/sandbox";
 import { plainMarkdown, type IntakeIssue } from "@greenwright/agents";
+import { hashOfSpec } from "./approved-build.js";
 import { compareIssues } from "./changes.js";
+import { readSpecComment as parseSpecComment } from "./spec-comment.js";
 import { createBaselineAgent } from "./baseline-agent.js";
 import { createBuildAgent } from "./build-agent.js";
 import { createReviewAgent } from "./review-agent.js";
@@ -142,6 +145,11 @@ export interface RepoWatcher {
    * issue's new state, or why nothing was done.
    */
   act(number: number, action: RunAction, host: string): StoreResult<IssueState>;
+  /**
+   * The spec and plan the issue waits on or is built from, read from its spec
+   * comment and proved by the hash in its state; undefined while it has none.
+   */
+  readSpec(number: number): Promise<StoreResult<SpecText | undefined>>;
   /** Waits `ms` with `sleep`, or until an action makes a poll due. */
   pause(sleep: WatchDeps["sleep"], ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -185,6 +193,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const pullProblems = new Map<number, string>();
   // The issues whose pull request ended their run, until GitHub shows it.
   const ended = new Set<number>();
+  // The spec read for each issue, for the dashboard.
+  const specs = new Map<number, SpecText>();
   // The issues whose agents work now, and how to stop them.
   const atWork = new Map<number, AbortController>();
   // Whether something was asked on the dashboard since the last poll began, and what ends the wait for the next one.
@@ -210,10 +220,43 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     reloadConfig,
     checkPulls,
     act,
+    readSpec,
     async pause(sleep, ms, signal) {
       await sleep(ms, AbortSignal.any([signal, due.signal]));
     },
   };
+
+  /** The spec in the issue's state, read back from GitHub; what was read once stands, since its hash names it. */
+  async function readSpec(number: number): Promise<StoreResult<SpecText | undefined>> {
+    const stored = store.get({ repo: fullName, number });
+    if (!stored.ok) {
+      return stored;
+    }
+    const kept = stored.value?.state;
+    const state = kept?.kind === "failed" ? kept.from : kept;
+    if (state === undefined || !("specHash" in state)) {
+      return { ok: true, value: undefined };
+    }
+    const { specHash } = state;
+    const known = specs.get(number);
+    if (known?.specHash === specHash) {
+      return { ok: true, value: known };
+    }
+    const comment = await readSpecComment(number);
+    if (!comment.ok) {
+      return comment;
+    }
+    if (comment.value === undefined) {
+      return { ok: false, error: "the spec comment is not on the issue any more: ask for changes to get a new one" };
+    }
+    const files = parseSpecComment(comment.value);
+    if (files === undefined || hashOfSpec(files) !== specHash) {
+      return { ok: false, error: "the spec comment on GitHub was changed by hand, so it is not the spec that waits: ask for changes to get a new one" };
+    }
+    const read = { specHash, ...files };
+    specs.set(number, read);
+    return { ok: true, value: read };
+  }
 
   /**
    * An action from the dashboard. Whoever can use that holds this machine's

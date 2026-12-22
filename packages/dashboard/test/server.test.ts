@@ -25,6 +25,7 @@ async function start(source: Partial<DashboardSource> = {}): Promise<DashboardSe
         asked.push(`${repo}#${number} after ${after}`),
         { ok: true, value: number === 7 ? { lines: [], last: after } : undefined }
       ),
+      spec: async (repo, number) => (asked.push(`${repo}#${number} spec`), { ok: true, value: number === 7 ? { spec: "# A" } : undefined }),
       act: (repo, number, action) => (
         asked.push(`${repo}#${number} ${JSON.stringify(action)}`),
         number === 7 ? { ok: true, value: { kind: "cancelled" } } : { ok: false, error: "the run is over already" }
@@ -143,6 +144,16 @@ describe("the dashboard's server (ADR-0024)", () => {
     expect(asked).toHaveLength(3);
   });
 
+  it("gives the spec of a run, to whoever has the token, and says when it has none or cannot be read", async () => {
+    const { port, asked } = await start();
+    expect(await ask(port, "/api/issues/acme/shop/7/spec")).toMatchObject({ status: 401 });
+    expect(asked).toEqual([]);
+    expect(await ask(port, "/api/issues/acme/shop/7/spec", BEARER)).toMatchObject({ status: 200, body: '{"spec":"# A"}' });
+    expect(await ask(port, "/api/issues/acme/shop/8/spec", BEARER)).toMatchObject({ status: 404 });
+    const failing = await start({ spec: async () => ({ ok: false, error: "GitHub does not answer" }) });
+    expect(await ask(failing.port, "/api/issues/acme/shop/7/spec", BEARER)).toMatchObject({ status: 500, body: '{"error":"GitHub does not answer"}' });
+  });
+
   describe("an action", () => {
     const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
     const PATH = "/api/issues/acme/shop/7/actions";
@@ -237,7 +248,7 @@ describe("the dashboard's server (ADR-0024)", () => {
         for (const match of file.body.matchAll(/from "([^"]+)"/g)) waiting.push(new URL(match[1] ?? "", `http://x${path}`).pathname);
       }
     }
-    expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/style.css", "/tree.js", "/views.js"]);
+    expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/markdown.js", "/style.css", "/tree.js", "/views.js"]);
     expect(asked).toEqual([]);
 
     expect(await ask(port, "/", { host: `evil.example:${port}` })).toMatchObject({ status: 403 });
@@ -277,6 +288,7 @@ describe("the dashboard's server (ADR-0024)", () => {
         issue: () => ({ ok: true as const, value: {} }),
         output: () => ({ ok: true as const, value: {} }),
         act: () => ({ ok: true as const, value: {} }),
+        spec: async () => ({ ok: true as const, value: {} }),
       },
     };
     expect(await startDashboardServer(options)).toEqual({ ok: false, error: `port ${first.port} of this machine is in use by another program` });

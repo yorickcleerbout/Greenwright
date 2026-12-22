@@ -1,5 +1,6 @@
 // Steering a run from the dashboard (ADR-0024): what a person clicks there
 // reaches the run through the watcher, and shows on GitHub.
+import { createHash } from "node:crypto";
 import type { IssueState, RunAction } from "@greenwright/core";
 import type { RunProcess } from "@greenwright/sandbox";
 import { afterEach, describe, expect, it } from "vitest";
@@ -27,6 +28,44 @@ const hashOf = async (run: Replay): Promise<string> => {
   const state: IssueState | undefined = issue?.state;
   return state !== undefined && "specHash" in state ? state.specHash : "";
 };
+
+describe("the spec on the dashboard", () => {
+  it("is the one the run waits on, or is built from, proved by its hash, and read from GitHub once", async () => {
+    const { run, watcher, act } = await start();
+    expect(await watcher.readSpec(7)).toEqual({ ok: true, value: undefined });
+    await watcher.poll();
+    const specHash = await hashOf(run);
+    const read = await watcher.readSpec(7);
+    expect(read).toMatchObject({ ok: true, value: { specHash, spec: expect.stringMatching(/^# Discount codes\n/), plan: expect.stringMatching(/^# Plan\n/) } });
+    const { spec, plan } = (read.ok ? read.value : undefined) ?? { spec: "", plan: "" };
+    expect(
+      createHash("sha256")
+        .update(spec + plan)
+        .digest("hex"),
+    ).toBe(specHash);
+    // Changed on GitHub since: what was read stands, since the hash still names it.
+    const comment = run.github.issues.get(7)?.comments.find(({ body }) => body.includes("#### SPEC.md"));
+    if (comment !== undefined) comment.body = comment.body.replace("Customers cannot", "Customers can");
+    expect(await watcher.readSpec(7)).toEqual(read);
+    act({ kind: "approve", specHash });
+    expect(await watcher.readSpec(7)).toEqual(read);
+    act({ kind: "cancel" });
+    expect(await watcher.readSpec(7)).toEqual({ ok: true, value: undefined });
+  });
+
+  it("is refused when the comment on GitHub is not the spec that waits, or is gone", async () => {
+    const { run, watcher } = await start();
+    await watcher.poll();
+    const issue = run.github.issues.get(7);
+    const comment = issue?.comments.find(({ body }) => body.includes("#### SPEC.md"));
+    if (comment !== undefined) comment.body = comment.body.replace("Customers cannot", "Customers can");
+    const refused = { ok: false, error: "the spec comment on GitHub was changed by hand, so it is not the spec that waits: ask for changes to get a new one" };
+    expect(await watcher.readSpec(7)).toEqual(refused);
+    if (comment !== undefined) comment.body = "gone";
+    issue?.comments.splice(0, issue.comments.length);
+    expect(await watcher.readSpec(7)).toEqual({ ok: false, error: "the spec comment is not on the issue any more: ask for changes to get a new one" });
+  });
+});
 
 describe("an action from the dashboard", () => {
   it("approves the spec the page showed: the next poll is due at once and builds it, and the status says who let it through", async () => {

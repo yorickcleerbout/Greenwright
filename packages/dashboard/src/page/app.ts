@@ -3,10 +3,10 @@
 // anywhere; it is taken out of the address at once, so it is not left in the
 // history or in a screenshot, and kept for this tab alone (sessionStorage).
 // The view and the theme are the person's own, kept for the next time.
-import type { KeptOutputLine, OutputPart, RunAction } from "@greenwright/core";
+import type { KeptOutputLine, OutputPart, RunAction, SpecText } from "@greenwright/core";
 import type { IssueDetailsView, Overview } from "../source.js";
 import { h, render, type Content } from "./tree.js";
-import { board, facts, list, notices, outputLine, problemPanel, runPanel, stageOf, stageOfOutput, staleNote, tokenPage } from "./views.js";
+import { board, facts, list, notices, outputLine, problemPanel, runPanel, specShown, stageOf, stageOfOutput, staleNote, tokenPage } from "./views.js";
 
 /** How often the page asks again, while it can be seen. */
 export const REFRESH_MS = 5_000;
@@ -37,6 +37,8 @@ interface Said {
   readonly chosen: Map<number, boolean>;
   /** Where a person left each log they scrolled away from its end. */
   readonly scrolled: Map<string, number>;
+  /** The spec that was asked for, by its hash, and what came: the text, why there is none, or nothing yet. */
+  spec: { readonly hash: string; readonly came: SpecText | { readonly problem: string } | undefined } | undefined;
   /** What a person is asking of it, and the notes they wrote for that so far. */
   open: "revise" | "cancel" | undefined;
   notes: string;
@@ -139,6 +141,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
               last: 0,
               chosen: new Map(),
               scrolled: new Map(),
+              spec: undefined,
               open: undefined,
               notes: "",
               sending: false,
@@ -250,7 +253,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     const run = said;
     if (run?.details === undefined) return;
     const stages = new Set(run.lines.map(({ stage }) => stageOfOutput(stage)));
-    if (show(panel, runPanel(run.details, Date.now(), { stages, ...run }))) {
+    if (show(panel, runPanel(run.details, Date.now(), { ...run, stages, spec: run.spec?.came }))) {
       for (const button of panel.querySelectorAll("button")) button.addEventListener("click", () => press(run, button));
       for (const log of panel.querySelectorAll("pre")) {
         log.addEventListener("scroll", () => {
@@ -262,6 +265,26 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
       for (const field of panel.querySelectorAll("textarea")) field.addEventListener("input", () => (run.notes = field.value));
     }
     for (const log of panel.querySelectorAll("pre")) fill(run, log);
+    void readSpec(run);
+  }
+
+  /** Reads the spec the panel shows now, unless it was asked for already: it comes from GitHub, and its hash says it cannot change. */
+  async function readSpec(run: Said): Promise<void> {
+    const hash = run.details === undefined ? undefined : specShown(run.details.state, run.chosen);
+    const token = window.sessionStorage.getItem(TOKEN_KEY);
+    if (hash === undefined || token === null || run.spec?.hash === hash) return;
+    run.spec = { hash, came: undefined };
+    let came: SpecText | { readonly problem: string };
+    try {
+      const answer = await ask(`/api/issues/${run.run}/spec`, token);
+      came = answer.status === 200 ? (answer.body as SpecText) : { problem: problemOf(answer) };
+    } catch {
+      came = { problem: "Greenwright did not answer" };
+    }
+    // Closed, or revised, in the meantime: this is not what the panel shows any more.
+    if (said !== run || run.spec.hash !== hash) return;
+    run.spec = { hash, came };
+    showRun();
   }
 
   /** Adds to `log` the lines it does not have, and nothing else: a selection in it stays, and so does the place a person reads. */
@@ -311,6 +334,9 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
         return;
       case "close":
         run.open = undefined;
+        break;
+      case "again-spec":
+        run.spec = undefined;
         break;
       default:
         // A stage's bar opens or closes its output; "Follow again" goes to the end.

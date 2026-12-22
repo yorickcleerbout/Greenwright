@@ -28,4 +28,4 @@ export type { IssueLimits, ModelAgent, RunAccess, RunBroker, RunBudget } from ".
 export { BUDGET_WARNING_SHARE, budgetWarning } from "./budget-warning.js";
 export { decodeIssueRecord, encodeIssueRecord } from "./issue-record.js";
 export { OUTPUT_KINDS, OUTPUT_STAGES } from "./output.js";
-export type { KeptOutputLine, OutputKind, OutputLine, OutputPart, OutputStage } from "./output.js";
+export type { KeptOutputLine, OutputKind, OutputLine, OutputPart, OutputStage, SpecText } from "./output.js";

@@ -23,6 +23,8 @@ export interface DashboardSource {
   issue(repo: string, number: number): StoreResult<unknown>;
   /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */
   output(repo: string, number: number, after: number): StoreResult<unknown>;
+  /** The spec and plan an issue's run waits on or is built from, or undefined when it has none. */
+  spec(repo: string, number: number): Promise<StoreResult<unknown>>;
   /** Carries out what a person asked for an issue's run; why not, in words for them, when it cannot be done. */
   act(repo: string, number: number, action: RunAction): StoreResult<unknown>;
 }
@@ -55,7 +57,7 @@ const HEADERS = {
 } as const;
 
 /** /api/issues/<owner>/<name>/<number>, in the characters GitHub allows. */
-const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output|\/actions)?$/;
+const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output|\/spec|\/actions)?$/;
 /** A line's place in a run's output. */
 const PLACE = /^[0-9]{1,15}$/;
 
@@ -170,6 +172,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     const [, repo = "", number, part] = issue;
     if (part === undefined) {
       return found(source.issue(repo, Number(number)));
+    }
+    if (part === "/spec") {
+      return found(await source.spec(repo, Number(number)));
     }
     if (acts) {
       if (request.headers["content-type"] !== "application/json") {
