@@ -159,6 +159,27 @@ export async function findIssuePull(
   return found.ok ? { ok: true, value: found.value === undefined ? undefined : { number: found.value.number, url: found.value.html_url } } : found;
 }
 
+/** How the issue's pull request stands: still open, merged, or closed without merging. */
+export interface PullOutcome {
+  readonly number: number;
+  readonly outcome: "open" | "merged" | "closed";
+}
+
+/**
+ * How the pull request from the issue's branch stands, or undefined when
+ * there never was one. An open one counts before any other; otherwise the
+ * newest does, since a build that starts over leaves its old pull request
+ * closed. The token needs pull_requests: read. Never throws.
+ */
+export async function readPullOutcome(
+  _token: string,
+  _repo: RepoRef,
+  _issue: number,
+  _fetchImpl: typeof fetch = fetch,
+): Promise<Result<PullOutcome | undefined>> {
+  return { ok: false, error: "not implemented" };
+}
+
 /** The open pull request from the issue's branch, as GitHub lists it. */
 async function openPullFrom(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch): Promise<Result<z.infer<typeof Pull> | undefined>> {
   const open = await callGitHub(fetchImpl, {
