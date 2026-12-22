@@ -2,7 +2,7 @@
 // limit, and cleanup that always happens.
 import { containerArgs, type SandboxRequest } from "./container-args.js";
 import { sharedPath } from "./host-paths.js";
-import type { ProcessResult, RunProcess } from "./process.js";
+import type { ProcessOptions, ProcessResult, RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
 
 /** How a sandbox run ended, or why it could not start. */
@@ -26,7 +26,7 @@ export async function runSandbox(
   runtime: Runtime,
   request: SandboxRequest,
   run: RunProcess,
-  options: { readonly timeoutMs: number; readonly sleep?: (ms: number) => Promise<void> },
+  options: { readonly timeoutMs: number; readonly sleep?: (ms: number) => Promise<void>; readonly onLine?: ProcessOptions["onLine"] },
 ): Promise<SandboxOutcome> {
   // The checkout, the dependencies and the outputs as the runtime sees them: on Windows,
   // through Podman's machine (ADR-0015). Translated paths are checked again

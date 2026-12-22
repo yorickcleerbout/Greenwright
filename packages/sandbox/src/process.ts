@@ -28,6 +28,12 @@ export interface ProcessOptions {
    * arguments, another user on the machine cannot read it.
    */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * Told every line the program prints, as it prints it, without the line
+   * break; the lines past `maxOutputBytes` too. A line longer than 4,000
+   * characters comes in pieces.
+   */
+  readonly onLine?: (line: string, stream: "stdout" | "stderr") => void;
 }
 
 /** A program run, or why it could not be started. */

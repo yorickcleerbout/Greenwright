@@ -56,6 +56,43 @@ describe("runProcess", () => {
     expect(result.ok && result.value.stdout.length).toBe(1000);
   });
 
+  it("tells each line while the program still runs, whole characters and all, and what comes after the last line break", async () => {
+    const code = [
+      'process.stdout.write("one\\ntw");',
+      // An é cut in two by the pipe, a Windows line break, and an empty line.
+      "setTimeout(() => process.stdout.write(Buffer.from([0x6f, 0x20, 0xc3])), 50);",
+      "setTimeout(() => process.stdout.write(Buffer.from([0xa9, 0x0d, 0x0a, 0x0a])), 100);",
+      'setTimeout(() => { process.stderr.write("oops"); process.stdout.write("last"); }, 700);',
+    ].join("");
+    const lines: string[] = [];
+    let firstToldAtMs = Number.POSITIVE_INFINITY;
+    const onLine = (line: string, stream: string) => {
+      lines.push(`${stream}: ${line}`);
+      firstToldAtMs = Math.min(firstToldAtMs, Date.now());
+    };
+    const result = await runProcess(process.execPath, ["-e", code], { timeoutMs: 10_000, onLine });
+    const endedAtMs = Date.now();
+    expect(lines.filter((line) => line.startsWith("stdout"))).toEqual(["stdout: one", "stdout: two é", "stdout: ", "stdout: last"]);
+    expect(lines).toContain("stderr: oops");
+    // The program goes on for 700 ms after its first line.
+    expect(endedAtMs - firstToldAtMs).toBeGreaterThan(300);
+    expect(result).toMatchObject({ ok: true, value: { stdout: "one\ntwo é\r\n\nlast", stderr: "oops" } });
+  });
+
+  it("tells a line without end in pieces, keeps telling past the output limit, and goes on when the listener fails", async () => {
+    const lines: string[] = [];
+    const result = await runProcess(process.execPath, ["-e", 'process.stdout.write("x".repeat(9000) + "\\nend\\n")'], {
+      timeoutMs: 10_000,
+      maxOutputBytes: 100,
+      onLine: (line) => {
+        lines.push(line);
+        throw new Error("the listener failed");
+      },
+    });
+    expect(lines.map((line) => line.length)).toEqual([4000, 4000, 1000, 3]);
+    expect(result).toMatchObject({ ok: true, value: { exitCode: 0, truncated: true } });
+  });
+
   it("reports a program that does not exist, without throwing", async () => {
     await expect(runProcess("greenwright-no-such-program", [], { timeoutMs: 1000 })).resolves.toMatchObject({
       ok: false,
