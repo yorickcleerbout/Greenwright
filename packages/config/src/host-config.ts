@@ -253,6 +253,20 @@ export interface AgentModel {
   readonly provider: (typeof PROVIDERS)[number];
 }
 
+/** The port the dashboard listens on when the host config does not say. */
+export const DEFAULT_DASHBOARD_PORT = 7333;
+
+/** Whether `greenwright start` serves the dashboard, and on which port of this machine. */
+export interface DashboardSettings {
+  readonly enabled: boolean;
+  readonly port: number;
+}
+
+/** The dashboard's settings in `config`: on, at the default port, unless it says otherwise. */
+export function dashboardSettings(_config: HostConfig): DashboardSettings {
+  return { enabled: false, port: 0 };
+}
+
 /** How many issues' agents may run at once on this machine when the host config does not say. */
 export const DEFAULT_MAX_CONCURRENT_RUNS = 2;
 

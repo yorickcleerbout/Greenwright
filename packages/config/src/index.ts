@@ -8,18 +8,20 @@ export type { ConfigError, ConfigResult } from "./result.js";
 export { repoConfigToLayer } from "./repo-config-layer.js";
 export {
   AGENTS,
+  DEFAULT_DASHBOARD_PORT,
   DEFAULT_MAX_CONCURRENT_RUNS,
   HostConfigSchema,
   PROVIDERS,
   agentModel,
   agentsReady,
   appIssuer,
+  dashboardSettings,
   hostLimitsFor,
   maxConcurrentRuns,
   modelPricesFrom,
   parseHostConfig,
 } from "./host-config.js";
-export type { AgentModel, AgentName, HostConfig, ModelPriceTable } from "./host-config.js";
+export type { AgentModel, AgentName, DashboardSettings, HostConfig, ModelPriceTable } from "./host-config.js";
 export { resolveHomePath } from "./files.js";
 export {
   DEFAULT_HOST_CONFIG_PATH,
