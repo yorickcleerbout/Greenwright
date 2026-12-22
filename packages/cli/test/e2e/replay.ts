@@ -7,6 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import { openStore, type StateChange, type StoredIssue } from "@greenwright/core";
 import type { AdminClient } from "@greenwright/proxy";
 import type { RunningProxies } from "../../src/proxies.js";
 import { runWatch } from "../../src/watch.js";
@@ -62,6 +63,8 @@ export interface Replay {
   status(): string;
   /** The spec hash, as short as /wright approve takes it, from the status comment. */
   shownHash(): string;
+  /** What the store holds of the issue, and its history, while watch is not running. */
+  stored(): Promise<{ readonly issue: StoredIssue | undefined; readonly history: readonly StateChange[] }>;
   /** Deletes the store, as a user who lost ~/.greenwright/state.db would. */
   forgetStore(): Promise<void>;
   /** Runs watch until it has polled `polls` times; may be called again, as a restart. */
@@ -121,6 +124,15 @@ export async function replay(
         },
         { repo: { owner: "acme", name: "shop" }, label: "wright", intervalMs: 60_000 },
       );
+    },
+    stored: async () => {
+      const store = await openStore(join(home, ".greenwright", "state.db"));
+      if (!store.ok) throw new Error(store.error);
+      const key = { repo: "acme/shop", number: issue.number };
+      const found = store.value.get(key);
+      const history = store.value.history(key);
+      store.value.close();
+      return { issue: found.ok ? found.value : undefined, history: history.ok ? history.value : [] };
     },
     forgetStore: () => rm(join(home, ".greenwright", "state.db"), { force: true }),
     cleanUp: () => rm(home, { recursive: true, force: true }),

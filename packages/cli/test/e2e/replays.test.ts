@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { answers, builds } from "./fake-machine.js";
 import { GREEN_1, GREEN_2, PASS, PLAN, RED_1, RED_2, REFACTORED_2, goodRun, steps } from "./scripts.js";
-import { replay, type Replay } from "./replay.js";
+import { ISSUE_7, replay, type Replay } from "./replay.js";
 
 let current: Replay | undefined;
 afterEach(async () => {
@@ -99,6 +99,51 @@ describe("a lost store", () => {
     expect(tokensAfter).toBeGreaterThan(Number((costBefore ?? "0").replaceAll(",", "")));
     expect(run.status()).toMatch(/^### Greenwright: Waiting for pull request approval/);
     expect(run.machine.unscripted).toEqual([]);
+  });
+});
+
+describe("what the store keeps for the dashboard (ADR-0024)", () => {
+  /** A history as [to, source, actor]: the times are the clock's. */
+  const moves = (history: Awaited<ReturnType<Replay["stored"]>>["history"]) => history.map(({ to, source, actor }) => [to, source, actor]);
+
+  it("is the issue's title, its pull request, who moved it at each step, and when GitHub says it was merged", async () => {
+    const run = await start(goodRun());
+    run.github.labelBefore(2, 7, "wright:approve", "wanda");
+    await run.watch(2);
+    expect((await run.stored()).issue).toMatchObject({ title: "Discount codes", pull: 31, pickedUpAtMs: expect.any(Number) });
+
+    // Renamed on GitHub, then merged, while Greenwright is not running.
+    run.github.issues.set(7, { ...ISSUE_7, title: "Discount codes for members", comments: run.github.issues.get(7)?.comments ?? [] });
+    await run.watch(1);
+    expect((await run.stored()).issue).toMatchObject({ title: "Discount codes for members", pull: 31 });
+    run.github.mergePull(31);
+    await run.watch(1);
+
+    const { issue, history } = await run.stored();
+    expect(issue?.finishedAtMs).toBe(Date.parse(run.github.pulls[0]?.merged_at ?? ""));
+    expect(moves(history)).toEqual([
+      ["intake", "label", "tara"],
+      ["baseline", "greenwright", undefined],
+      ["spec-and-plan", "greenwright", undefined],
+      ["awaiting-spec-approval", "greenwright", undefined],
+      ["build", "label", "wanda"],
+      ["review", "greenwright", undefined],
+      ["awaiting-pr-approval", "greenwright", undefined],
+      ["merged", "pull-request", undefined],
+    ]);
+  });
+
+  it("names the person behind a command, and finds the title and pull request again after the store was lost", async () => {
+    const run = await start(goodRun());
+    await approveAndBuild(run);
+    expect(moves((await run.stored()).history)).toContainEqual(["build", "comment", "wanda"]);
+
+    await run.forgetStore();
+    await run.watch(1);
+    const { issue, history } = await run.stored();
+    expect(issue).toMatchObject({ title: "Discount codes", pull: 31 });
+    expect(issue).not.toHaveProperty("pickedUpAtMs");
+    expect(moves(history)).toEqual([["awaiting-pr-approval", "restored", undefined]]);
   });
 });
 

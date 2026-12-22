@@ -815,6 +815,11 @@ describe("runWatch", () => {
       expect(intake.asked).toEqual([7, 7]);
       expect(world.printed).toContain("  #7: dana answered: reading the issue again [intake]");
       expect(world.writes.some((write) => write.body.includes("- Which page?"))).toBe(true);
+      // The history says whose answer it was (ADR-0024).
+      const store = await openStore(join(home, ".greenwright", "state.db"));
+      const history = store.ok ? store.value.history({ repo: "acme/shop", number: 7 }) : store;
+      if (store.ok) store.value.close();
+      expect(history.ok && history.value.find((change) => change.from === "needs-info")).toMatchObject({ to: "intake", source: "comment", actor: "dana" });
       expect(world.writes.at(-1)?.body).toContain("/wright approve");
     });
 
