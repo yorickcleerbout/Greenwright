@@ -16,7 +16,8 @@ export type IssueState =
   | { readonly kind: "awaiting-pr-approval"; readonly specHash: string }
   | { readonly kind: "merged" }
   | { readonly kind: "failed"; readonly from: WorkingState; readonly reason: string }
-  | { readonly kind: "cancelled" };
+  /** By a maintainer; `closedPull` is the pull request they closed without merging, when that is how. */
+  | { readonly kind: "cancelled"; readonly closedPull?: number };
 
 /** A maintainer's /wright revise: what to change, and the spec it changes (by its hash). */
 export interface Revision {
@@ -45,6 +46,7 @@ export type IssueEvent =
   | { readonly type: "review.changes-requested" }
   | { readonly type: "base.conflicted" }
   | { readonly type: "pr.merged" }
+  | { readonly type: "pr.closed"; readonly pull: number }
   | { readonly type: "run.failed"; readonly reason: string };
 
 /** The new state, or why the event does not apply to the current state. */
