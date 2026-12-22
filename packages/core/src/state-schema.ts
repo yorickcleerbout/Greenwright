@@ -32,5 +32,5 @@ export const IssueStateSchema: z.ZodType<IssueState> = z.discriminatedUnion("kin
   z.strictObject({ kind: z.literal("awaiting-pr-approval"), specHash }),
   z.strictObject({ kind: z.literal("merged") }),
   z.strictObject({ kind: z.literal("failed"), from: workingState, reason: z.string() }),
-  z.strictObject({ kind: z.literal("cancelled") }),
+  z.strictObject({ kind: z.literal("cancelled"), closedPull: z.number().int().positive().exactOptional() }),
 ]);

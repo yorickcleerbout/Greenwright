@@ -100,6 +100,8 @@ export function transition(state: IssueState, event: IssueEvent): Transition {
       break;
     case "awaiting-pr-approval":
       if (event.type === "pr.merged") return to({ kind: "merged" });
+      // Closing it is a maintainer's no: the run is over (ADR-0024).
+      if (event.type === "pr.closed") return to({ kind: "cancelled", closedPull: event.pull });
       if (event.type === "base.conflicted") return to({ kind: "build", specHash: state.specHash });
       break;
     case "needs-info":
