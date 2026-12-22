@@ -121,22 +121,26 @@ export const HostConfigSchema = z
     agents: z
       .strictObject(Object.fromEntries(AGENTS.map((agent) => [agent, AgentSettings.optional()])) as Record<AgentName, z.ZodOptional<typeof AgentSettings>>)
       .optional(),
-    repos: z.record(RepoName, RepoSettings).superRefine((repos, context) => {
-      // GitHub ignores case in repository names. Two entries that differ only in
-      // case would make it unclear which settings apply, so that is an error.
-      const seen = new Set<string>();
-      for (const name of Object.keys(repos)) {
-        const key = name.toLowerCase();
-        if (seen.has(key)) {
-          context.addIssue({
-            code: "custom",
-            path: [name],
-            message: `"${name}" is listed twice (GitHub repository names ignore case)`,
-          });
+    // Emptying the list by hand leaves "repos:" with nothing under it, which
+    // YAML reads as null: that is no repositories, as {} is.
+    repos: z
+      .preprocess((repos) => (repos === null ? {} : repos), z.record(RepoName, RepoSettings))
+      .superRefine((repos, context) => {
+        // GitHub ignores case in repository names. Two entries that differ only in
+        // case would make it unclear which settings apply, so that is an error.
+        const seen = new Set<string>();
+        for (const name of Object.keys(repos)) {
+          const key = name.toLowerCase();
+          if (seen.has(key)) {
+            context.addIssue({
+              code: "custom",
+              path: [name],
+              message: `"${name}" is listed twice (GitHub repository names ignore case)`,
+            });
+          }
+          seen.add(key);
         }
-        seen.add(key);
-      }
-    }),
+      }),
   })
   .superRefine((config, context) => {
     // An agent can only use a model the host has prices for.

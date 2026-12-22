@@ -17,7 +17,7 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 | Phase | What | Release |
 |---|---|---|
 | **F1** (done) | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands, and action labels (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) to steer a run without typing commands ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)). | 1.3 |
-| **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can approve, revise, retry or cancel from there. | 1.4 |
+| **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can approve, revise, retry or cancel from there ([ADR-0024](adr/0024-a-local-dashboard.md)). | 1.4 |
 | **F3** | **Pipelines as code** in `.greenwright/pipelines/`: agent steps, check steps in the sandbox, and gates. Config presets (`extends`), and scheduled and chained jobs. | 1.5 |
 | **F4** | **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with fallback models, and the two reviewers on different providers to reduce shared blind spots. | 1.6 |
 | **F5** | **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI) beside the built-in agent loop, in the same sandbox, reaching models only through the proxy. | 1.7 |

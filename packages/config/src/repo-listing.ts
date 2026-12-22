@@ -34,6 +34,9 @@ export function listRepoInHostConfig(
   const repos = document.get("repos", true);
   if (isMap(repos)) {
     repos.flow = false;
+  } else {
+    // A bare "repos:" (null) becomes the map the entry goes into.
+    document.set("repos", document.createNode({}));
   }
   document.setIn(["repos", repo], document.createNode({ allowed_providers: [...providers] }));
   const edited = document.toString();

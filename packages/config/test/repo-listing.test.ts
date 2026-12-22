@@ -31,6 +31,18 @@ describe("listRepoInHostConfig", () => {
     expect(listRepoInHostConfig(text, "Acme/Shop", ["openai"])).toEqual({ ok: true, value: { text, added: false } });
   });
 
+  it("takes a bare repos: as no repositories, and lists the first one under it", () => {
+    // Emptying the list by hand leaves "repos:" with nothing under it, which YAML reads as null.
+    const bare = FIRST.replace("repos: {}", "repos:");
+    expect(bare).not.toEqual(FIRST);
+    const parsed = parseHostConfig(bare);
+    expect(parsed.ok && parsed.value.repos).toEqual({});
+
+    const result = listRepoInHostConfig(bare, "acme/shop", ["anthropic"]);
+    const listed = result.ok ? parseHostConfig(result.value.text) : result;
+    expect(listed.ok && listed.value.repos).toEqual({ "acme/shop": { allowed_providers: ["anthropic"] } });
+  });
+
   it.each([
     ["a host config that is not valid", "version: 2\n", "acme/shop"],
     ["a name that is not owner/name", FIRST, "not a repo"],
