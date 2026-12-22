@@ -1,6 +1,6 @@
 # Threat model
 
-> Status: v1, reviewed for every change up to 1.1.1; what each mitigation relies on is argued in the [assurance case](assurance-case.md)
+> Status: v1, reviewed for every change up to 1.3, and for the dashboard of 1.4 (ADR-0024); what each mitigation relies on is argued in the [assurance case](assurance-case.md)
 > Scope: the `greenwright` host process, its sandboxes, its GitHub App, and the target repositories it operates on.
 > Related: [ARCHITECTURE.md](../ARCHITECTURE.md) Section 8 · [ADRs](adr/README.md)
 
@@ -13,6 +13,7 @@ This document lists what Greenwright protects, who might attack it, where the tr
 | GitHub App private key | Host, `~/.greenwright/` (`0600`; the OS keychain comes after 1.0) | Mints tokens for every repo the App is installed on |
 | Installation tokens | Orchestrator memory only | Write access to code, issues, PRs and checks |
 | Model provider API keys | Model proxy (host) | Direct financial cost; access to provider accounts |
+| Dashboard token (from 1.4) | Host, `~/.greenwright/dashboard.token`, private like the App key | Lets its holder see every run and approve, revise, retry or cancel it (ADR-0024) |
 | Target repository code and history | GitHub; sandbox workspaces | Integrity of the user's software; confidentiality for private repos |
 | CI secrets of target repos | GitHub Actions | Deploy credentials, cloud access |
 | Review and approval gates | Check runs, rulesets | The guarantee that a human and two reviewers saw the change |
@@ -49,6 +50,7 @@ This document lists what Greenwright protects, who might attack it, where the tr
 - **B3** Sandbox → orchestrator: outputs are schema-validated, size-capped and policy-checked.
 - **B4** Sandbox → network: only the model proxy or the egress proxy, never both.
 - **B5** Greenwright PR → target repo CI: agent-written code runs in the repo's CI.
+- **B6** Browser → dashboard (from 1.4, ADR-0024): `greenwright start` listens on `127.0.0.1`; every request needs the dashboard token, and what the page shows from GitHub, models and repositories is data, never markup.
 
 ## 4. Threats and mitigations
 
@@ -61,6 +63,9 @@ This document lists what Greenwright protects, who might attack it, where the tr
 | T3 | Unauthorized user triggers Greenwright | Label honored only if the timeline shows a triage+ actor (orchestrator); repo must be in host config and onboarding PR merged (double opt-in) | A compromised triager account can start runs, bounded by budgets |
 | T4 | Command spoofing (edited comments, quoted commands, commands on fork PRs) | Only new comments parsed; strict line-start parsing outside quotes and code; permission checked at processing time; fork PRs ignored (commands module) | None known |
 | T34 | An action label (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) added by someone who may not steer the run, or one that approves a spec its adder never saw (ADR-0023) | The adder, read from the issue's events, needs write permission, checked when the label is carried out; a label the App added is never an action; each label event is handled once (a label cursor in the store and the status record, moved before the label is removed); `wright:approve` approves only the spec whose comment last changed before the label was added, both times as GitHub gives them; state labels are never read as instructions | Anyone with triage permission can add an action label; it is refused, and the refusal shows in the status comment and the log |
+| T35 | Another user of the machine, or a web page open in its browser, uses the dashboard (ADR-0024): reads the runs, or approves, retries or cancels one; through a forged request from another site, or a website whose name points at `127.0.0.1` (DNS rebinding) | Listens on `127.0.0.1` only, with no setting to widen it; every request needs the token, private like the App key, sent in an `Authorization` header (never a cookie, so another site's requests do not carry it) and compared in constant time; a `Host` other than `127.0.0.1:<port>` or `localhost:<port>` is refused before the token is checked; a request that changes anything must come from the dashboard's own origin with a small JSON body; the token reaches the browser after `#`, which is never sent to a server (dashboard server) | Anyone who can read the operator's files can read the token, as they can the App key (T22) |
+| T36 | Text that strangers or models wrote (an issue title, a comment, an agent's output, a test name) runs as script in the dashboard, and acts with its token (ADR-0024) | The page inserts such text only as text (`textContent`), never as HTML, and renders no Markdown; a Content-Security-Policy of `default-src 'self'` with no inline script, no `eval` and `frame-ancestors 'none'`; every file comes from the package; links are built from repository names and numbers, to `https://github.com/` only (dashboard page) | A browser bug that breaks the CSP |
+| T37 | An action from the dashboard does what its operator did not see: approves a spec that changed after the page showed it, or acts twice (ADR-0024) | An approval names the spec hash the page showed and is refused if the spec has changed; actions go through the same state machine as labels and commands, so one that does not fit the issue's state is refused; each is recorded in the status comment with the host's name (orchestrator) | None known |
 | T5 | Spec changed after approval (TOCTOU) | Approval names a spec hash; any change invalidates it; builder receives the hashed artifacts (orchestrator, ADR-0005) | None known |
 | T6 | Approval or review gate forged by another actor | Check runs required with the App as source via rulesets (ADR-0004); `doctor` verifies the ruleset | Repos that skip the ruleset, and private repos on GitHub's free plans (where rulesets are not enforced), are unprotected: anyone with write access can merge without the checks. `doctor` reports the gates as advisory and `auto` merge is refused there |
 

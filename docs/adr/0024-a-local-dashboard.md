@@ -1,0 +1,80 @@
+# 0024. A dashboard on this machine, behind a token
+
+- Status: Accepted
+- Date: 2026-12-22
+- Amends: F2 in [ADR-0022](0022-software-factory-phases.md), and settles the question [ADR-0023](0023-one-process-and-labels-to-steer.md) left open about signing in
+
+## Context
+
+Phase F2 of [ADR-0022](0022-software-factory-phases.md) adds a dashboard: the runs, their live output, cost per issue, time to merge, and the approvals that wait for a person. [ADR-0023](0023-one-process-and-labels-to-steer.md) decided that it can act as well (approve, revise, retry, cancel), straight through the orchestrator, never by adding labels, and left open whether a dashboard needs a GitHub sign-in.
+
+It is Greenwright's first network listener, and its pages show text that strangers wrote: issue titles, comments, and the output of agents that read them. Three things it needs are not there yet:
+
+- **Merges are never seen.** The state machine has `pr.merged`, but nothing sends it: an issue stays at `awaiting-pr-approval` after its pull request is merged, so there is no time to merge, and the run is never over.
+- **The store keeps too little:** each issue's state, when it last changed, and what it spent. No title, no pull request, no history of states.
+- **Output exists only as printed lines,** in the terminal or the log file.
+
+## Decision
+
+### Where it runs
+
+- **In `greenwright start`,** the one process that serves every repository (ADR-0023). It has the store, the run slots and every line of output, and its actions reach the orchestrator without a second process or a socket between them. `greenwright watch` has no dashboard.
+- **On by default,** because it is the main way to see and steer the factory. The host config's `dashboard.enabled: false` turns it off, and `dashboard.port` changes the port (default 7333).
+- **If the port is taken, `start` goes on without the dashboard** and says why, in the log and in `greenwright doctor`: watching repositories matters more than the page.
+
+### Who can reach it
+
+- **It listens on `127.0.0.1` only.** No setting makes it listen anywhere else in 1.x. From another machine, the documented way is an SSH tunnel (`ssh -L 7333:127.0.0.1:7333 build-box`), which brings the operator's own sign-in to that machine.
+- **Every request needs the dashboard's token,** because other users of the same machine, and web pages in its browser, can reach `127.0.0.1` too. `start` creates `~/.greenwright/dashboard.token` once: 32 random bytes, as private as the App's key. Deleting it and restarting makes a new one, which is how it is rotated.
+- **The token travels in a header, never in a cookie.** `greenwright dashboard` prints the address with the token after `#`, which a browser never sends to a server or logs. The page moves it into the tab's session storage, removes it from the address bar, and sends it as `Authorization: Bearer` on every request. A cookie would be sent by the browser on another site's behalf; a header has to be set by the page's own script.
+- **The server refuses a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`,** so a website whose name is made to point at `127.0.0.1` (DNS rebinding) is refused before the token is even looked at. A request that changes anything must also come from the dashboard's own origin, with a JSON body of at most 16 KiB.
+- **The token is compared in constant time,** and a wrong one is answered like a missing one.
+- **No GitHub sign-in.** Whoever can open the dashboard can read the token, so they are the host's operator, who holds the App's key already; a GitHub sign-in would add an OAuth flow, a client secret and a session store without keeping anyone out who is not already in. This settles ADR-0023's open question for 1.x. A dashboard shared by a team, with its own sign-in, would need a new ADR.
+
+### What the page may do with strangers' text
+
+- **Text from GitHub, models or repositories is only ever inserted as text** (`textContent`), never as HTML; the page has no Markdown renderer.
+- **A strict Content-Security-Policy:** `default-src 'self'`, no inline script or style, no `eval`, `frame-ancestors 'none'`. Every file the page uses comes from the package; nothing is loaded from anywhere else.
+- **The other headers:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and the JSON API answers only `application/json`.
+- **Links go to `https://github.com/` only,** built from the repository's name and numbers, never from text.
+
+### What it shows
+
+- **Waiting for you:** specs to approve and pull requests to merge, with how long each has waited. This is what the page opens on.
+- **Running now:** the issues whose agents work, with their live output.
+- **Recent:** finished, failed, blocked and cancelled runs.
+- **Per issue:** its states in order, with when and who moved it (Greenwright, a label, a comment command, the dashboard); tokens and cost; links to the issue and the pull request; its time to merge.
+- **Totals:** spend this month, and the median time to merge, from picked up to merged.
+
+### What it does
+
+- **Approve, revise (with the notes in a text box), retry and cancel,** as ADR-0023 decided. They go through the same state machine as labels and comment commands. An approval names the spec hash the page showed, and is refused if the spec has changed since.
+- **The status comment records each one** ("approved from the dashboard on build-box"), with the host's name, since the dashboard has no GitHub user to name.
+
+### What it needs first
+
+- **Merge detection:** every few polls, `start` looks at the pull request of each issue at `awaiting-pr-approval`. Merged sends `pr.merged`: the run is over, the state label is removed, and the status comment says so. Closed without merging cancels the run, with that as the reason: closing the pull request is a maintainer's no.
+- **Store layout 6:** each issue's title, its pull request number, when it was picked up and when it was finished; and a `transitions` table of every state change, with its time and its source. The store stays a cache of GitHub: an issue rebuilt from its status comment starts its history at the rebuild.
+- **Live output in memory:** the last 500 lines of each issue, kept by `start` from what it prints, streamed to the page as server-sent events. The log file already keeps everything; the dashboard adds no second record of it.
+
+### How it is built
+
+- **No new runtime dependency:** `node:http` for the server, server-sent events for live output, and a page of plain HTML, CSS and TypeScript compiled by `tsc`, in a new package, `@greenwright/dashboard`. The shrinkwrap stays as small as it is.
+- **The JSON API is the page's, not a public interface:** it is not part of the compatibility promise, and can change in any release. Scripts keep using the command line and the labels.
+
+## Consequences
+
+- Greenwright listens on a port for the first time. The threat model gains a trust boundary (B6, browser → dashboard) and three threats: another local user or a web page using the dashboard (T35), strangers' text run as script in it (T36), and an action from the dashboard that does something its operator did not see (T37).
+- The run of an issue ends when its pull request is merged or closed, so `awaiting-pr-approval` no longer stays forever, and the state label goes away on merge as Section 4.1 always said.
+- The store moves to layout 6, with the copy of layout 5 kept as before.
+- F2 has eight parts: this ADR, merge detection, the store, the server, the pages, live output, the actions, and the docs.
+
+## Alternatives considered
+
+- **A GitHub sign-in (OAuth) in F2:** keeps out no one who can read the token, and adds a client secret to the host, a callback address that must be registered with the App, and sessions to expire. Left for a shared, team dashboard, if one is ever wanted.
+- **A cookie set from the token:** simpler for the page, but a browser attaches it to requests that other sites make, so every action would need a separate defence against cross-site requests. A header cannot be sent cross-site without the page's own script.
+- **A Unix socket or named pipe instead of a port:** browsers cannot open one.
+- **Listening on every address, behind the token:** one weak or leaked token would expose the factory to the network. An SSH tunnel does the same with the operator's own sign-in.
+- **A framework for the page (React, Vue, Svelte):** dozens of packages in the shrinkwrap for a few pages; the CSP and `textContent` rule are easier to keep in plain code.
+- **A separate `greenwright dashboard` server:** would need a second way into the orchestrator to act, and a copy of the live output.
+- **Keeping live output in the store:** writes on every printed line, for a record the log file already keeps.
