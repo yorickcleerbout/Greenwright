@@ -83,7 +83,7 @@ describe("the board", () => {
         cards: [
           "acme/blog #12 2 h Feeds Answer 2 questions",
           "acme/shop #9 2 h Links The existing tests fail",
-          "acme/shop #14 2 h Dark mode Waits for a free slot",
+          "acme/shop #14 2 h Dark mode Waits for its turn",
         ],
       },
       { heading: "{ } Approve: you 1", cards: ["acme/shop #7 2 h Discount codes Read and approve the spec"] },
@@ -332,6 +332,21 @@ describe("the panel of one run", () => {
       { from: "awaiting-pr-approval", to: "cancelled", atMs: T + MINUTE, source: "pull-request" },
     ];
     expect(stages(details({ kind: "cancelled", closedPull: 39 }, closed)).at(-1)).toEqual(["off gate", "{ } Your merge Pull request #39 closed 1 min"]);
+    // Failed first, then cancelled: it stopped where it failed.
+    const failed: IssueDetailsView["history"] = [
+      ...TO_BUILD,
+      { from: "build", to: "failed", atMs: T + 70 * MINUTE, source: "greenwright" },
+      { from: "failed", to: "cancelled", atMs: T + 90 * MINUTE, source: "dashboard" },
+    ];
+    expect(stages(details({ kind: "cancelled" }, failed)).map(([standing]) => standing)).toEqual([
+      "done",
+      "done",
+      "done",
+      "done gate",
+      "off",
+      "todo",
+      "todo gate",
+    ]);
     const declined: IssueDetailsView["history"] = [
       { to: "intake", atMs: T, source: "label", actor: "tara" },
       { from: "intake", to: "declined", atMs: T + MINUTE, source: "greenwright" },
