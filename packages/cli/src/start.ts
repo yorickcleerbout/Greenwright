@@ -132,6 +132,7 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
         watching.get(name)?.watcher.act(number, action, hostname()) ?? { ok: false, error: `${name} is not watched now, so nothing can be done there` },
       spec: async (name, number) =>
         (await watching.get(name)?.watcher.readSpec(number)) ?? { ok: false, error: `${name} is not watched now, so its specs cannot be read` },
+      ready: () => [...watching].flatMap(([repo, { watcher }]) => watcher.ready().map(({ number, title }) => ({ repo, number, title }))),
       agents: () => ({ working: shared.slots.inUse(), max: shared.slots.max }),
       repos: () =>
         Object.keys(repos).map((name) => {

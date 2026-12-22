@@ -186,6 +186,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   // through its list for as long as the agents take, which can be hours, and
   // a person acts on the dashboard meanwhile.
   let onList: ReadonlySet<number> | undefined;
+  let newest: readonly LabelledIssue[] = [];
+  let readAtMs = 0;
+  let listing = false;
   let etag: string | undefined;
 
   // What each issue's status comment said when this process last wrote it.
@@ -238,11 +241,40 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     checkPulls,
     act,
     readSpec,
-    ready: () => [],
+    ready() {
+      if (atWork.size > 0 && !listing && Date.now() - readAtMs >= LIST_AGE_MS) {
+        listing = true;
+        void readAhead().finally(() => (listing = false));
+      }
+      return newest.filter(({ number }) => !notes.has(number) && isNew(number)).map(({ number, title }) => ({ number, title }));
+    },
     async pause(sleep, ms, signal) {
       await sleep(ms, AbortSignal.any([signal, due.signal]));
     },
   };
+
+  /** Whether the store knows nothing of the issue yet. */
+  function isNew(number: number): boolean {
+    const stored = store.get({ repo: fullName, number });
+    return stored.ok && stored.value === undefined;
+  }
+
+  /** Keeps the list of labelled issues as it is on GitHub now. */
+  function keepList(issues: readonly LabelledIssue[]): void {
+    onList = new Set(issues.map((issue) => issue.number));
+    newest = issues;
+    readAtMs = Date.now();
+  }
+
+  /** Reads the list while a poll works through its own. One that cannot be read is left to the next poll, which says why. */
+  async function readAhead(): Promise<void> {
+    readAtMs = Date.now();
+    const token = await tokens.get(repo, { issues: "read" });
+    const list = token.ok ? await listLabelledIssues(token.value.token, repo, label, undefined, deps.fetch) : token;
+    if (list.ok && list.value.changed) {
+      keepList(list.value.issues);
+    }
+  }
 
   /** The spec in the issue's state, read back from GitHub; what was read once stands, since its hash names it. */
   async function readSpec(number: number): Promise<StoreResult<SpecText | undefined>> {
@@ -700,7 +732,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return undefined;
     }
 
-    onList = new Set(list.value.issues.map((issue) => issue.number));
+    keepList(list.value.issues);
     const first = current === undefined;
     const changes = compareIssues(current ?? [], list.value.issues);
     if (first) {

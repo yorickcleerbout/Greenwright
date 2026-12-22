@@ -2,7 +2,7 @@
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
 import type { IssueState, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
-import type { IssueDetailsView, IssueView, Overview } from "../source.js";
+import type { IssueDetailsView, IssueView, Overview, ReadyIssue } from "../source.js";
 import { markdown } from "./markdown.js";
 import { h, type Content, type Tree } from "./tree.js";
 
@@ -44,9 +44,10 @@ const STAGE_OF: Readonly<Partial<Record<Kind, number>>> = {
   merged: STAGES.length,
 };
 
-/** The board's columns, and the last stage each holds. */
+/** The board's columns, and the last stage each holds; none for what has not begun. */
 const COLUMNS = [
-  { name: "Plan", upTo: 2, gate: false, empty: h("span", {}, "Add the ", h("code", {}, "wright"), " label to an issue to start a run.") },
+  { name: "Ready", upTo: -1, gate: false, empty: h("span", {}, "Add the ", h("code", {}, "wright"), " label to an issue to start a run.") },
+  { name: "Plan", upTo: 2, gate: false, empty: "Nothing is being planned." },
   { name: "Approve: you", upTo: APPROVAL, gate: true, empty: "Nothing waits for you here." },
   { name: "Build", upTo: 5, gate: false, empty: "Nothing is being built." },
   { name: "Merge: you", upTo: MERGE, gate: true, empty: "Nothing waits for you here." },
@@ -58,20 +59,23 @@ type Tone = "yours" | "bad" | "good" | "off" | "";
 
 /** The board: a column for each part of a run's way, and one for what is over. */
 export function board(overview: Overview, repo?: string): Content[] {
-  return columnsOf(overview, repo).map(({ name, gate, empty, runs }) =>
+  return columnsOf(overview, repo).map(({ name, gate, empty, runs, ready }) =>
     h(
       "section",
       { class: gate ? "column gate" : "column" },
-      h("h2", {}, gate ? h("span", { class: "braces" }, "{ }") : undefined, name, " ", h("span", { class: "count" }, String(runs.length))),
-      runs.length === 0 ? h("p", { class: "empty" }, empty) : h("ul", { class: "cards" }, ...runs.map((run) => h("li", {}, card(run, overview.nowMs)))),
+      h("h2", {}, gate ? h("span", { class: "braces" }, "{ }") : undefined, name, " ", h("span", { class: "count" }, String(runs.length + ready.length))),
+      runs.length + ready.length === 0
+        ? h("p", { class: "empty" }, empty)
+        : h("ul", { class: "cards" }, ...[...runs.map((run) => card(run, overview.nowMs)), ...ready.map(readyCard)].map((shown) => h("li", {}, shown))),
     ),
   );
 }
 
 /** The same runs, one under the other. */
 export function list(overview: Overview, repo?: string): Content[] {
-  const runs = columnsOf(overview, repo).flatMap((column) => column.runs);
-  if (runs.length === 0) {
+  const columns = columnsOf(overview, repo);
+  const rows = columns.flatMap((column) => [...column.runs.map((run) => runRow(run, overview.nowMs)), ...column.ready.map(readyRow)]);
+  if (rows.length === 0) {
     return [h("p", { class: "empty" }, "No runs yet. Add the ", h("code", {}, "wright"), " label to an issue to start one.")];
   }
   return [
@@ -79,22 +83,46 @@ export function list(overview: Overview, repo?: string): Content[] {
       "table",
       {},
       h("thead", {}, h("tr", {}, ...["Run", "Where it is", "What it needs", "Since"].map((name) => h("th", { scope: "col" }, name)))),
-      h(
-        "tbody",
-        {},
-        ...runs.map((run) =>
-          h(
-            "tr",
-            {},
-            h("td", {}, h("a", { class: "title", href: addressOf(run) }, titleOf(run)), h("span", { class: "name" }, `${nameOf(run)} `)),
-            h("td", {}, wayOf(run)),
-            h("td", { class: `status ${toneOf(run.state)}` }, statusOf(run)),
-            h("td", { class: "since" }, since(run, overview.nowMs)),
-          ),
-        ),
-      ),
+      h("tbody", {}, ...rows),
     ),
   ];
+}
+
+/** A run in the list. */
+function runRow(run: IssueView, nowMs: number): Tree {
+  return h(
+    "tr",
+    {},
+    h("td", {}, h("a", { class: "title", href: addressOf(run) }, titleOf(run)), h("span", { class: "name" }, `${nameOf(run)} `)),
+    h("td", {}, wayOf(run)),
+    h("td", { class: `status ${toneOf(run.state)}` }, statusOf(run)),
+    h("td", { class: "since" }, since(run, nowMs)),
+  );
+}
+
+const TO_COME = "Waits to be picked up";
+
+/** An issue that waits to be picked up, in the list: there is no run to open yet, so it opens on GitHub. */
+function readyRow(issue: ReadyIssue): Tree {
+  return h(
+    "tr",
+    {},
+    h("td", {}, h("a", { class: "title", href: issueAddress(issue) }, issue.title), h("span", { class: "name" }, `${nameOf(issue)} `)),
+    h("td", {}),
+    h("td", { class: "status" }, TO_COME),
+    h("td", {}),
+  );
+}
+
+/** The same, on the board. */
+function readyCard(issue: ReadyIssue): Tree {
+  return h(
+    "a",
+    { class: "card", href: issueAddress(issue) },
+    h("span", { class: "top" }, h("span", {}, nameOf(issue))),
+    h("span", { class: "title" }, issue.title),
+    h("span", { class: "status" }, TO_COME),
+  );
 }
 
 /** How a person looks at the panel, and what they are asking there. */
@@ -250,14 +278,17 @@ export function money(usd: number): string {
  * stuck, then what is on its way; the server already sorted each of those. A
  * stuck run stays in the column where it stopped.
  */
-function columnsOf({ waiting, stuck, running, recent }: Overview, repo: string | undefined) {
+function columnsOf({ ready, waiting, stuck, running, recent }: Overview, repo: string | undefined) {
   const runs = [...waiting, ...stuck, ...running, ...recent].filter((run) => repo === undefined || run.repo === repo);
-  const columnOf = ({ state }: IssueView): number => {
+  const toCome = ready.filter((issue) => repo === undefined || issue.repo === repo);
+  const columnOf = ({ state, working }: IssueView): number => {
+    // Picked up, and nothing done yet: it waits as those that are not.
+    if (state.kind === "intake" && !working) return 0;
     // Without a stage of its own, a run is over.
     const stage = stageOf(state) ?? STAGES.length;
     return COLUMNS.findIndex(({ upTo }) => stage <= upTo);
   };
-  return COLUMNS.map((column, index) => ({ ...column, runs: runs.filter((run) => columnOf(run) === index) }));
+  return COLUMNS.map((column, index) => ({ ...column, runs: runs.filter((run) => columnOf(run) === index), ready: index === 0 ? toCome : [] }));
 }
 
 /** The place on the panel of the stage a run is in, or failed in; undefined when its state does not say. */
@@ -513,9 +544,9 @@ const since = ({ sinceMs }: IssueView, nowMs: number): Tree =>
   h("time", { datetime: new Date(sinceMs).toISOString(), title: new Date(sinceMs).toLocaleString("en-GB") }, duration(nowMs - sinceMs));
 
 const titleOf = (run: IssueView): string => run.title ?? `Issue #${run.number}`;
-const nameOf = (run: IssueView): string => `${run.repo} #${run.number}`;
+const nameOf = (run: Pick<IssueView, "repo" | "number">): string => `${run.repo} #${run.number}`;
 const addressOf = (run: IssueView): string => `#/${run.repo}/${run.number}`;
-const issueAddress = (run: IssueView): string => `https://github.com/${run.repo}/issues/${run.number}`;
+const issueAddress = (run: Pick<IssueView, "repo" | "number">): string => `https://github.com/${run.repo}/issues/${run.number}`;
 const pullAddress = (run: IssueView, pull: number): string => `https://github.com/${run.repo}/pull/${pull}`;
 const count = (value: number): string => value.toLocaleString("en-US");
 const plural = (value: number, unit: string): string => `${value}${NBSP}${unit}${value === 1 ? "" : "s"}`;

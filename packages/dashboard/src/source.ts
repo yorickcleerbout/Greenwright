@@ -169,7 +169,7 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
         host,
         nowMs,
         repos: options.repos(),
-        ready: [],
+        ready: options.ready?.() ?? [],
         waiting: show(at("waiting").filter(here).sort(oldestFirst)),
         running: show(at("running").filter(here).sort(oldestFirst)),
         recent: show(
