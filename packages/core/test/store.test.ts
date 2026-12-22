@@ -218,6 +218,48 @@ describe("openStore", () => {
     });
   });
 
+  describe("list", () => {
+    it("gives every issue tracked in a repository, by number, in any case of its name, and no other repository's", async () => {
+      const store = await mustOpen(":memory:");
+      store.track({ repo: "acme/shop", number: 12 });
+      store.track(SHOP_7);
+      store.track({ repo: "acme/blog", number: 3 });
+      store.apply(SHOP_7, { type: "intake.actionable" });
+
+      expect(store.list("Acme/Shop")).toMatchObject({
+        ok: true,
+        value: [
+          { repo: "acme/shop", number: 7, state: { kind: "baseline" } },
+          { repo: "acme/shop", number: 12, state: { kind: "intake" } },
+        ],
+      });
+      expect(store.list("acme/other")).toEqual({ ok: true, value: [] });
+      expect(store.list("shop")).toMatchObject({ ok: false, error: expect.stringContaining("shop") });
+      store.close();
+    });
+
+    it("leaves out an issue whose row is damaged, so the others are still found", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "greenwright-store-"));
+      try {
+        const path = join(dir, "state.db");
+        const store = await mustOpen(path);
+        store.track(SHOP_7);
+        store.track({ repo: "acme/shop", number: 12 });
+        store.close();
+        const editor = new DatabaseSync(path);
+        editor.exec(`UPDATE issues SET state = '{"kind":"exploded"}' WHERE number = 7`);
+        editor.close();
+
+        const reopened = await mustOpen(path);
+        const listed = reopened.list("acme/shop");
+        reopened.close();
+        expect(listed.ok && listed.value.map((issue) => issue.number)).toEqual([12]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("issue keys", () => {
     it("treats repository names in any case as the same repository, as GitHub does", async () => {
       const store = await mustOpen(":memory:");

@@ -68,6 +68,11 @@ export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readon
 export interface Store {
   /** The issue as stored, or undefined if Greenwright has never seen it. */
   get(key: IssueKey): StoreResult<StoredIssue | undefined>;
+  /**
+   * Every issue tracked in `repo`, by number, whether GitHub still lists it
+   * or not. One whose row is damaged is left out: get says so for it.
+   */
+  list(repo: string): StoreResult<readonly StoredIssue[]>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
   track(key: IssueKey): StoreResult<StoredIssue>;
   /**
@@ -337,6 +342,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     get(raw) {
       const key = normaliseKey(raw);
       return key.ok ? guarded(() => read(key.value)) : key;
+    },
+
+    list() {
+      return fail("not implemented");
     },
 
     track(raw) {
