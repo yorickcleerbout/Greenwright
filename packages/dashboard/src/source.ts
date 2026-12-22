@@ -98,6 +98,7 @@ const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "stuck"
   cancelled: "recent",
 };
 
+const notListed = (repo: string) => ({ ok: false as const, error: `${repo} is not in this machine's host config` });
 const NOTHING_SAID: OutputPart = { lines: [], last: 0 };
 
 export function createDashboardSource(options: DashboardSourceOptions): DashboardSource {
@@ -171,12 +172,15 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       return { ok: true, value: overview };
     },
 
-    spec: async () => ({ ok: true, value: undefined }),
+    async spec(repo, number) {
+      const name = listed().get(repo.toLowerCase());
+      return name === undefined ? notListed(repo) : ((await options.spec?.(name, number)) ?? { ok: true, value: undefined });
+    },
 
     act(repo, number, action) {
       const name = listed().get(repo.toLowerCase());
       if (name === undefined) {
-        return { ok: false, error: `${repo} is not in this machine's host config` };
+        return notListed(repo);
       }
       return options.act?.(name, number, action) ?? { ok: false, error: "nothing can be done from here" };
     },
