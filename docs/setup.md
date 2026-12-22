@@ -164,13 +164,13 @@ Each ends with a line saying the walls hold. If one does not, do not run Greenwr
 greenwright repo add <owner/name>
 ```
 
-This lists the repository in the host config, allowing it to use Anthropic's models, creates Greenwright's labels in it (the state of each issue, and the four that steer a run), and reads `.greenwright/config.yml` from its default branch. When the repository has none, Greenwright proposes one in a pull request from the branch `greenwright/onboarding`: strict red-green-refactor, a spec approval before anything is built, and `.greenwright/` and `.github/` protected. It never pushes to your default branch.
+This lists the repository in the host config, allowing it to use Anthropic's models, creates Greenwright's labels in it (`wright`, which starts a run, the state of each issue, and the four that steer a run), and reads `.greenwright/config.yml` from its default branch. When the repository has none, Greenwright proposes one in a pull request from the branch `greenwright/onboarding`: strict red-green-refactor, a spec approval before anything is built, and `.greenwright/` and `.github/` protected. It never pushes to your default branch.
 
 Read the proposed config, change what you like (every key is in [the configuration reference](config-reference.md)), and merge the pull request. Merging it is the repository's half of the opt-in: until then, Greenwright does nothing there.
 
 **The test command.** Greenwright runs the `test` script of `package.json` unless the config names another command. To name each failing test, it reads a JUnit report from `/outputs/junit.xml`: `jest-junit` and `mocha-junit-reporter` write it there on their own, and the reference shows the command for Vitest; [the example](../examples/discount-codes/.greenwright/config.yml) shows it for Node's own test runner. Without a report, set `tdd.report: exit-code`. Greenwright works with npm, pnpm and Yarn projects that have a lockfile.
 
-**The label.** Create a label called `wright` in the repository (Issues, Labels, New label). Only people with triage access or more can add labels, and Greenwright checks who added it.
+**The label.** `wright` is in the repository's labels now; `greenwright start` creates it too where it is missing, under the name you give with `--label`. Only people with triage access or more can add labels, and Greenwright checks who added it.
 
 **A ruleset (recommended).** In the repository's settings, add a ruleset for the default branch that requires a pull request with one approval and the status checks `greenwright / tdd`, `greenwright / review: correctness` and `greenwright / review: tests`, with the App as their source. Then nothing Greenwright builds can be merged without them, or without a human. `greenwright check --repo <owner/name>` then shows a `✓` line for each, and a `!` line with what to fix for any that is missing.
 
