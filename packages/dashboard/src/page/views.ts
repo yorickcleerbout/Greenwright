@@ -129,7 +129,7 @@ export function outputLine({ kind, text, atMs }: KeptOutputLine): Tree {
 const AS_IT_IS: PanelView = { stages: new Set(), chosen: new Map() };
 
 /** One run, stage by stage. A stage's output is an empty `pre` here, which the page fills as it comes. */
-export function runPanel(run: IssueDetailsView, nowMs: number, output: PanelView = AS_IT_IS): Content[] {
+export function runPanel(run: IssueDetailsView, nowMs: number, view: PanelView = AS_IT_IS): Content[] {
   const { usage, history } = run;
   return [
     h(
@@ -139,7 +139,9 @@ export function runPanel(run: IssueDetailsView, nowMs: number, output: PanelView
       h("a", { class: "close", href: "#/", "aria-label": "Close" }, "✕"),
     ),
     history[0]?.source === "restored" ? h("p", { class: "empty" }, "What happened before is not known: Greenwright found this run again partway.") : undefined,
-    h("ol", { class: "stages" }, ...stagesOf(run, nowMs, output)),
+    view.problem === undefined ? undefined : h("p", { class: "problem", role: "alert" }, view.problem),
+    h("ol", { class: "stages" }, ...stagesOf(run, nowMs, view)),
+    cancelOf(run, view),
   ].filter((part) => part !== undefined);
 }
 
@@ -307,7 +309,7 @@ function wayOf(run: IssueView): Tree | undefined {
 }
 
 /** The seven stages of a run: what is done, where it is, and what is to come. */
-function stagesOf(run: IssueDetailsView, nowMs: number, output: PanelView): Tree[] {
+function stagesOf(run: IssueDetailsView, nowMs: number, view: PanelView): Tree[] {
   const { state, history } = run;
   const ended = history.at(-1);
   // Cancelled or declined: it stopped where the last change left from.
@@ -318,10 +320,10 @@ function stagesOf(run: IssueDetailsView, nowMs: number, output: PanelView): Tree
     const here = index === at;
     const took = index > at ? undefined : timeIn(history, index, nowMs);
     const note = here ? hereNote(run) : index < at ? doneNote(history, index) : undefined;
-    const said = output.stages.has(index);
+    const said = view.stages.has(index);
     // Not where a person is asked something: that is what they should see there.
-    const open = said && (output.chosen.get(index) ?? (here && (toneOf(state) === "" || toneOf(state) === "bad")));
-    const body = [...(here ? bodyOf(run) : []), ...(open ? logOf(index, here && run.working) : [])];
+    const open = said && (view.chosen.get(index) ?? (here && (toneOf(state) === "" || toneOf(state) === "bad")));
+    const body = [...(here ? bodyOf(run, view) : []), ...(open ? logOf(index, here && run.working) : [])];
     const bar = [
       h("span", { class: "mark" }, here && run.working ? h("span", { class: "spin" }) : markOf(place, gate)),
       h("span", { class: "label" }, h("span", { class: "stage-name" }, name), note === undefined ? undefined : h("span", { class: "note" }, note)),
@@ -371,6 +373,7 @@ function doneNote(history: readonly StateChange[], stage: number): string | unde
   }
   if (stage === APPROVAL) {
     const approved = history.findLast((change) => change.from === "awaiting-spec-approval" && change.to === "build");
+    if (approved?.source === "dashboard") return "from the dashboard";
     if (approved !== undefined) return approved.actor === undefined ? undefined : `by ${approved.actor}`;
     return history.some((change) => change.from === "spec-and-plan" && change.to === "build") ? "not asked for" : undefined;
   }
@@ -384,9 +387,8 @@ function timeIn(history: readonly StateChange[], stage: number, nowMs: number): 
 }
 
 /** What the stage a run is in says beyond its name: why it stopped, and what a person can do. */
-function bodyOf(run: IssueView): Content[] {
+function bodyOf(run: IssueView, view: PanelView): Content[] {
   const { state } = run;
-  const label = (name: string) => h("code", {}, name);
   const issue = (said: string) => h("a", { class: "button", href: issueAddress(run) }, said);
   switch (state.kind) {
     case "needs-info":
@@ -404,8 +406,18 @@ function bodyOf(run: IssueView): Content[] {
           h("code", {}, state.specHash.slice(0, SHOWN_HASH_LENGTH)),
           ") are in a comment on the issue. Nothing is built until you approve.",
         ),
-        h("p", {}, "Add the ", label("wright:approve"), " label to approve. To ask for changes, write them in a comment and add ", label("wright:revise"), "."),
-        issue("Read the spec on GitHub"),
+        ...(view.open === "revise"
+          ? [
+              h("textarea", { "aria-label": "What should change", rows: "5", maxlength: MAX_NOTES, "data-key": "notes" }),
+              row(action("act-revise", "Send", view), h("button", { class: "quiet", type: "button", "data-key": "close" }, "Never mind")),
+            ]
+          : [
+              row(
+                h("a", { class: "button other", href: issueAddress(run) }, "Read the spec on GitHub"),
+                action("act-approve", "Approve this spec", view),
+                action("open-revise", "Ask for changes", view, "button other"),
+              ),
+            ]),
       );
     case "awaiting-pr-approval":
       return ask(
@@ -415,17 +427,34 @@ function bodyOf(run: IssueView): Content[] {
           : h("a", { class: "button", href: pullAddress(run, run.pull) }, `Open pull request #${run.pull}`),
       );
     case "failed":
-      return [
-        h("p", { class: "reason" }, state.reason),
-        h("p", {}, "Add the ", label("wright:retry"), " label to go on where it stopped, or ", label("wright:cancel"), " to stop it."),
-      ];
+      return [h("p", { class: "reason" }, state.reason), row(action("act-retry", "Retry", view), h("span", {}, "It goes on where it stopped."))];
     case "blocked":
-      return [h("p", { class: "reason" }, state.reason), h("p", {}, "Fix this on the default branch, then add the ", label("wright:retry"), " label.")];
+      return [h("p", { class: "reason" }, state.reason), h("p", {}, "Fix this on the default branch, then retry."), row(action("act-retry", "Retry", view))];
     case "declined":
       return state.reason === undefined ? [] : [h("p", { class: "reason" }, state.reason)];
     default:
       return [];
   }
+}
+
+/** The most the notes for a revision may hold; the server says so too. */
+const MAX_NOTES = "4000";
+
+/** A button that asks something of the run; the page's own code knows it by `key`. */
+const action = (key: string, said: string, { sending }: PanelView, look = "button"): Tree =>
+  h("button", { class: look, type: "button", "data-key": key, ...(sending === true ? { disabled: "" } : {}) }, said);
+const row = (...content: readonly Content[]): Tree => h("div", { class: "actions" }, ...content);
+
+/** At the end of a run that is not over: a way to stop it, asked about twice, since it cannot be undone. */
+function cancelOf({ state }: IssueView, view: PanelView): Tree | undefined {
+  if (state.kind === "merged" || state.kind === "cancelled" || state.kind === "declined") return undefined;
+  if (view.open !== "cancel") return h("div", { class: "end" }, action("open-cancel", "Cancel this run", view, "quiet"));
+  return h(
+    "div",
+    { class: "end" },
+    h("p", {}, "This stops the run for good: to try again, open a new issue. What is on GitHub already, such as a pull request, stays there."),
+    row(action("act-cancel", "Cancel the run", view, "button danger"), h("button", { class: "quiet", type: "button", "data-key": "close" }, "Keep it going")),
+  );
 }
 
 const ask = (...content: readonly (Content | undefined)[]): Content[] => [h("div", { class: "ask" }, ...content)];
