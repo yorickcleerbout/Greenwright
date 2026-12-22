@@ -679,6 +679,9 @@ const MAX_CALLS_PER_TURN = 10;
  */
 const ANSWER_TIMEOUT_MS = 15 * 60_000;
 
+/** The most characters of one reported step. */
+const MAX_STEP = 500;
+
 /** What the model is told when its final answer holds more than the JSON object: fixed text. */
 const ANSWER_AGAIN =
   "Your answer must be the JSON object the instructions ask for and nothing else: no text before or after it. Answer again with only that object.";
@@ -758,6 +761,19 @@ function markLast(content) {
 }
 
 /**
+ * What a tool call was about, for a person: the path, or the text searched
+ * for. Never what a file holds.
+ *
+ * @param {unknown} input
+ */
+function aboutCall(input) {
+  const { path, text } = /** @type {{ path?: unknown; text?: unknown }} */ (typeof input === "object" && input !== null ? input : {});
+  const where = typeof path === "string" ? path : "";
+  if (typeof text !== "string") return where;
+  return `"${text}"${where === "" ? "" : ` in ${where}`}`;
+}
+
+/**
  * The loop: asks the model, runs the tools it asks for, and asks again, until
  * it answers or the turns run out. On the last turn the tools are taken away
  * (tool_choice none), so the model must answer. A finished answer that holds
@@ -775,7 +791,7 @@ function markLast(content) {
  * @param {{ input: unknown; modelUrl: string; root: string; fetchImpl?: typeof fetch; report?: (step: Step) => void }} options
  * @returns {Promise<Record<string, unknown>>}
  */
-export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
+export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch, report }) {
   const { token, request, limits, tools } =
     /** @type {{ token: string; request: Record<string, unknown>; limits?: { maxTurns?: number; readBudget?: number }; tools?: unknown }} */ (input);
   const changes = tools === "build" ? createChanges() : undefined;
@@ -784,6 +800,15 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
   const budget = { readLeft: Math.min(Math.max(0, limits?.readBudget ?? DEFAULT_READ_BUDGET), MAX_READ_BUDGET) };
   /** @type {unknown[]} */
   const messages = [.../** @type {unknown[]} */ (request.messages)];
+
+  /** @param {Step} step */
+  const tell = (step) => {
+    try {
+      report?.({ ...step, text: step.text.slice(0, MAX_STEP) });
+    } catch {
+      // Nobody is watching any more: the work goes on.
+    }
+  };
 
   let askedAgain = false;
   for (let turn = 1; turn <= maxTurns || askedAgain; turn += 1) {
@@ -830,6 +855,9 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
 
     // The model's own turn goes back unchanged (its reasoning included, as the API requires).
     messages.push({ role: "assistant", content });
+    for (const block of content) {
+      if (block?.type === "text" && typeof block.text === "string" && block.text.trim() !== "") tell({ tool: "say", text: block.text.trim() });
+    }
     const calls = content.filter((block) => block?.type === "tool_use");
     /** @type {unknown[]} */
     const results = [];
@@ -838,6 +866,7 @@ export async function agentLoop({ input, modelUrl, root, fetchImpl = fetch }) {
         index < MAX_CALLS_PER_TURN
           ? await runTool(root, String(call.name), call.input, budget, changes)
           : { isError: true, text: `At most ${MAX_CALLS_PER_TURN} tools at once: ask again.` };
+      tell({ tool: String(call.name).slice(0, 50), text: aboutCall(call.input), ...(answer.isError ? { refused: true } : {}) });
       results.push({ type: "tool_result", tool_use_id: String(call.id), content: answer.text, is_error: answer.isError });
     }
     messages.push({ role: "user", content: results });
@@ -857,5 +886,7 @@ export async function runAgentLoop(input, env) {
     input,
     modelUrl: env.GREENWRIGHT_MODEL_URL ?? "",
     root: env.GREENWRIGHT_WORKSPACE ?? "/workspace",
+    // Apart from the answer, which is all the program prints on stdout.
+    report: (step) => process.stderr.write(`${JSON.stringify(step)}\n`),
   });
 }
