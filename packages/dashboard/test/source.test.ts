@@ -161,6 +161,23 @@ describe("what the runs say, on the dashboard", () => {
   });
 });
 
+describe("a spec on the dashboard", () => {
+  it("is asked with the repository as it is listed here; one that is not is refused", async () => {
+    const value = { specHash: HASH, spec: "# A", plan: "# Plan" };
+    const asked: unknown[] = [];
+    const given = createDashboardSource({
+      store,
+      host: "build-box",
+      repos: () => LISTED,
+      agents: () => ({ working: 1, max: 2 }),
+      spec: async (...what) => (asked.push(what), { ok: true, value }),
+    });
+    expect(await given.spec("acme/shop", 7)).toEqual({ ok: true, value });
+    expect(asked).toEqual([["Acme/Shop", 7]]);
+    expect(await given.spec("acme/other", 7)).toEqual({ ok: false, error: "acme/other is not in this machine's host config" });
+  });
+});
+
 describe("an action on the dashboard", () => {
   it("goes to who can carry it out, with the repository as it is listed here; one that is not is refused", () => {
     const asked: unknown[] = [];

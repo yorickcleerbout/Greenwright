@@ -3,7 +3,7 @@
 // lately, and the totals. Numbers and names only; the page builds its links
 // from them. Titles and reasons in it are other people's text, which the page
 // only ever shows as text.
-import type { IssueState, OutputPart, StateChange, Store, StoredIssue, Usage } from "@greenwright/core";
+import type { IssueState, OutputPart, SpecText, StateChange, Store, StoreResult, StoredIssue, Usage } from "@greenwright/core";
 import type { DashboardSource } from "./server.js";
 
 /** The most finished runs the overview lists, newest first. */
@@ -70,6 +70,8 @@ export interface DashboardSourceOptions {
     read(repo: string, number: number, after: number): OutputPart;
     latest(repo: string, number: number): string | undefined;
   };
+  /** Reads an issue's spec from GitHub; none is shown unless given. */
+  readonly spec?: (repo: string, number: number) => Promise<StoreResult<SpecText | undefined>>;
   /** Carries out what a person asked for an issue's run; nothing can be asked unless given. */
   readonly act?: DashboardSource["act"];
   /** The clock; the real one unless given. */
@@ -168,6 +170,8 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       };
       return { ok: true, value: overview };
     },
+
+    spec: async () => ({ ok: true, value: undefined }),
 
     act(repo, number, action) {
       const name = listed().get(repo.toLowerCase());

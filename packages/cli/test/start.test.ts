@@ -313,11 +313,13 @@ describe("runStart", () => {
         return { status: answer.status, body: (await answer.json()) as { state?: { specHash?: string }; error?: string } };
       };
       const answers: unknown[] = [];
+      const specs: unknown[] = [];
       const github = fakeGitHub({
         scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] },
         configs: { "acme/web": null },
         onPoll: async (repo, polls) => {
           if (repo !== "acme/shop" || polls !== 1) return;
+          specs.push(await api("acme/shop/7/spec").catch(String), await api("acme/web/7/spec").catch(String));
           const { body } = await api("acme/shop/7").catch(() => ({ body: { state: undefined } }));
           for (const path of ["acme/web/7", "acme/shop/7"]) {
             answers.push(await api(`${path}/actions`, { kind: "approve", specHash: body.state?.specHash ?? "" }).catch(String));
@@ -330,6 +332,11 @@ describe("runStart", () => {
       expect(answers).toEqual([
         { status: 409, body: { error: "acme/web is not watched now, so nothing can be done there" } },
         { status: 200, body: { kind: "build", specHash: expect.any(String) } },
+      ]);
+      // The stand-in agents write no spec comment; that GitHub was asked is what counts here.
+      expect(specs).toEqual([
+        { status: 500, body: { error: "the spec comment is not on the issue any more: ask for changes to get a new one" } },
+        { status: 500, body: { error: "acme/web is not watched now, so its specs cannot be read" } },
       ]);
       expect(github.printed).toContain("[acme/shop]   #7: approved from the dashboard [build]");
       expect(github.printed).toContain("[acme/shop]     #7: build → review → awaiting-pr-approval");

@@ -23,6 +23,8 @@ export interface DashboardSource {
   issue(repo: string, number: number): StoreResult<unknown>;
   /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */
   output(repo: string, number: number, after: number): StoreResult<unknown>;
+  /** The spec and plan an issue's run waits on or is built from, or undefined when it has none. */
+  spec(repo: string, number: number): Promise<StoreResult<unknown>>;
   /** Carries out what a person asked for an issue's run; why not, in words for them, when it cannot be done. */
   act(repo: string, number: number, action: RunAction): StoreResult<unknown>;
 }
