@@ -277,7 +277,7 @@ function statusOf(run: IssueView): string {
     case "declined":
       return "Declined";
     default:
-      return run.working ? (STAGES[stageOf(state) ?? 0]?.name ?? "") : "Waits for a free slot";
+      return run.working ? (STAGES[stageOf(state) ?? 0]?.name ?? "") : "Waits for its turn";
   }
 }
 
@@ -311,10 +311,12 @@ function wayOf(run: IssueView): Tree | undefined {
 /** The seven stages of a run: what is done, where it is, and what is to come. */
 function stagesOf(run: IssueDetailsView, nowMs: number, view: PanelView): Tree[] {
   const { state, history } = run;
-  const ended = history.at(-1);
-  // Cancelled or declined: it stopped where the last change left from.
+  // Cancelled or declined: it stopped at the last stage it was in; between that and its end it can have failed.
   const stopped = toneOf(state) === "off";
-  const at = stageOf(state) ?? (ended?.from === undefined ? undefined : STAGE_OF[ended.from]) ?? 0;
+  const at =
+    stageOf(state) ??
+    history.flatMap(({ from, to }) => [from === undefined ? undefined : STAGE_OF[from], STAGE_OF[to]]).findLast((stage) => stage !== undefined) ??
+    0;
   return STAGES.map(({ name, gate }, index) => {
     const place = index < at ? "done" : index > at ? "todo" : stopped ? "off" : toneOf(state) === "" ? "here" : toneOf(state);
     const here = index === at;
