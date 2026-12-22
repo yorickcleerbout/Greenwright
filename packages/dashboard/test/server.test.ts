@@ -248,7 +248,7 @@ describe("the dashboard's server (ADR-0024)", () => {
         for (const match of file.body.matchAll(/from "([^"]+)"/g)) waiting.push(new URL(match[1] ?? "", `http://x${path}`).pathname);
       }
     }
-    expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/style.css", "/tree.js", "/views.js"]);
+    expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/markdown.js", "/style.css", "/tree.js", "/views.js"]);
     expect(asked).toEqual([]);
 
     expect(await ask(port, "/", { host: `evil.example:${port}` })).toMatchObject({ status: 403 });

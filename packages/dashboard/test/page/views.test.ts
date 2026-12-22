@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
 import type { Content, Tree } from "../../src/page/tree.js";
-import { board, duration, facts, list, money, notices, outputLine, problemPanel, runPanel, stageOfOutput, staleNote, tokenPage } from "../../src/page/views.js";
+import {
+  board,
+  duration,
+  facts,
+  list,
+  money,
+  notices,
+  outputLine,
+  problemPanel,
+  runPanel,
+  specShown,
+  stageOfOutput,
+  staleNote,
+  tokenPage,
+} from "../../src/page/views.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -151,6 +165,12 @@ describe("the list", () => {
   });
 });
 
+const SPEC = {
+  specHash: HASH,
+  spec: "# Discount codes\n\n## Problem\n\nPay less, <b>please</b>.\n",
+  plan: "# Plan\n\n## Test list\n\n1. **SAVE10 takes 10% off** (AC1)\n   Fails first with: 50\n",
+};
+
 describe("the panel of one run", () => {
   const T = NOW - 5 * HOUR;
   const TO_BUILD: IssueDetailsView["history"] = [
@@ -217,8 +237,7 @@ describe("the panel of one run", () => {
       return { said: text(body ?? ""), links: links(body ?? "") };
     };
     const spec = open(GATE);
-    expect(spec.said).toMatch(/3f9c2e1a7b4d.*Nothing is built until you approve/);
-    expect(spec.links).toEqual(["https://github.com/acme/shop/issues/7"]);
+    expect(spec.said).toMatch(/Nothing is built until you approve/);
     const merge = open(PULL, { pull: 44 });
     expect(merge.said).toContain("Greenwright never merges");
     expect(merge.links).toEqual(["https://github.com/acme/shop/pull/44"]);
@@ -238,7 +257,7 @@ describe("the panel of one run", () => {
     const none = { expanded: undefined, logs: [] };
     const closed = { expanded: "false", logs: [] };
     const working = details(BUILD, TO_BUILD, { working: true });
-    expect(shown(working)).toEqual([closed, none, closed, none, { expanded: "true", logs: ["log-4"] }, none, none]);
+    expect(shown(working)).toEqual([closed, none, closed, closed, { expanded: "true", logs: ["log-4"] }, none, none]);
     expect(shown(details({ kind: "failed", from: BUILD, reason: "x" }, TO_BUILD))[4]).toEqual({ expanded: "true", logs: ["log-4"] });
     // At the gate, what the agents said is done and closed: the question for a person is what is open.
     expect(shown(details(GATE, TO_BUILD.slice(0, 4)))[2]).toEqual(closed);
@@ -250,7 +269,7 @@ describe("the panel of one run", () => {
           [4, false],
         ]),
       ),
-    ).toEqual([closed, none, { expanded: "true", logs: ["log-2"] }, none, closed, none, none]);
+    ).toEqual([closed, none, { expanded: "true", logs: ["log-2"] }, closed, closed, none, none]);
     // Only what is still going on is live, and can be followed.
     const live = (run: IssueDetailsView) => classed(runPanel(run, NOW, { stages: new Set([4]), chosen: new Map() }), "live").map((foot) => text(foot));
     expect(live(working)).toEqual(["Live from the agent Follow again"]);
@@ -272,18 +291,71 @@ describe("the panel of one run", () => {
     expect((["intake", "baseline", "spec", "build", "review"] as const).map(stageOfOutput)).toEqual([0, 1, 2, 4, 5]);
   });
 
+  describe("the spec and the plan", () => {
+    type View = NonNullable<Parameters<typeof runPanel>[2]>;
+    const shown = (state: IssueView["state"], view: Partial<View> = {}) =>
+      runPanel(details(state, TO_BUILD), NOW, { stages: new Set(), chosen: new Map(), ...view });
+    const keys = (panel: Content[]) =>
+      all(panel).flatMap((tree) => (tree.tag === "button" ? [`${tree.attributes["data-key"]}${"disabled" in tree.attributes ? " disabled" : ""}`] : []));
+
+    it("are there to read at the gate, before the buttons, so nobody has to leave for GitHub", () => {
+      const panel = shown(GATE, { spec: SPEC });
+      expect(text(classed(panel, "ask"))).toMatch(
+        /Discount codes Problem Pay less, <b>please<\/b>\. Plan Test list 1\. SAVE10 takes 10% off.*3f9c2e1a7b4d.*Approve this spec Ask for changes/,
+      );
+      expect(
+        classed(panel, "doc")
+          .flatMap((doc) => all(doc))
+          .map((tree) => tree.tag),
+      ).toEqual(expect.arrayContaining(["h2", "h3", "p", "ol", "strong"]));
+    });
+
+    it("cannot be approved before they are there; when they cannot be read, GitHub still has them", () => {
+      expect(keys(shown(GATE))).toEqual(["act-approve disabled", "open-revise disabled", "open-cancel"]);
+      expect(text(shown(GATE))).toContain("Reading the spec");
+      // Read before the spec was revised: not the one that waits.
+      expect(keys(shown(GATE, { spec: { ...SPEC, specHash: "a".repeat(64) } }))[0]).toBe("act-approve disabled");
+      const failed = shown(GATE, { spec: { problem: "GitHub <b>does not</b> answer" } });
+      expect(text(failed)).toContain("GitHub <b>does not</b> answer");
+      expect(keys(failed)).toEqual(["again-spec", "act-approve", "open-revise", "open-cancel"]);
+      expect(links(classed(failed, "ask"))).toEqual(["https://github.com/acme/shop/issues/7"]);
+    });
+
+    it("can be opened again behind the approval while the run is built from them", () => {
+      const at = (panel: Content[]) => classed(panel, "stage")[3];
+      const closed = at(shown(BUILD));
+      expect(all(closed ?? "").find((tree) => tree.tag === "button")?.attributes).toMatchObject({ "aria-expanded": "false", "data-key": "stage-3" });
+      const open = at(shown(BUILD, { chosen: new Map([[3, true]]), spec: SPEC }));
+      expect(text(open ?? "")).toContain("Pay less");
+      expect(keys([open ?? ""])).toEqual(["stage-3"]);
+      expect(all(at(shown({ kind: "merged" })) ?? "").some((tree) => tree.tag === "button")).toBe(false);
+
+      const opened = new Map([[3, true]]);
+      const none = new Map<number, boolean>();
+      expect([
+        specShown(GATE, none),
+        specShown(BUILD, none),
+        specShown(BUILD, opened),
+        specShown({ kind: "failed", from: BUILD, reason: "x" }, opened),
+      ]).toEqual([HASH, undefined, HASH, HASH]);
+      expect(specShown({ kind: "intake" }, opened)).toBeUndefined();
+    });
+  });
+
   describe("what can be done there", () => {
     type View = NonNullable<Parameters<typeof runPanel>[2]>;
     const VIEW: View = { stages: new Set(), chosen: new Map() };
     const shown = (state: IssueView["state"], view: Partial<View> = {}) => runPanel(details(state, TO_BUILD), NOW, { ...VIEW, ...view });
     const buttons = (panel: Content[]) =>
       all(panel).flatMap((tree) =>
-        tree.tag === "button" ? [[tree.attributes["data-key"], text(tree), ...("disabled" in tree.attributes ? ["disabled"] : [])]] : [],
+        tree.tag === "button" && tree.attributes["data-key"] !== "stage-3"
+          ? [[tree.attributes["data-key"], text(tree), ...("disabled" in tree.attributes ? ["disabled"] : [])]]
+          : [],
       );
 
     it("is approving or asking for changes at the gate, retrying what stopped, and cancelling whatever is not over", () => {
       const cancel = ["open-cancel", "Cancel this run"];
-      expect(buttons(shown(GATE))).toEqual([["act-approve", "Approve this spec"], ["open-revise", "Ask for changes"], cancel]);
+      expect(buttons(shown(GATE, { spec: SPEC }))).toEqual([["act-approve", "Approve this spec"], ["open-revise", "Ask for changes"], cancel]);
       expect(buttons(shown({ kind: "failed", from: BUILD, reason: "x" }))).toEqual([["act-retry", "Retry"], cancel]);
       expect(buttons(shown({ kind: "blocked", reason: "x" }))).toEqual([["act-retry", "Retry"], cancel]);
       expect(buttons(shown(BUILD))).toEqual([cancel]);

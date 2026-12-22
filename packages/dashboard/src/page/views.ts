@@ -1,7 +1,7 @@
 // What each part of the page says (ADR-0024), as descriptions for render.
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
-import type { IssueState, KeptOutputLine, OutputStage, StateChange } from "@greenwright/core";
+import type { IssueState, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
 import type { IssueDetailsView, IssueView, Overview } from "../source.js";
 import { h, type Content, type Tree } from "./tree.js";
 
@@ -101,12 +101,19 @@ export interface PanelView {
   /** Which stages have output to show, and which of them a person opened or closed; the others follow the run. */
   readonly stages: ReadonlySet<number>;
   readonly chosen: ReadonlyMap<number, boolean>;
+  /** The spec in the run's state, or why it cannot be shown; undefined while it is still being read. */
+  readonly spec?: SpecText | { readonly problem: string } | undefined;
   /** What is open to fill in or confirm: the notes for a revision, or whether to cancel for good. */
   readonly open?: "revise" | "cancel" | undefined;
   /** Whether an action is on its way: nothing else can be asked until its answer. */
   readonly sending?: boolean;
   /** Why the last action was not carried out. */
   readonly problem?: string | undefined;
+}
+
+/** The spec a run waits on or is built from, by its hash, when its panel shows it now: at the gate, or opened later. */
+export function specShown(_state: IssueState, _chosen: ReadonlyMap<number, boolean>): string | undefined {
+  return undefined;
 }
 
 /** The place on the panel of a stage that has output. */
