@@ -98,6 +98,35 @@ describe("an action from the dashboard", () => {
     expect(run.github.unknown).toEqual([]);
   });
 
+  it("is carried out while the poll that found the issue still works on another one, the first poll too", async () => {
+    const results: unknown[] = [];
+    let intakes = 0;
+    let specHash = "";
+    const { run, watcher, act } = await start(goodRun(), (machine) => async (command, args, options) => {
+      if (!args.join(" ").includes("--name greenwright-intake-")) return machine(command, args, options);
+      intakes += 1;
+      if (intakes === 1) return machine(command, args, options);
+      // The agent of the poll's other issue is at work: #7 waits already, or the issue is new to the list itself.
+      if (intakes === 2) {
+        specHash = await hashOf(run);
+        results.push(act({ kind: "approve", specHash }));
+      } else {
+        results.push(act({ kind: "approve", specHash }, 9));
+      }
+      return { ok: false, error: "no answer in this test" };
+    });
+    run.github.openIssue({ number: 8, title: "Other", body: "", author: "dana", labelledBy: "tara" });
+    await watcher.poll();
+    expect(results).toEqual([{ ok: true, value: { kind: "build", specHash } }]);
+    await watcher.poll();
+    expect(run.printed).toContain("    #7: build → review → awaiting-pr-approval");
+
+    run.github.openIssue({ number: 9, title: "Third", body: "", author: "dana", labelledBy: "tara" });
+    await watcher.poll();
+    // Not "closed, or without its label": it is on the list this poll works through.
+    expect(results[1]).toEqual({ ok: false, error: "no spec waits for approval any more" });
+  });
+
   it("asks for changes in the notes' own words, which the spec writer gets and the status shows as plain text", async () => {
     const script = { ...goodRun(), "spec-writer": [answers(SPEC), answers(SPEC)], planner: [answers(PLAN), answers(PLAN)] };
     const { run, watcher, act } = await start(script);
