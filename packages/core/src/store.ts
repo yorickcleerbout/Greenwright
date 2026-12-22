@@ -31,6 +31,20 @@ export interface StoredIssue {
   readonly labelCursor: CommentCursor;
   /** What the agent runs on this issue have used so far, all runs together. */
   readonly usage: Usage;
+  /** The issue's title as GitHub last gave it: written by whoever opened the issue, so untrusted text. */
+  readonly title?: string;
+  /** The number of its pull request, once it has one. */
+  readonly pull?: number;
+  /** When it was picked up, in milliseconds since 1970; absent when that is not known (restored, or tracked before 1.4). */
+  readonly pickedUpAtMs?: number;
+  /** When its run was over (merged, declined or cancelled); absent until then, or when that is not known. */
+  readonly finishedAtMs?: number;
+}
+
+/** What GitHub says of an issue that the store keeps to show: what is left out stays as it was. */
+export interface IssueDetails {
+  readonly title?: string;
+  readonly pull?: number;
 }
 
 /** What Greenwright's record of an issue on GitHub says, for Store.restore. */
@@ -93,6 +107,8 @@ export interface Store {
   advanceCommentCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
   /** Moves the issue's label cursor forward, past label events that have been handled. */
   advanceLabelCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
+  /** Remembers the issue's title or its pull request's number, as GitHub gives them. */
+  setDetails(key: IssueKey, details: IssueDetails): StoreResult<undefined>;
   /** Adds what one agent run used to the issue's total, and returns the new total. */
   addUsage(key: IssueKey, usage: Usage): StoreResult<Usage>;
   /** Closes the database. */
@@ -552,6 +568,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         setLabelCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
       });
+    },
+
+    setDetails() {
+      return fail("not implemented");
     },
 
     addUsage(raw, usage) {
