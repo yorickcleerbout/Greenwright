@@ -7,7 +7,7 @@ import { makePrivate } from "@greenwright/platform";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { IssueStateSchema } from "./state-schema.js";
-import { transition, type IssueEvent, type IssueState } from "./state-machine.js";
+import { isFinished, transition, type IssueEvent, type IssueState } from "./state-machine.js";
 
 /** Which issue: "owner/name" and the issue number. */
 export interface IssueKey {
@@ -31,6 +31,47 @@ export interface StoredIssue {
   readonly labelCursor: CommentCursor;
   /** What the agent runs on this issue have used so far, all runs together. */
   readonly usage: Usage;
+  /** The issue's title as GitHub last gave it: written by whoever opened the issue, so untrusted text. */
+  readonly title?: string;
+  /** The number of its pull request, once it has one. */
+  readonly pull?: number;
+  /** When it was picked up, in milliseconds since 1970; absent when that is not known (restored, or tracked before 1.4). */
+  readonly pickedUpAtMs?: number;
+  /** When its run was over (merged, declined or cancelled); absent until then, or when that is not known. */
+  readonly finishedAtMs?: number;
+}
+
+/**
+ * What moved an issue: Greenwright's own work, a label, a comment, or its
+ * pull request being merged or closed. "restored" starts the history of an
+ * issue whose earlier changes are not known: rebuilt from its status
+ * comment, or tracked before 1.4.
+ */
+export type ChangeSource = "greenwright" | "label" | "comment" | "pull-request" | "restored";
+
+/** Why an issue moves, for its history. */
+export interface ChangeCause {
+  readonly source: ChangeSource;
+  /** The GitHub login of the person who did it. */
+  readonly actor?: string;
+  /** When it happened, when that was before now (a merge seen later), in milliseconds since 1970. */
+  readonly atMs?: number;
+}
+
+/** One change of an issue's state. */
+export interface StateChange {
+  /** The state it left; absent for the first one. */
+  readonly from?: IssueState["kind"];
+  readonly to: IssueState["kind"];
+  readonly atMs: number;
+  readonly source: ChangeSource;
+  readonly actor?: string;
+}
+
+/** What GitHub says of an issue that the store keeps to show: what is left out stays as it was. */
+export interface IssueDetails {
+  readonly title?: string;
+  readonly pull?: number;
 }
 
 /** What Greenwright's record of an issue on GitHub says, for Store.restore. */
@@ -74,15 +115,20 @@ export interface Store {
    */
   list(repo: string): StoreResult<readonly StoredIssue[]>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
-  track(key: IssueKey): StoreResult<StoredIssue>;
+  track(key: IssueKey, cause?: ChangeCause): StoreResult<StoredIssue>;
   /**
    * Tracks an issue the store has lost, where its record on GitHub says it
    * was: its state, its comment cursor and what it has used. An issue that is
    * already tracked is left as it is: the store's own state wins.
    */
   restore(key: IssueKey, restored: RestoredIssue): StoreResult<StoredIssue>;
-  /** Applies an event through the state machine and saves the result, all or nothing. */
-  apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
+  /**
+   * Applies an event through the state machine and saves the result, all or
+   * nothing. Without a `cause`, it is Greenwright's own work, done now.
+   */
+  apply(key: IssueKey, event: IssueEvent, cause?: ChangeCause): StoreResult<StoredIssue>;
+  /** Every change of the issue's state, oldest first; none for an issue that is not tracked. */
+  history(key: IssueKey): StoreResult<readonly StateChange[]>;
   /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
   acquire(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
   /** Extends `holder`'s lease by `ttlMs` from now (a heartbeat): only while `holder` still holds it. */
@@ -93,6 +139,8 @@ export interface Store {
   advanceCommentCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
   /** Moves the issue's label cursor forward, past label events that have been handled. */
   advanceLabelCursor(key: IssueKey, cursor: CommentCursor): StoreResult<CommentCursor>;
+  /** Remembers the issue's title or its pull request's number, as GitHub gives them. */
+  setDetails(key: IssueKey, details: IssueDetails): StoreResult<undefined>;
   /** Adds what one agent run used to the issue's total, and returns the new total. */
   addUsage(key: IssueKey, usage: Usage): StoreResult<Usage>;
   /** Closes the database. */
@@ -134,6 +182,30 @@ const MIGRATIONS: readonly string[] = [
   `ALTER TABLE issues ADD COLUMN labels_after_id INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE issues ADD COLUMN labels_since TEXT NOT NULL DEFAULT '';
    UPDATE issues SET labels_since = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');`,
+  // 5 → 6: what the dashboard shows of an issue (ADR-0024). A finished run
+  // never changes again, so it ended when its state last changed; when an
+  // issue was picked up was never kept, and stays unknown. A damaged state is
+  // passed over here: reading that issue reports it.
+  `ALTER TABLE issues ADD COLUMN title TEXT;
+   ALTER TABLE issues ADD COLUMN pull INTEGER;
+   ALTER TABLE issues ADD COLUMN picked_up_at INTEGER;
+   ALTER TABLE issues ADD COLUMN finished_at INTEGER;
+   UPDATE issues SET finished_at = updated_at
+     WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IN ('merged', 'declined', 'cancelled');
+   CREATE TABLE changes (
+     id         INTEGER PRIMARY KEY,
+     repo       TEXT    NOT NULL,
+     number     INTEGER NOT NULL,
+     from_state TEXT,
+     to_state   TEXT    NOT NULL,
+     at         INTEGER NOT NULL,
+     source     TEXT    NOT NULL,
+     actor      TEXT
+   ) STRICT;
+   CREATE INDEX changes_of_issue ON changes (repo, number);
+   INSERT INTO changes (repo, number, to_state, at, source)
+     SELECT repo, number, json_extract(state, '$.kind'), updated_at, 'restored' FROM issues
+     WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IS NOT NULL;`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -153,6 +225,37 @@ const IssueRow = z.object({
   labels_since: z.iso.datetime(),
   used_tokens: z.number(),
   used_micro_usd: z.number(),
+  title: z.string().nullable(),
+  pull: z.number().nullable(),
+  picked_up_at: z.number().nullable(),
+  finished_at: z.number().nullable(),
+});
+
+/** Every kind of state, for reading a change back; the type makes the compiler check none is missing. */
+const KINDS: Readonly<Record<IssueState["kind"], true>> = {
+  intake: true,
+  "needs-info": true,
+  declined: true,
+  baseline: true,
+  blocked: true,
+  "spec-and-plan": true,
+  "awaiting-spec-approval": true,
+  build: true,
+  review: true,
+  "awaiting-pr-approval": true,
+  merged: true,
+  failed: true,
+  cancelled: true,
+};
+const Kind = z.enum(Object.keys(KINDS) as [IssueState["kind"], ...IssueState["kind"][]]);
+
+/** One row of the changes table. */
+const ChangeRow = z.object({
+  from_state: Kind.nullable(),
+  to_state: Kind,
+  at: z.number(),
+  source: z.enum(["greenwright", "label", "comment", "pull-request", "restored"]),
+  actor: z.string().nullable(),
 });
 
 /** A record from GitHub, checked before it becomes a row. */
@@ -277,20 +380,24 @@ async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok
 
 function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(
-    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,
+    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd, title, pull, picked_up_at, finished_at FROM issues WHERE repo = ? AND number = ?`,
   );
   const selectNumbers = db.prepare("SELECT number FROM issues WHERE repo = ? ORDER BY number");
   const insert = db.prepare(
-    "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since, picked_up_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
   // DO NOTHING: an issue the store still tracks keeps its own state.
   const restoreRow = db.prepare(
     "INSERT INTO issues (repo, number, state, updated_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
-  const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
+  const update = db.prepare("UPDATE issues SET state = ?, updated_at = ?, finished_at = ? WHERE repo = ? AND number = ?");
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLabelCursor = db.prepare("UPDATE issues SET labels_after_id = ?, labels_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
+  const insertChange = db.prepare("INSERT INTO changes (repo, number, from_state, to_state, at, source, actor) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const selectChanges = db.prepare("SELECT from_state, to_state, at, source, actor FROM changes WHERE repo = ? AND number = ? ORDER BY id");
+  // COALESCE: what is not given (null) stays as it was.
+  const setShown = db.prepare("UPDATE issues SET title = COALESCE(?, title), pull = COALESCE(?, pull) WHERE repo = ? AND number = ?");
   const setUsage = db.prepare("UPDATE issues SET used_tokens = ?, used_micro_usd = ? WHERE repo = ? AND number = ?");
 
   const read = (key: Key): StoreResult<StoredIssue | undefined> => {
@@ -306,7 +413,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       return fail(`the stored state of ${key.repo}#${key.number} is damaged; delete the store to rebuild it from GitHub`);
     }
 
-    const { lease_holder: holder, lease_expires_at: expiresAtMs } = parsed.data;
+    const { lease_holder: holder, lease_expires_at: expiresAtMs, title, pull, picked_up_at: pickedUpAtMs, finished_at: finishedAtMs } = parsed.data;
     // A lease that has run out is no lease at all: anyone may take the issue.
     const lease = holder !== null && expiresAtMs !== null && expiresAtMs > now() ? { holder, expiresAtMs } : undefined;
     return {
@@ -319,9 +426,18 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
         labelCursor: { afterId: parsed.data.labels_after_id, since: parsed.data.labels_since },
         usage: { tokens: parsed.data.used_tokens, costUsd: parsed.data.used_micro_usd / MICRO },
+        ...(title === null ? {} : { title }),
+        ...(pull === null ? {} : { pull }),
+        ...(pickedUpAtMs === null ? {} : { pickedUpAtMs }),
+        ...(finishedAtMs === null ? {} : { finishedAtMs }),
         ...(lease === undefined ? {} : { lease }),
       },
     };
+  };
+
+  /** Adds a change to the issue's history, in the transaction that makes it. */
+  const saveChange = (key: Key, from: IssueState | undefined, to: IssueState, atMs: number, cause: ChangeCause): void => {
+    insertChange.run(key.repo, key.number, from?.kind ?? null, to.kind, atMs, cause.source, cause.actor ?? null);
   };
 
   /** Gives `holder` the issue until `ttlMs` from now. */
@@ -361,18 +477,21 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    track(raw) {
+    track(raw, cause = { source: "greenwright" }) {
       const key = normaliseKey(raw);
       if (!key.ok) {
         return key;
       }
-      return guarded(() => {
+      return transaction(db, () => {
         const trackedAt = now();
         const since = new Date(trackedAt).toISOString();
-        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since);
+        const added = insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since, trackedAt);
         const stored = read(key.value);
         if (!stored.ok) {
           return stored;
+        }
+        if (added.changes > 0 && stored.value !== undefined) {
+          saveChange(key.value, undefined, stored.value.state, trackedAt, cause);
         }
         return stored.value === undefined ? fail("lost the issue it had just tracked") : { ok: true, value: stored.value };
       });
@@ -389,14 +508,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         return fail(`the record of ${key.value.repo}#${key.value.number} is not one Greenwright wrote`);
       }
       const { state, commentCursor, usage } = checked.data;
-      return guarded(() => {
+      return transaction(db, () => {
         // Rounded, not up: the record holds the total as the store counted it.
         const micro = Math.round(usage.costUsd * MICRO);
         const restoredAt = now();
         // A record written before 1.3 has no label cursor: label events start
         // at the restore, so no label added before is taken as an action.
         const labels = checked.data.labelCursor ?? { afterId: 0, since: new Date(restoredAt).toISOString() };
-        restoreRow.run(
+        const added = restoreRow.run(
           key.value.repo,
           key.value.number,
           JSON.stringify(state),
@@ -412,11 +531,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         if (!stored.ok) {
           return stored;
         }
+        if (added.changes > 0) {
+          saveChange(key.value, undefined, state, restoredAt, { source: "restored" });
+        }
         return stored.value === undefined ? fail("lost the issue it had just restored") : { ok: true, value: stored.value };
       });
     },
 
-    apply(raw, event) {
+    apply(raw, event, cause = { source: "greenwright" }) {
       const key = normaliseKey(raw);
       if (!key.ok) {
         return key;
@@ -430,9 +552,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         if (!next.ok) {
           return fail(next.error);
         }
-        const updatedAtMs = now();
-        update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
-        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
+        // When it happened, if that is known: GitHub's clock can disagree with
+        // this one, so never before the last change, and never after now.
+        const seenAt = now();
+        const updatedAtMs = Math.min(Math.max(cause.atMs ?? seenAt, stored.value.updatedAtMs), seenAt);
+        const over = isFinished(next.state);
+        update.run(JSON.stringify(next.state), updatedAtMs, over ? updatedAtMs : null, key.value.repo, key.value.number);
+        saveChange(key.value, stored.value.state, next.state, updatedAtMs, cause);
+        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs, ...(over ? { finishedAtMs: updatedAtMs } : {}) } };
       });
     },
 
@@ -551,6 +678,47 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         }
         setLabelCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
+      });
+    },
+
+    history(raw) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      return guarded(() => {
+        const rows = z.array(ChangeRow).safeParse(selectChanges.all(key.value.repo, key.value.number));
+        if (!rows.success) {
+          return fail(`the stored history of ${key.value.repo}#${key.value.number} is damaged; delete the store to rebuild it from GitHub`);
+        }
+        return {
+          ok: true,
+          value: rows.data.map((row) => ({
+            ...(row.from_state === null ? {} : { from: row.from_state }),
+            to: row.to_state,
+            atMs: row.at,
+            source: row.source,
+            ...(row.actor === null ? {} : { actor: row.actor }),
+          })),
+        };
+      });
+    },
+
+    setDetails(raw, { title, pull }) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      if (pull !== undefined && !(Number.isSafeInteger(pull) && pull > 0)) {
+        return fail(`${pull} is not a pull request's number`);
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        setShown.run(title ?? null, pull ?? null, key.value.repo, key.value.number);
+        return { ok: true, value: undefined };
       });
     },
 

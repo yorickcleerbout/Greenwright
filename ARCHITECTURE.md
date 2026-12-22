@@ -111,7 +111,7 @@ It is purpose-built (about a hundred lines in `@greenwright/sandbox`): it only o
 
 **Sandbox manager.** Creates one container per agent run from the run's sandbox profile (Section 8.3), builds or selects the image (base image per ecosystem or the repo's devcontainer, Section 13.4), mounts the workspace, applies limits and the network, collects outputs and destroys the container.
 
-**Store.** SQLite (Node's built-in `node:sqlite`, [ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). A Postgres store can be added later behind the same interface for multi-machine workers.
+**Store.** SQLite (Node's built-in `node:sqlite`, [ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). Since 1.4 (layout 6, [ADR-0024](docs/adr/0024-a-local-dashboard.md)) it also keeps what the dashboard shows: each issue's title, its pull request's number, when it was picked up and when its run was over, and a `changes` table with every change of its state: from, to, when, and whether Greenwright's own work, a label, a comment or the pull request moved it, with the login of the person for a label or a comment. A merge is dated by GitHub's `merged_at`, kept between the change before it and now, so a merge seen days later still counts from when it happened. An issue rebuilt from its status comment, or tracked before 1.4, starts its history where it was, with the source `restored`; when it was picked up stays unknown rather than guessed. These are for people to read: no decision depends on them. A Postgres store can be added later behind the same interface for multi-machine workers.
 
 **Audit log.** Append-only JSONL recording every GitHub write (target, marker, payload hash) and every model call (run, agent, model, tokens, cost — not content). Transcripts are stored separately with redaction and a retention period (Section 14).
 
@@ -787,7 +787,7 @@ greenwright/
 | Language | TypeScript, Node.js LTS | Maintainer choice; strong typing for schemas and state |
 | GitHub API | Octokit with `@octokit/auth-app` | Typed API, App auth, conditional requests |
 | Events | Polling; optional webhooks with signature verification | No inbound connection needed by default |
-| Store | Node's built-in `node:sqlite`, one `STRICT` table, states as schema-checked JSON | No native add-on or install script ([ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) |
+| Store | Node's built-in `node:sqlite`, two `STRICT` tables (the issues, and the changes of their states), states as schema-checked JSON | No native add-on or install script ([ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) |
 | Provider layer | Vercel AI SDK wrapped in Greenwright's own interface | Broad provider support with tool calling; wrapper keeps it swappable |
 | Config validation | zod, exported to JSON Schema | Clear errors and editor support |
 | Sandboxes | Podman or Docker (rootless), driven through its command line without a shell | No API socket, no dependency ([ADR-0014](docs/adr/0014-container-runtime-command-line.md)); gVisor optional |

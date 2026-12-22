@@ -122,13 +122,21 @@ describe("readPullOutcome", () => {
     html_url: `https://github.com/acme/shop/pull/${number}`,
     state,
     merged_at,
+    // GitHub closes a pull request at the moment it merges it.
+    closed_at: state === "open" ? null : (merged_at ?? "2026-12-22T08:00:00Z"),
   });
+  const MERGED = Date.UTC(2026, 11, 22, 9);
+  const CLOSED = Date.UTC(2026, 11, 22, 8);
 
   it.each([
     ["one still open", [pull(31, "open")], { number: 31, outcome: "open" }],
-    ["one that was merged", [pull(31, "closed", "2026-12-22T09:00:00Z")], { number: 31, outcome: "merged" }],
-    ["one that was closed without merging", [pull(31, "closed")], { number: 31, outcome: "closed" }],
-    ["the newest, when an earlier build left another", [pull(35, "closed", "2026-12-22T09:00:00Z"), pull(31, "closed")], { number: 35, outcome: "merged" }],
+    ["one that was merged", [pull(31, "closed", "2026-12-22T09:00:00Z")], { number: 31, outcome: "merged", endedAtMs: MERGED }],
+    ["one that was closed without merging", [pull(31, "closed")], { number: 31, outcome: "closed", endedAtMs: CLOSED }],
+    [
+      "the newest, when an earlier build left another",
+      [pull(35, "closed", "2026-12-22T09:00:00Z"), pull(31, "closed")],
+      { number: 35, outcome: "merged", endedAtMs: MERGED },
+    ],
     ["the open one, whatever was closed after it", [pull(35, "closed"), pull(31, "open")], { number: 31, outcome: "open" }],
     ["none at all", [], undefined],
   ])("tells how the issue's pull request stands: %s", async (_description, body, expected) => {

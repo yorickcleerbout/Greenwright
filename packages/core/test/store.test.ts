@@ -27,6 +27,24 @@ async function mustOpen(path: string, now?: () => number): Promise<Store> {
   return result.value;
 }
 
+/** Writes a store at `path` as Greenwright 1.3 left it (layout 5), with these acme/shop issues: number, state and when it changed. */
+function layout5(path: string, issues: readonly (readonly [number, string, number])[]): void {
+  const old = new DatabaseSync(path);
+  old.exec(`
+    CREATE TABLE issues (repo TEXT NOT NULL, number INTEGER NOT NULL, state TEXT NOT NULL, updated_at INTEGER NOT NULL,
+                         lease_holder TEXT, lease_expires_at INTEGER,
+                         comments_after_id INTEGER NOT NULL DEFAULT 0, comments_since TEXT NOT NULL DEFAULT '',
+                         used_tokens INTEGER NOT NULL DEFAULT 0, used_micro_usd INTEGER NOT NULL DEFAULT 0,
+                         labels_after_id INTEGER NOT NULL DEFAULT 0, labels_since TEXT NOT NULL DEFAULT '',
+                         PRIMARY KEY (repo, number)) STRICT;
+    PRAGMA user_version = 5;
+  `);
+  const since = "2026-12-21T10:00:00.000Z";
+  const insert = old.prepare("INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since) VALUES ('acme/shop', ?, ?, ?, ?, ?)");
+  for (const [number, state, at] of issues) insert.run(number, state, at, since, since);
+  old.close();
+}
+
 describe("openStore", () => {
   it("tracks a new issue in intake, and returns it", async () => {
     const clock = fakeClock();
@@ -43,6 +61,7 @@ describe("openStore", () => {
         commentCursor: { afterId: 0, since: new Date(clock.now()).toISOString() },
         labelCursor: { afterId: 0, since: new Date(clock.now()).toISOString() },
         usage: { tokens: 0, costUsd: 0 },
+        pickedUpAtMs: clock.now(),
       },
     });
     expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { state: { kind: "intake" } } });
@@ -123,12 +142,12 @@ describe("openStore", () => {
       expect(await isPrivate(path, "file")).toBe(true);
     });
 
-    it("creates a new store with the current layout, version 5", async () => {
+    it("creates a new store with the current layout, version 6", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
       inspector.close();
     });
 
@@ -155,8 +174,32 @@ describe("openStore", () => {
       store.close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
       inspector.close();
+    });
+
+    it("upgrades a store from layout 5: when a finished run ended is known, when one was picked up is not, and a damaged row stops nothing", async () => {
+      const path = join(dir, "state.db");
+      layout5(path, [
+        [7, '{"kind":"merged"}', 7_000],
+        [8, '{"kind":"build","specHash":"3f9c2e1a7b4d"}', 8_000],
+        [9, "not JSON", 9_000],
+        [10, '{"kind":"cancelled"}', 10_000],
+      ]);
+
+      const store = await mustOpen(path);
+      const listed = store.list("acme/shop");
+      const histories = [7, 8, 9].map((number) => store.history({ repo: "acme/shop", number }));
+      store.close();
+      expect(
+        listed.ok && listed.value.map(({ number, pickedUpAtMs, finishedAtMs, title, pull }) => ({ number, pickedUpAtMs, finishedAtMs, title, pull })),
+      ).toEqual([{ number: 7, finishedAtMs: 7_000 }, { number: 8 }, { number: 10, finishedAtMs: 10_000 }]);
+      // The history starts where the issue was: how it got there was never kept.
+      expect(histories).toEqual([
+        { ok: true, value: [{ to: "merged", atMs: 7_000, source: "restored" }] },
+        { ok: true, value: [{ to: "build", atMs: 8_000, source: "restored" }] },
+        { ok: true, value: [] },
+      ]);
     });
 
     it("keeps a private copy of a store before upgrading it, leaves an earlier copy of the same layout alone, and copies nothing it does not upgrade", async () => {
@@ -215,6 +258,103 @@ describe("openStore", () => {
       expect(() => reopened.get(SHOP_7)).not.toThrow();
       expect(reopened.get(SHOP_7)).toMatchObject({ ok: false, error: expect.stringContaining("rebuild it from GitHub") });
       reopened.close();
+    });
+  });
+
+  describe("what it keeps to show (layout 6, ADR-0024)", () => {
+    it("remembers the title and the pull request, each until GitHub gives another", async () => {
+      const store = await mustOpen(":memory:");
+      expect(store.setDetails(SHOP_7, { title: "Discount codes" })).toMatchObject({ ok: false, error: expect.stringContaining("not tracked") });
+      store.track(SHOP_7);
+      expect(store.setDetails(SHOP_7, { title: "Discount codes" })).toEqual({ ok: true, value: undefined });
+      store.setDetails(SHOP_7, { pull: 31 });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { title: "Discount codes", pull: 31 } });
+      store.setDetails(SHOP_7, { title: "Discount codes for members" });
+      expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { title: "Discount codes for members", pull: 31 } });
+      expect(store.setDetails(SHOP_7, { pull: 0 })).toMatchObject({ ok: false });
+      store.close();
+    });
+
+    it("remembers when an issue was picked up and when its run was over, and not when a restored one was", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      store.track(SHOP_7);
+      const pickedUpAtMs = clock.now();
+      clock.advance(60_000);
+      store.apply(SHOP_7, { type: "intake.actionable" });
+      expect(store.get(SHOP_7)).not.toHaveProperty("value.finishedAtMs");
+      clock.advance(60_000);
+      const over = store.apply(SHOP_7, { type: "command.cancel" });
+      expect(over).toMatchObject({ ok: true, value: { pickedUpAtMs, finishedAtMs: clock.now() } });
+      expect(store.get(SHOP_7)).toEqual(over);
+
+      const SHOP_8 = { repo: "acme/shop", number: 8 };
+      store.restore(SHOP_8, {
+        state: { kind: "baseline" },
+        commentCursor: { afterId: 0, since: "2026-12-14T20:15:00.000Z" },
+        usage: { tokens: 0, costUsd: 0 },
+      });
+      expect(store.get(SHOP_8)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
+      expect(store.get(SHOP_8)).not.toHaveProperty("value.pickedUpAtMs");
+      store.close();
+    });
+  });
+
+  describe("history (layout 6, ADR-0024)", () => {
+    it("keeps every change of an issue's state, with when, what moved it and who", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      const start = clock.now();
+      store.track(SHOP_7, { source: "label", actor: "tara" });
+      // Tracking it again changes nothing, so it adds nothing.
+      store.track(SHOP_7, { source: "label", actor: "wanda" });
+      clock.advance(1_000);
+      store.apply(SHOP_7, { type: "intake.actionable" });
+      clock.advance(1_000);
+      // Refused: the issue did not move.
+      store.apply(SHOP_7, { type: "command.retry" }, { source: "comment", actor: "wanda" });
+      store.apply(SHOP_7, { type: "command.cancel" }, { source: "comment", actor: "wanda" });
+      expect(store.history({ repo: "Acme/Shop", number: 7 })).toEqual({
+        ok: true,
+        value: [
+          { to: "intake", atMs: start, source: "label", actor: "tara" },
+          { from: "intake", to: "baseline", atMs: start + 1_000, source: "greenwright" },
+          { from: "baseline", to: "cancelled", atMs: start + 2_000, source: "comment", actor: "wanda" },
+        ],
+      });
+      expect(store.history({ repo: "acme/shop", number: 8 })).toEqual({ ok: true, value: [] });
+      store.close();
+    });
+
+    it("dates a change when it happened, but never before the one before it, nor after now", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      const start = clock.now();
+      const waiting = (number: number) => {
+        const key = { repo: "acme/shop", number };
+        store.restore(key, {
+          state: { kind: "awaiting-pr-approval", specHash: HASH },
+          commentCursor: { afterId: 0, since: "2026-12-14T20:15:00.000Z" },
+          usage: { tokens: 0, costUsd: 0 },
+        });
+        return key;
+      };
+      const [seenLater, clockBehind, clockAhead] = [waiting(7), waiting(8), waiting(9)];
+      clock.advance(60_000);
+      const merge = (key: { repo: string; number: number }, atMs: number) => store.apply(key, { type: "pr.merged" }, { source: "pull-request", atMs });
+
+      expect(merge(seenLater, start + 5_000)).toMatchObject({ ok: true, value: { finishedAtMs: start + 5_000, updatedAtMs: start + 5_000 } });
+      expect(store.get(seenLater)).toMatchObject({ ok: true, value: { finishedAtMs: start + 5_000 } });
+      expect(store.history(seenLater)).toEqual({
+        ok: true,
+        value: [
+          { to: "awaiting-pr-approval", atMs: start, source: "restored" },
+          { from: "awaiting-pr-approval", to: "merged", atMs: start + 5_000, source: "pull-request" },
+        ],
+      });
+      expect(merge(clockBehind, start - 5_000)).toMatchObject({ ok: true, value: { finishedAtMs: start } });
+      expect(merge(clockAhead, start + 99_000)).toMatchObject({ ok: true, value: { finishedAtMs: start + 60_000 } });
+      store.close();
     });
   });
 

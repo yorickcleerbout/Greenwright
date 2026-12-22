@@ -55,10 +55,15 @@ export type Transition = { readonly ok: true; readonly state: IssueState } | { r
 /** States after which nothing more happens: the run is over. */
 const FINISHED: ReadonlySet<IssueState["kind"]> = new Set(["merged", "declined", "cancelled"]);
 
+/** Whether a run in `state` is over: merged, declined or cancelled. */
+export function isFinished(state: IssueState): boolean {
+  return FINISHED.has(state.kind);
+}
+
 /** Applies `event` to `state`. Never throws: an event that does not fit is refused. */
 export function transition(state: IssueState, event: IssueEvent): Transition {
   // Once a run is over, nothing changes it again, not even a cancel or a retry.
-  if (FINISHED.has(state.kind)) {
+  if (isFinished(state)) {
     return refuse(state, event);
   }
   // A maintainer can stop any run that is not over yet.
