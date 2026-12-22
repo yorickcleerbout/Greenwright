@@ -54,6 +54,8 @@ function tab(hash: string, stored: { readonly token?: string; readonly kept?: Re
   session.getItem = (key) => session.map.get(key) ?? null;
   session.setItem = (key, value) => void session.map.set(key, value);
   const asked: { path: string; authorization: string | null }[] = [];
+  /** What was asked of the runs. */
+  const sent: { path: string; type: string | null; body: unknown }[] = [];
   const answers: Record<string, { status: number; body: unknown } | "down"> = {
     "/api/overview": { status: 200, body: OVERVIEW },
     "/api/issues/acme/shop/7": { status: 200, body: DETAILS },
@@ -75,6 +77,7 @@ function tab(hash: string, stored: { readonly token?: string; readonly kept?: Re
     addEventListener: listen,
     setInterval: (call: () => void, ms: number) => ticks.set(ms, call).size,
     fetch: async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST") sent.push({ path, type: new Headers(init.headers).get("content-type"), body: JSON.parse(String(init.body)) });
       asked.push({ path, authorization: new Headers(init?.headers).get("authorization") });
       const answer = answers[path] ?? { status: 404, body: { error: "Greenwright does not know this issue" } };
       if (answer === "down") throw new TypeError("Failed to fetch");
@@ -89,6 +92,7 @@ function tab(hash: string, stored: { readonly token?: string; readonly kept?: Re
     session: session.map,
     kept: local.map,
     asked,
+    sent,
     answers,
     intervals: () => [...ticks.keys()],
     refresh: async () => (ticks.get(REFRESH_MS)?.(), await settle()),
@@ -213,6 +217,95 @@ describe("what an open run says (ADR-0024)", () => {
     await page.refresh();
     expect(log(4)?.children).toHaveLength(10);
     expect(page.notice.textContent).toBe("");
+  });
+});
+
+describe("steering a run from its panel (ADR-0024)", () => {
+  const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
+  const GATE: IssueDetailsView = { ...DETAILS, state: { kind: "awaiting-spec-approval", specHash: HASH } };
+  const ACTIONS = "/api/issues/acme/shop/7/actions";
+  async function gate() {
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: GATE };
+    page.answers[ACTIONS] = { status: 200, body: { kind: "build", specHash: HASH } };
+    await page.start();
+    const find = (key: string) =>
+      [...page.run.querySelectorAll("button"), ...page.run.querySelectorAll("textarea")].find((one) => one.getAttribute("data-key") === key);
+    const click = async (key: string) => (find(key)?.fire("click"), await new Promise((resolve) => setTimeout(resolve, 10)));
+    return { page, find, click };
+  }
+
+  it("sends an approval of the very spec it shows, once, and shows at once where the run is then", async () => {
+    const { page, find, click } = await gate();
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: { ...GATE, state: { kind: "build", specHash: HASH } } };
+    find("act-approve")?.focus();
+    find("act-approve")?.fire("click");
+    // Clicked again before the answer.
+    find("act-approve")?.fire("click");
+    await click("nothing");
+    expect(page.sent).toEqual([{ path: ACTIONS, type: "application/json", body: { kind: "approve", specHash: HASH } }]);
+    expect(page.asked.find(({ path }) => path === ACTIONS)?.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(find("act-approve")).toBeUndefined();
+    // The button is gone; the keyboard stays with the run.
+    expect(page.document.activeElement).toBe(page.run);
+  });
+
+  it("keeps the notes for a revision while the page around them changes, and sends them as written", async () => {
+    const { page, find, click } = await gate();
+    await click("open-revise");
+    const field = find("notes");
+    expect(page.document.activeElement).toBe(field);
+    if (field !== undefined) Object.assign(field, { value: "Also cover\n<b>SAVE20</b>", selectionStart: 4, selectionEnd: 6 });
+    field?.fire("input");
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: { ...GATE, title: "Discount codes, again" } };
+    await page.refresh();
+    expect(find("notes")).not.toBe(field);
+    expect(find("notes")).toMatchObject({ value: "Also cover\n<b>SAVE20</b>", selectionStart: 4, selectionEnd: 6 });
+    expect(page.document.activeElement).toBe(find("notes"));
+    await click("act-revise");
+    expect(page.sent.map(({ body }) => body)).toEqual([{ kind: "revise", specHash: HASH, notes: "Also cover\n<b>SAVE20</b>" }]);
+    expect(find("notes")).toBeUndefined();
+    // Sent, so not there the next time.
+    await click("open-revise");
+    expect(find("notes")?.value).toBe("");
+  });
+
+  it("cancels only after a second click, and retries with one", async () => {
+    const { page, find, click } = await gate();
+    await click("open-cancel");
+    expect(page.sent).toEqual([]);
+    await click("close");
+    expect(find("act-cancel")).toBeUndefined();
+    await click("open-cancel");
+    await click("act-cancel");
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: { ...GATE, state: { kind: "failed", from: { kind: "intake" }, reason: "x" } } };
+    await page.refresh();
+    await click("act-retry");
+    expect(page.sent.map(({ body }) => body)).toEqual([{ kind: "cancel" }, { kind: "retry" }]);
+  });
+
+  it("says why an action was not done, or that it does not know, and lets a person try again with their notes kept", async () => {
+    const { page, find, click } = await gate();
+    await click("open-revise");
+    if (find("notes") !== undefined) Object.assign(find("notes") ?? {}, { value: "More" });
+    find("notes")?.fire("input");
+    page.answers[ACTIONS] = { status: 409, body: { error: "the spec has changed since this page showed it: read it again first" } };
+    await click("act-revise");
+    expect(page.run.textContent).toContain("the spec has changed since this page showed it");
+    expect(find("notes")?.value).toBe("More");
+    page.answers[ACTIONS] = "down";
+    await click("act-revise");
+    expect(page.run.textContent).toContain("Greenwright did not answer");
+    expect(page.run.textContent).not.toContain("the spec has changed");
+    page.answers[ACTIONS] = { status: 200, body: {} };
+    await click("act-revise");
+    expect(page.sent).toHaveLength(3);
+    expect(page.run.textContent).not.toContain("Greenwright did not answer");
+    // A token that no longer works shows how to get in, as everywhere.
+    page.answers[ACTIONS] = { status: 401, body: { error: "the token is missing or wrong" } };
+    page.answers["/api/overview"] = { status: 401, body: { error: "the token is missing or wrong" } };
+    await click("act-approve");
+    expect(page.view.textContent).toContain("greenwright dashboard");
   });
 });
 
