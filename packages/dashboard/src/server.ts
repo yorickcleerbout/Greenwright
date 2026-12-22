@@ -6,7 +6,7 @@
 // comes from, the method, and the token.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { StoreResult } from "@greenwright/core";
+import type { RunAction, StoreResult } from "@greenwright/core";
 import { loadPageFiles, type PageFile } from "./page-files.js";
 import { NONCE, proofFor, sameSecret } from "./proof.js";
 
@@ -20,6 +20,8 @@ export interface DashboardSource {
   issue(repo: string, number: number): StoreResult<unknown>;
   /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */
   output(repo: string, number: number, after: number): StoreResult<unknown>;
+  /** Carries out what a person asked for an issue's run; why not, in words for them, when it cannot be done. */
+  act(repo: string, number: number, action: RunAction): StoreResult<unknown>;
 }
 
 export interface DashboardServerOptions {

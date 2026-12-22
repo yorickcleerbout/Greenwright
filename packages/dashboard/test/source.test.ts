@@ -161,6 +161,23 @@ describe("what the runs say, on the dashboard", () => {
   });
 });
 
+describe("an action on the dashboard", () => {
+  it("goes to who can carry it out, with the repository as it is listed here; one that is not is refused", () => {
+    const asked: unknown[] = [];
+    const given = createDashboardSource({
+      store,
+      host: "build-box",
+      repos: () => LISTED,
+      agents: () => ({ working: 1, max: 2 }),
+      act: (...what) => (asked.push(what), { ok: true, value: { kind: "cancelled" } }),
+    });
+    expect(given.act("acme/shop", 7, { kind: "cancel" })).toEqual({ ok: true, value: { kind: "cancelled" } });
+    expect(asked).toEqual([["Acme/Shop", 7, { kind: "cancel" }]]);
+    expect(given.act("acme/other", 7, { kind: "cancel" })).toEqual({ ok: false, error: "acme/other is not in this machine's host config" });
+    expect(asked).toHaveLength(1);
+  });
+});
+
 describe("one issue on the dashboard", () => {
   it("is what the overview says of it, with its history; an issue never tracked is not there", () => {
     issue("acme/shop", 7, [{ type: "intake.actionable" }]);

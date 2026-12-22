@@ -70,6 +70,8 @@ export interface DashboardSourceOptions {
     read(repo: string, number: number, after: number): OutputPart;
     latest(repo: string, number: number): string | undefined;
   };
+  /** Carries out what a person asked for an issue's run; nothing can be asked unless given. */
+  readonly act?: DashboardSource["act"];
   /** The clock; the real one unless given. */
   readonly now?: () => number;
 }
@@ -166,6 +168,8 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       };
       return { ok: true, value: overview };
     },
+
+    act: () => ({ ok: false, error: "nothing can be done from here" }),
 
     output(repo, number, after) {
       const stored = store.get({ repo, number });
