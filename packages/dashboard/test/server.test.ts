@@ -1,0 +1,186 @@
+import { randomBytes } from "node:crypto";
+import { createServer, request, type IncomingHttpHeaders, type Server } from "node:http";
+import { connect } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { probeDashboard, startDashboardServer, type DashboardServer, type DashboardSource } from "../src/index.js";
+
+const TOKEN = randomBytes(32).toString("base64url");
+const OVERVIEW = { issues: [{ repo: "acme/shop", number: 7, title: "<img src=x onerror=alert(1)>" }] };
+
+const closing: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of closing.splice(0)) await close();
+});
+
+/** A running dashboard, and what its source was asked. */
+async function start(source: Partial<DashboardSource> = {}): Promise<DashboardServer & { readonly asked: string[] }> {
+  const asked: string[] = [];
+  const started = await startDashboardServer({
+    port: 0,
+    token: TOKEN,
+    source: {
+      overview: () => (asked.push("overview"), { ok: true, value: OVERVIEW }),
+      issue: (repo, number) => (asked.push(`${repo}#${number}`), { ok: true, value: number === 7 ? { number } : undefined }),
+      ...source,
+    },
+  });
+  expect(started).toMatchObject({ ok: true });
+  if (!started.ok) throw new Error("unreachable: checked just above");
+  closing.push(() => started.value.close());
+  return { ...started.value, asked };
+}
+
+interface Answer {
+  readonly status: number;
+  readonly headers: IncomingHttpHeaders;
+  readonly body: string;
+}
+
+/** One request, with exactly these headers: node:http lets a test set Host and Origin, which fetch does not. */
+function ask(port: number, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const sent = request({ host: "127.0.0.1", port, path, method, headers, agent: false }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => (body += chunk));
+      response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }));
+    });
+    sent.on("error", reject);
+    sent.end();
+  });
+}
+const BEARER = { authorization: `Bearer ${TOKEN}` };
+
+describe("the dashboard's server (ADR-0024)", () => {
+  it("gives the data to whoever sends the token in the header, and tells everyone else the same nothing", async () => {
+    const { port, url, asked } = await start();
+    expect(url).toBe(`http://127.0.0.1:${port}`);
+    const refused = await Promise.all([
+      ask(port, "/api/overview"),
+      ask(port, "/api/overview", { authorization: `Bearer ${TOKEN.slice(0, -1)}` }),
+      ask(port, "/api/overview", { authorization: `Bearer ${randomBytes(32).toString("base64url")}` }),
+      ask(port, "/api/overview", { authorization: `Basic ${TOKEN}` }),
+      ask(port, `/api/overview?token=${TOKEN}`),
+      ask(port, "/api/overview", { cookie: `token=${TOKEN}` }),
+      // What exists is not told either.
+      ask(port, "/api/nothing"),
+    ]);
+    expect(refused.map(({ status, body }) => ({ status, body }))).toEqual(
+      refused.map(() => ({ status: 401, body: '{"error":"the token is missing or wrong"}' })),
+    );
+    expect(asked).toEqual([]);
+
+    const answer = await ask(port, "/api/overview", BEARER);
+    expect(answer).toMatchObject({ status: 200, headers: { "content-type": "application/json; charset=utf-8" } });
+    expect(JSON.parse(answer.body)).toEqual(OVERVIEW);
+  });
+
+  it("refuses a request for any other host name, whatever token it has: a website whose name points here (DNS rebinding)", async () => {
+    const { port, asked } = await start();
+    for (const host of [`evil.example:${port}`, "127.0.0.1", `127.0.0.1:${port + 1}`, `127.0.0.1.evil.example:${port}`]) {
+      expect(await ask(port, "/api/overview", { ...BEARER, host })).toMatchObject({ status: 403 });
+      expect(await ask(port, `/api/proof?nonce=${"a".repeat(43)}`, { host })).toMatchObject({ status: 403 });
+    }
+    expect(asked).toEqual([]);
+    expect(await ask(port, "/api/overview", { ...BEARER, host: `localhost:${port}` })).toMatchObject({ status: 200 });
+  });
+
+  it("refuses a request another site's page makes", async () => {
+    const { port, asked } = await start();
+    for (const origin of ["https://evil.example", "null", `http://127.0.0.1:${port + 1}`, `https://127.0.0.1:${port}`]) {
+      expect(await ask(port, "/api/overview", { ...BEARER, origin })).toMatchObject({ status: 403 });
+    }
+    expect(asked).toEqual([]);
+    expect(await ask(port, "/api/overview", { ...BEARER, origin: `http://127.0.0.1:${port}` })).toMatchObject({ status: 200 });
+  });
+
+  it("protects the page with every answer, a refusal too, and never allows another site to read one", async () => {
+    const { port } = await start();
+    for (const answer of [await ask(port, "/api/overview", BEARER), await ask(port, "/api/overview"), await ask(port, "/nothing")]) {
+      expect(answer.headers).toMatchObject({
+        "content-security-policy": "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "cache-control": "no-store",
+        "cross-origin-resource-policy": "same-origin",
+      });
+      expect(answer.headers).not.toHaveProperty("access-control-allow-origin");
+      expect(answer.headers).not.toHaveProperty("set-cookie");
+    }
+  });
+
+  it("only reads, answers one issue by its repository and number, and says what it does not have", async () => {
+    const { port, asked } = await start();
+    expect(await ask(port, "/api/overview", BEARER, "POST")).toMatchObject({ status: 405, headers: { allow: "GET, HEAD" } });
+    expect(asked).toEqual([]);
+    expect(await ask(port, "/api/issues/acme/shop/7", BEARER)).toMatchObject({ status: 200, body: '{"number":7}' });
+    expect(await ask(port, "/api/issues/acme/shop/8", BEARER)).toMatchObject({ status: 404 });
+    expect(asked).toEqual(["acme/shop#7", "acme/shop#8"]);
+    for (const path of ["/api/issues/acme/shop/0", "/api/issues/acme/shop/7/x", "/api/issues/acme%2Fshop/7", "/api/issues/../../etc/7", "/etc/passwd"]) {
+      expect(await ask(port, path, BEARER)).toMatchObject({ status: 404 });
+    }
+    expect(asked).toHaveLength(2);
+  });
+
+  it("says when the store cannot be read, and goes on after a source that throws", async () => {
+    const { port } = await start({
+      overview: () => ({ ok: false, error: "the store failed: disk I/O error" }),
+      issue: () => {
+        throw new Error("unexpected");
+      },
+    });
+    expect(await ask(port, "/api/overview", BEARER)).toMatchObject({ status: 500, body: '{"error":"the store failed: disk I/O error"}' });
+    expect(await ask(port, "/api/issues/acme/shop/7", BEARER)).toMatchObject({ status: 500, body: '{"error":"the dashboard failed: unexpected"}' });
+    expect(await ask(port, "/api/overview")).toMatchObject({ status: 401 });
+  });
+
+  it("listens on 127.0.0.1 alone, says when the port is taken, and frees it when closed, open connections included", async () => {
+    const first = await start();
+    // Another loopback address reaches a server that listens on every address, and not this one.
+    const elsewhere = await new Promise<string>((resolve) => {
+      const socket = connect({ host: "127.0.0.2", port: first.port, timeout: 1_000 });
+      const end = (result: string) => (socket.destroy(), resolve(result));
+      socket.on("connect", () => end("connected"));
+      socket.on("error", () => end("refused"));
+      socket.on("timeout", () => end("refused"));
+    });
+    expect(elsewhere).toBe("refused");
+
+    const options = {
+      port: first.port,
+      token: TOKEN,
+      source: { overview: () => ({ ok: true as const, value: {} }), issue: () => ({ ok: true as const, value: {} }) },
+    };
+    expect(await startDashboardServer(options)).toEqual({ ok: false, error: `port ${first.port} of this machine is in use by another program` });
+
+    const idle = connect({ host: "127.0.0.1", port: first.port });
+    await new Promise((resolve) => idle.on("connect", resolve));
+    idle.on("error", () => {});
+    await first.close();
+    const second = await startDashboardServer(options);
+    expect(second).toMatchObject({ ok: true });
+    if (second.ok) await second.value.close();
+  });
+});
+
+describe("probeDashboard", () => {
+  it("knows this Greenwright's dashboard from a free port, one with another token, and a program that only listens there", async () => {
+    const { port } = await start();
+    expect(await probeDashboard(port, TOKEN)).toBe("ours");
+    expect(await probeDashboard(port, randomBytes(32).toString("base64url"))).toBe("other");
+
+    // Whoever took the port while Greenwright was not running: it learns nothing it could use.
+    const heard: string[] = [];
+    const impostor: Server = createServer((incoming, response) => {
+      heard.push(`${incoming.url} ${JSON.stringify(incoming.headers)}`);
+      response.end('{"proof":"trust me"}');
+    });
+    await new Promise<void>((resolve) => impostor.listen(0, "127.0.0.1", resolve));
+    const taken = (impostor.address() as { port: number }).port;
+    expect(await probeDashboard(taken, TOKEN)).toBe("other");
+    expect(heard).toHaveLength(1);
+    expect(heard.join()).not.toContain(TOKEN);
+    await new Promise((resolve) => impostor.close(resolve));
+    expect(await probeDashboard(taken, TOKEN)).toBe("free");
+  });
+});

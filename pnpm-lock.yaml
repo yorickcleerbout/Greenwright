@@ -254,6 +254,9 @@ importers:
       '@greenwright/core':
         specifier: workspace:*
         version: link:../core
+      '@greenwright/dashboard':
+        specifier: workspace:*
+        version: link:../dashboard
       '@greenwright/github':
         specifier: workspace:*
         version: link:../github
@@ -304,6 +307,12 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/dashboard:
+    dependencies:
+      '@greenwright/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/github:
     dependencies:
