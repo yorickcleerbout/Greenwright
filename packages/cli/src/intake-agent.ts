@@ -6,9 +6,12 @@
 import type { IntakeIssue } from "@greenwright/agents";
 import type { Agents } from "@greenwright/core";
 import { runIntake, type IntakeRunDeps } from "./intake-runner.js";
+import type { OutputSink } from "./stage-output.js";
 
 /** What the intake agent needs: how to run it, its model, and how to read an issue. */
 export interface IntakeAgentDeps extends IntakeRunDeps {
+  /** Told what the stage says while it works. */
+  readonly output?: OutputSink | undefined;
   /** The model the host config gives the intake agent. */
   readonly model: string;
   /** Reads the issue and its comments (without Greenwright's own), just before the run. */

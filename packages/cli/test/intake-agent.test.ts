@@ -26,22 +26,25 @@ function agentWith(stdout: string, readIssue: IntakeAgentDeps["readIssue"] = asy
     const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout, stderr: "", timedOut: false, truncated: false } };
     return answer;
   };
+  const said: string[] = [];
   const intake = createIntakeAgent({
+    output: (number, stage, { kind, text }) => said.push(`#${number} ${stage} ${kind}: ${text}`),
     run,
     runtime: { command: "podman" },
     image: NODE,
     model: "claude-haiku-5-5",
     readIssue: async (number) => (read.push(number), readIssue(number)),
   });
-  return { intake, inputs, read };
+  return { intake, inputs, read, said };
 }
 
 describe("createIntakeAgent", () => {
   it("reads the issue with its comments just before the run, and returns the questions for its author", async () => {
-    const { intake, inputs, read } = agentWith(printed({ verdict: "needs-info", summary: "Unclear.", questions: ["Which page?"] }));
+    const { intake, inputs, read, said } = agentWith(printed({ verdict: "needs-info", summary: "Unclear.", questions: ["Which page?"] }));
 
     expect(await intake({ repo: "acme/shop", number: 7, run: ACCESS })).toEqual({ verdict: "needs-info", questions: ["Which page?"] });
     expect(read).toEqual([7]);
+    expect(said).toEqual(["#7 intake note: reading the issue", "#7 intake note: 1 question(s) for its author"]);
     expect(inputs[0]).toContain("It is /signin, in Firefox 140.");
     expect(inputs[0]).toContain(ACCESS.token);
   });
