@@ -41,7 +41,12 @@ export interface IssuePull {
 const Pull = z.object({ number: z.number().int().positive(), html_url: z.url() });
 
 /** What GitHub's list says of a pull request that may be over. */
-const EndedPull = z.object({ number: z.number().int().positive(), state: z.enum(["open", "closed"]), merged_at: z.string().nullable() });
+const EndedPull = z.object({
+  number: z.number().int().positive(),
+  state: z.enum(["open", "closed"]),
+  merged_at: z.iso.datetime().nullable(),
+  closed_at: z.iso.datetime().nullable(),
+});
 
 /**
  * Opens the pull request from the issue's branch to `text.base`, or updates
@@ -187,7 +192,8 @@ export async function readPullOutcome(token: string, repo: RepoRef, issue: numbe
   }
   // GitHub calls a merged pull request closed too: merged_at tells the two apart.
   const outcome = pull.state === "open" ? "open" : pull.merged_at === null ? "closed" : "merged";
-  return { ok: true, value: { number: pull.number, outcome } };
+  const endedAt = outcome === "open" ? null : (pull.merged_at ?? pull.closed_at);
+  return { ok: true, value: { number: pull.number, outcome, ...(endedAt === null ? {} : { endedAtMs: Date.parse(endedAt) }) } };
 }
 
 /** The open pull request from the issue's branch, as GitHub lists it. */
