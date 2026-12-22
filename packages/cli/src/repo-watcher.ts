@@ -173,6 +173,10 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   let configProblem: string | undefined;
 
   let current: readonly LabelledIssue[] | undefined;
+  // The issues on the newest list, from the moment it is read: a poll works
+  // through its list for as long as the agents take, which can be hours, and
+  // a person acts on the dashboard meanwhile.
+  let onList: ReadonlySet<number> | undefined;
   let etag: string | undefined;
 
   // What each issue's status comment said when this process last wrote it.
@@ -274,7 +278,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return refuse("Greenwright does not know this issue");
     }
     const { state } = stored.value;
-    const listed = current?.some((issue) => issue.number === number);
+    const listed = onList?.has(number);
     // A cancel leaves nothing to work on; anything else would wait for a poll that never looks at the issue.
     if (action.kind !== "cancel" && listed !== true) {
       return refuse(
@@ -671,6 +675,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return undefined;
     }
 
+    onList = new Set(list.value.issues.map((issue) => issue.number));
     const first = current === undefined;
     const changes = compareIssues(current ?? [], list.value.issues);
     if (first) {
