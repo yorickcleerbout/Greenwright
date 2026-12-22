@@ -48,9 +48,13 @@ export type ProcessOutcome = { readonly ok: true; readonly value: ProcessResult 
 export type RunProcess = (command: string, args: readonly string[], options: ProcessOptions) => Promise<ProcessOutcome>;
 
 /** `run`, for work that can be stopped: every program is killed, or not started at all, once `signal` is aborted, but for a cleanup. */
-export function stoppable(run: RunProcess, _signal: AbortSignal | undefined): RunProcess {
-  return run;
+export function stoppable(run: RunProcess, signal: AbortSignal | undefined): RunProcess {
+  if (signal === undefined) return run;
+  return (command, args, options) => run(command, args, options.cleanup === true ? options : { ...options, signal });
 }
+
+/** What a program that was stopped answers. */
+const STOPPED = { ok: false, error: "stopped" } as const;
 
 /** The default output limit per stream: plenty for logs, bounded for memory. */
 const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -97,6 +101,10 @@ function lineTeller(tell: (line: string) => void): { readonly push: (chunk: Buff
  */
 export const runProcess: RunProcess = (command, args, options) =>
   new Promise((resolve) => {
+    if (options.signal?.aborted === true) {
+      resolve(STOPPED);
+      return;
+    }
     const limit = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     // shell: false (the default) is the point: no shell parses the arguments.
     // stdin carries the input, if there is any, and is closed after it:
@@ -142,13 +150,22 @@ export const runProcess: RunProcess = (command, args, options) =>
       child.kill("SIGKILL");
     }, options.timeoutMs);
 
+    const stop = () => child.kill("SIGKILL");
+    options.signal?.addEventListener("abort", stop, { once: true });
+
     child.on("error", (error) => {
       clearTimeout(timer);
+      options.signal?.removeEventListener("abort", stop);
       resolve({ ok: false, error: `could not start ${command}: ${error.message}` });
     });
     child.on("close", (exitCode) => {
       clearTimeout(timer);
+      options.signal?.removeEventListener("abort", stop);
       for (const { end } of tellers) end();
+      if (options.signal?.aborted === true) {
+        resolve(STOPPED);
+        return;
+      }
       resolve({
         ok: true,
         value: {
