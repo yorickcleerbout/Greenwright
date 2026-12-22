@@ -38,14 +38,13 @@ It is Greenwright's first network listener, and its pages show text that strange
 - **Text from GitHub, models or repositories is only ever inserted as text** (`textContent`), never as HTML; the page has no Markdown renderer.
 - **A strict Content-Security-Policy:** `default-src 'self'`, no inline script or style, no `eval`, `frame-ancestors 'none'`. Every file the page uses comes from the package; nothing is loaded from anywhere else.
 - **The other headers:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and the JSON API answers only `application/json`.
-- **Links go to `https://github.com/` only,** built from the repository's name and numbers, never from text.
+- **Links go to `https://github.com/` only,** besides those within the page, built from the repository's name and numbers, never from text.
 
 ### What it shows
 
-- **Waiting for you:** specs to approve and pull requests to merge, with how long each has waited. This is what the page opens on.
-- **Running now:** the issues whose agents work, with their live output.
-- **Recent:** finished, failed, blocked and cancelled runs.
-- **Per issue:** its states in order, with when and who moved it (Greenwright, a label, a comment command, the dashboard); tokens and cost; links to the issue and the pull request; its time to merge.
+- **A board of every run,** with a column for each part of its way: Plan, Approve, Build, Merge, Done. Approve and Merge wait for a person, and are marked so. A failed or blocked run stays in the column where it stopped, with all of them always shown; Done lists the newest 50.
+- **Per run, beside the board:** its seven stages, from reading the issue to the merge, with how long each took, who let it through (a label, a comment command, the dashboard) and its output, live for the one at work; what the stage it is in needs, and what to do about it; tokens and cost; links to the issue and the pull request.
+- **The same runs as a list,** for one repository or all of them.
 - **Totals:** spend this month, and the median time to merge, from picked up to merged.
 
 ### What it does
