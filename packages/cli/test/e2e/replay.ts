@@ -10,7 +10,9 @@ import { addRepoToHostConfig, renderHostConfig, writeNewHostConfig, writeNewPriv
 import { openStore, type StateChange, type StoredIssue } from "@greenwright/core";
 import type { AdminClient } from "@greenwright/proxy";
 import type { RunningProxies } from "../../src/proxies.js";
-import { runWatch } from "../../src/watch.js";
+import { createRepoWatcher, type RepoWatcher } from "../../src/repo-watcher.js";
+import { openWatchProcess } from "../../src/watch-process.js";
+import { runWatch, type WatchDeps } from "../../src/watch.js";
 import { createFakeGitHub, type FakeGitHub, type FakeIssue } from "./fake-github.js";
 import { createFakeMachine, type Answer, type ScriptedAgent } from "./fake-machine.js";
 
@@ -71,6 +73,8 @@ export interface Replay {
   forgetStore(): Promise<void>;
   /** Runs watch until it has polled `polls` times; may be called again, as a restart. */
   watch(polls: number): Promise<number>;
+  /** The repository's watcher, started, for a test that polls it itself; `run` replaces the machine's. */
+  open(run?: WatchDeps["run"]): Promise<{ readonly watcher: RepoWatcher; close(): Promise<void> }>;
   cleanUp(): Promise<void>;
 }
 
@@ -103,6 +107,20 @@ export async function replay(
     stop: async () => {},
   };
 
+  const depsFor = (signal: AbortSignal): WatchDeps => ({
+    home,
+    env: { ANTHROPIC_API_KEY: "sk-ant-test-only-not-a-real-key-0123456789" },
+    fetch: github.fetch,
+    print: (line) => printed.push(line),
+    sleep: async () => {},
+    signal,
+    leaseHolder: "e2e-host:1:abcd",
+    isRunning: (pid) => pid === 1,
+    startProxies: async () => ({ ok: true, value: proxies }),
+    run: machine.run,
+    output: (number, stage, { kind, text }) => output.push(`#${number} ${stage} ${kind}: ${text}`),
+  });
+
   const status = () => github.issues.get(7)?.comments.find((comment) => comment.body.includes(" step=status -->"))?.body ?? "";
   return {
     github,
@@ -111,24 +129,15 @@ export async function replay(
     output,
     status,
     shownHash: () => /\/wright approve ([0-9a-f]{12})/.exec(status())?.[1] ?? "",
-    watch: (polls) => {
-      const signal = github.pollTimes(polls);
-      return runWatch(
-        {
-          home,
-          env: { ANTHROPIC_API_KEY: "sk-ant-test-only-not-a-real-key-0123456789" },
-          fetch: github.fetch,
-          print: (line) => printed.push(line),
-          sleep: async () => {},
-          signal,
-          leaseHolder: "e2e-host:1:abcd",
-          isRunning: (pid) => pid === 1,
-          startProxies: async () => ({ ok: true, value: proxies }),
-          run: machine.run,
-          output: (number, stage, { kind, text }) => output.push(`#${number} ${stage} ${kind}: ${text}`),
-        },
-        { repo: { owner: "acme", name: "shop" }, label: "wright", intervalMs: 60_000 },
-      );
+    watch: (polls) => runWatch(depsFor(github.pollTimes(polls)), { repo: { owner: "acme", name: "shop" }, label: "wright", intervalMs: 60_000 }),
+    open: async (run) => {
+      github.pollFreely();
+      const deps = { ...depsFor(new AbortController().signal), ...(run === undefined ? {} : { run }) };
+      const opened = await openWatchProcess(deps, "all");
+      if (opened === undefined) throw new Error(printed.join("\n"));
+      const watcher = createRepoWatcher({ ...opened.shared, deps }, { owner: "acme", name: "shop" }, "wright");
+      if (!(await watcher.start())) throw new Error(printed.join("\n"));
+      return { watcher, close: () => opened.close() };
     },
     stored: async () => {
       const store = await openStore(join(home, ".greenwright", "state.db"));

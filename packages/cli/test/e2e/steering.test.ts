@@ -1,0 +1,131 @@
+// Steering a run from the dashboard (ADR-0024): what a person clicks there
+// reaches the run through the watcher, and shows on GitHub.
+import type { IssueState, RunAction } from "@greenwright/core";
+import type { RunProcess } from "@greenwright/sandbox";
+import { afterEach, describe, expect, it } from "vitest";
+import { answers } from "./fake-machine.js";
+import { PLAN, SPEC, goodRun } from "./scripts.js";
+import { replay, type Replay } from "./replay.js";
+
+const closing: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of closing.splice(0).reverse()) await close();
+});
+
+/** acme/shop with #7, watched; polled by the test itself. */
+async function start(script = goodRun(), wrap: (run: RunProcess) => RunProcess = (run) => run) {
+  const run: Replay = await replay(script);
+  closing.push(() => run.cleanUp());
+  const { watcher, close } = await run.open(wrap(run.machine.run));
+  closing.push(close);
+  const act = (action: RunAction, number = 7) => watcher.act(number, action, "build-box");
+  return { run, watcher, act };
+}
+/** The whole hash of the spec that waits, as the page has it. */
+const hashOf = async (run: Replay): Promise<string> => {
+  const { issue } = await run.stored();
+  const state: IssueState | undefined = issue?.state;
+  return state !== undefined && "specHash" in state ? state.specHash : "";
+};
+
+describe("an action from the dashboard", () => {
+  it("approves the spec the page showed: the next poll is due at once and builds it, and the status says who let it through", async () => {
+    const { run, watcher, act } = await start();
+    await watcher.poll();
+    const specHash = await hashOf(run);
+    expect(specHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // The loop waits a minute for its next poll; an action ends that wait.
+    let waited: "until its time" | "less" | undefined;
+    const pause = watcher.pause(
+      (_ms, signal) =>
+        new Promise((resolve) => {
+          const timer = setTimeout(() => ((waited = "until its time"), resolve()), 2_000);
+          signal.addEventListener("abort", () => (clearTimeout(timer), (waited = "less"), resolve()));
+        }),
+      60_000,
+      new AbortController().signal,
+    );
+    const result = act({ kind: "approve", specHash });
+    await pause;
+    expect({ result, waited }).toEqual({ result: { ok: true, value: { kind: "build", specHash } }, waited: "less" });
+
+    // Nothing changed on GitHub, and still the poll looks at the issue.
+    expect(await watcher.poll()).toBeUndefined();
+    expect(run.printed).toContain("  #7: approved from the dashboard [build]");
+    expect(run.printed).toContain("    #7: build → review → awaiting-pr-approval");
+    expect(run.status()).toContain("Last action: approved from the dashboard on build-box.");
+    expect((await run.stored()).history.find((change) => change.to === "build")).toMatchObject({ source: "dashboard" });
+    expect(run.github.unknown).toEqual([]);
+  });
+
+  it("asks for changes in the notes' own words, which the spec writer gets and the status shows as plain text", async () => {
+    const script = { ...goodRun(), "spec-writer": [answers(SPEC), answers(SPEC)], planner: [answers(PLAN), answers(PLAN)] };
+    const { run, watcher, act } = await start(script);
+    await watcher.poll();
+    const specHash = await hashOf(run);
+    expect(act({ kind: "revise", specHash, notes: "  \n " })).toEqual({ ok: false, error: "write what should change" });
+    expect(act({ kind: "revise", specHash, notes: "x".repeat(4_001) })).toEqual({ ok: false, error: "the notes are longer than 4,000 characters" });
+    expect(act({ kind: "revise", specHash, notes: "Also cover SAVE20.\nAsk @octocat." })).toMatchObject({ ok: true, value: { kind: "spec-and-plan" } });
+    await watcher.poll();
+    expect(JSON.stringify(run.machine.asked.filter(({ agent }) => agent === "spec-writer")[1]?.data)).toContain("Also cover SAVE20.\\nAsk @octocat.");
+    expect(run.status()).toContain("Last action: changes asked for from the dashboard on build-box: “Also cover SAVE20. Ask @\u200Boctocat.”.");
+  });
+
+  it("is refused when the spec is not the one the page showed, or the run is not where it was, and nothing moves", async () => {
+    const { run, watcher, act } = await start();
+    expect(act({ kind: "approve", specHash: "a".repeat(64) })).toEqual({ ok: false, error: "Greenwright does not know this issue" });
+    await watcher.poll();
+    const specHash = await hashOf(run);
+    const changed = { ok: false, error: "the spec has changed since this page showed it: read it again first" };
+    expect(act({ kind: "approve", specHash: "a".repeat(64) })).toEqual(changed);
+    // Not a part of it either: the page has the whole hash.
+    expect(act({ kind: "approve", specHash: specHash.slice(0, 12) })).toEqual(changed);
+    expect(act({ kind: "revise", specHash: "a".repeat(64), notes: "More" })).toEqual(changed);
+    expect(act({ kind: "retry" })).toEqual({ ok: false, error: "there is nothing to retry" });
+    expect((await run.stored()).issue?.state.kind).toBe("awaiting-spec-approval");
+    expect(act({ kind: "approve", specHash })).toMatchObject({ ok: true });
+    // Clicked twice, or in two tabs: carried out once.
+    expect(act({ kind: "approve", specHash })).toEqual({ ok: false, error: "no spec waits for approval any more" });
+  });
+
+  it("cancels a run at once while its agent works: the sandbox is stopped, and GitHub gets the end of the run and nothing else", async () => {
+    let working = () => {};
+    const started = new Promise<void>((resolve) => (working = resolve));
+    const { run, watcher, act } = await start(goodRun(), (machine) => async (command, args, options) => {
+      if (!args.join(" ").includes("--name greenwright-planner-")) return machine(command, args, options);
+      // The planner works until it is stopped.
+      const stopped = new Promise<void>((resolve) => options.signal?.addEventListener("abort", () => resolve()));
+      working();
+      await Promise.race([stopped, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+      return options.signal?.aborted === true ? { ok: false, error: "stopped" } : machine(command, args, options);
+    });
+    const poll = watcher.poll();
+    await started;
+    expect(act({ kind: "cancel" })).toEqual({ ok: true, value: { kind: "cancelled" } });
+    await poll;
+    expect(run.status()).toMatch(/^### Greenwright: Cancelled/);
+    expect(run.status()).toContain("Last action: cancelled from the dashboard on build-box.");
+    expect(run.github.labelsOf(7)).toEqual(["wright", "wright:cancelled"]);
+    expect(run.printed.filter((line) => line.startsWith("✗"))).toEqual([]);
+    expect(run.output.join("\n")).not.toContain("spec comment written");
+    expect(act({ kind: "cancel" })).toEqual({ ok: false, error: "the run is over already" });
+  });
+
+  it("only cancels a run whose issue is closed or has lost its label, and still says so there: nothing else would be worked on", async () => {
+    const { run, watcher, act } = await start();
+    await watcher.poll();
+    const specHash = await hashOf(run);
+    run.github.closeIssue(7);
+    // The list as GitHub gives it once something else happened there.
+    run.github.openIssue({ number: 8, title: "Other", body: "", author: "dana", labelledBy: "tara" });
+    await watcher.poll();
+    expect(act({ kind: "approve", specHash })).toEqual({
+      ok: false,
+      error: "the issue is closed, or has no wright label any more, so Greenwright does not work on it: open it, or add the label, first",
+    });
+    expect(act({ kind: "cancel" })).toMatchObject({ ok: true });
+    await watcher.poll();
+    expect(run.status()).toMatch(/^### Greenwright: Cancelled/);
+  });
+});

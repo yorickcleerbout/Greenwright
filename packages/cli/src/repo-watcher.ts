@@ -23,8 +23,10 @@ import {
   type IssueEvent,
   type IssueKey,
   type IssueState,
+  type RunAction,
   type StepOptions,
   type Store,
+  type StoreResult,
   type Usage,
 } from "@greenwright/core";
 import {
@@ -126,6 +128,15 @@ export interface RepoWatcher {
   reloadConfig(): Promise<void>;
   /** Ends the runs whose pull request a maintainer merged or closed since the last check. */
   checkPulls(): Promise<void>;
+  /**
+   * Carries out what a person asked on the dashboard of machine `host`
+   * (ADR-0024), at once: a cancelled run's agent is stopped. The agents and
+   * GitHub follow with the next poll, which this makes due now. Returns the
+   * issue's new state, or why nothing was done.
+   */
+  act(number: number, action: RunAction, host: string): StoreResult<IssueState>;
+  /** Waits `ms` with `sleep`, or until an action makes a poll due. */
+  pause(sleep: WatchDeps["sleep"], ms: number, signal: AbortSignal): Promise<void>;
 }
 
 /** The watcher of `repo`, for issues labelled `label`. Call start before the first poll. */
@@ -186,6 +197,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     poll,
     reloadConfig,
     checkPulls,
+    act: () => ({ ok: false, error: "nothing can be done from the dashboard yet" }),
+    pause: (sleep, ms, signal) => sleep(ms, signal),
   };
 
   /**
