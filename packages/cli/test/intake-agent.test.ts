@@ -23,10 +23,12 @@ function agentWith(stdout: string, readIssue: IntakeAgentDeps["readIssue"] = asy
   const read: number[] = [];
   const run: RunProcess = async (_command, _args, options) => {
     inputs.push(options.input ?? "");
+    signals.push(options.signal);
     const answer: ProcessOutcome = { ok: true, value: { exitCode: 0, stdout, stderr: "", timedOut: false, truncated: false } };
     return answer;
   };
   const said: string[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   const intake = createIntakeAgent({
     output: (number, stage, { kind, text }) => said.push(`#${number} ${stage} ${kind}: ${text}`),
     run,
@@ -35,10 +37,17 @@ function agentWith(stdout: string, readIssue: IntakeAgentDeps["readIssue"] = asy
     model: "claude-haiku-5-5",
     readIssue: async (number) => (read.push(number), readIssue(number)),
   });
-  return { intake, inputs, read, said };
+  return { intake, inputs, read, said, signals };
 }
 
 describe("createIntakeAgent", () => {
+  it("runs its sandbox so that it can be stopped when the run is cancelled", async () => {
+    const { intake, signals } = agentWith(printed({ verdict: "actionable", summary: "Clear." }));
+    const { signal } = new AbortController();
+    await intake({ repo: "acme/shop", number: 7, run: ACCESS, signal });
+    expect(signals).toEqual([signal]);
+  });
+
   it("reads the issue with its comments just before the run, and returns the questions for its author", async () => {
     const { intake, inputs, read, said } = agentWith(printed({ verdict: "needs-info", summary: "Unclear.", questions: ["Which page?"] }));
 

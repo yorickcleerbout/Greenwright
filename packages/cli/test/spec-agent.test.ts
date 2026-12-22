@@ -46,6 +46,8 @@ const loopOutput = (answer: object | string) =>
   });
 
 interface World {
+  /** Told each sandbox before it answers, and whether its work can be stopped. */
+  onSandbox?: (profile: string, stoppable: boolean) => void;
   spec?: object | string;
   plan?: object;
   authorCanWrite?: boolean;
@@ -70,6 +72,7 @@ function fakeWorld(world: World = {}) {
     if (command === "git") return reply(`${COMMIT}\n`);
     const name = args[args.indexOf("--name") + 1] ?? "";
     const profile = name.startsWith("greenwright-spec-writer-") ? "spec-writer" : "planner";
+    world.onSandbox?.(profile, options.signal !== undefined);
     inputs.push({ profile, input: JSON.parse(options.input ?? "{}") as (typeof inputs)[number]["input"] });
     return reply(loopOutput(profile === "spec-writer" ? (world.spec ?? SPEC) : (world.plan ?? PLAN)));
   };
@@ -103,6 +106,29 @@ async function runFolders(): Promise<string[]> {
 }
 
 describe("the spec agent", () => {
+  it("stops when its run is cancelled: no planner after the spec writer, and no spec comment after the planner", async () => {
+    for (const [at, asked] of [
+      ["spec-writer", ["spec-writer"]],
+      ["planner", ["spec-writer", "planner"]],
+    ] as const) {
+      const stop = new AbortController();
+      const couldStop: boolean[] = [];
+      const world = fakeWorld({
+        onSandbox: (profile, stoppable) => {
+          couldStop.push(stoppable);
+          if (profile === at) stop.abort(new Error("the run was cancelled"));
+        },
+      });
+      const ended = await createSpecAgent(world.deps)({ repo: "acme/shop", number: 7, run: RUN, signal: stop.signal }).catch((error: Error) => error.message);
+      expect({ ended, asked: world.inputs.map((call) => call.profile), written: world.written }).toEqual({
+        ended: "the run was cancelled",
+        asked,
+        written: [],
+      });
+      expect(couldStop).not.toContain(false);
+    }
+  });
+
   it("writes the spec, then the plan, each with its own model, posts both, and returns them as the text to hash", async () => {
     const world = fakeWorld();
     const result = await createSpecAgent(world.deps)({ repo: "acme/shop", number: 7, run: RUN });
