@@ -224,6 +224,8 @@ describe("runStart", () => {
       expect(seen).toMatchObject({
         status: 200,
         body: {
+          // Nothing is at work once #7 waits at its gate; two may be, by default.
+          agents: { working: 0, max: 2 },
           repos: [
             { name: "acme/shop", watching: true },
             { name: "acme/web", watching: false, problem: expect.stringContaining(".greenwright/config.yml") },
