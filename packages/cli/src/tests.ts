@@ -13,6 +13,7 @@ import { readRegularFile } from "@greenwright/platform";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { MAX_JUNIT_LENGTH, parseJUnit, type JUnitTest } from "./junit.js";
 import type { NodeProject } from "./node-project.js";
+import type { OutputLine } from "./stage-output.js";
 
 /** What a test run needs: the runtime and the image. */
 export interface TestRunDeps {
@@ -22,6 +23,8 @@ export interface TestRunDeps {
   readonly image: string;
   /** The random part of the sandbox's name; tests give a fixed one. */
   readonly randomId?: () => string;
+  /** Told what the sandbox does while it runs: each line, cleaned. */
+  readonly onOutput?: (line: OutputLine) => void;
 }
 
 /** How the tests run, and how their results are read. */

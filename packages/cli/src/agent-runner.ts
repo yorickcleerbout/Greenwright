@@ -12,6 +12,7 @@ import { describeModelFailure } from "./model-failure.js";
 import { AGENT_LOOP_BOOT, agentLoopInput, type MessagesRequest } from "@greenwright/agents";
 import type { RunAccess } from "@greenwright/core";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
+import type { OutputLine } from "./stage-output.js";
 
 /** What an agent's run needs: the runtime, and the pinned Node.js image the sandbox runs on. */
 export interface AgentRunDeps {
@@ -20,6 +21,8 @@ export interface AgentRunDeps {
   readonly image: string;
   /** The random part of the sandbox's name; tests pass a fixed one. */
   readonly randomId?: () => string;
+  /** Told what the sandbox does while it runs: each line, cleaned. */
+  readonly onOutput?: (line: OutputLine) => void;
 }
 
 /** Which sandbox the loop runs in, the code it reads, and how far it may go. */
