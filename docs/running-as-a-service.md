@@ -64,13 +64,15 @@ Every line names its repository, and has the time it was printed:
 
 The log is readable by you alone. When it reaches 10 MB, the next start sets it aside as `greenwright.log.1` (replacing an older one) and begins a new one, so it never fills the disk. On macOS, `greenwright.stderr.log` beside it catches anything Node.js prints before the log is open. On Linux the journal has the same lines without times: `journalctl --user -u greenwright.service -f`.
 
+**Or look at the dashboard,** which the service serves too: `greenwright dashboard` prints its address. It shows every run, and what each agent and the tests said, which the log leaves out ([The dashboard](dashboard.md)).
+
 ## Repositories come and go
 
-`start` reads the host config again every few polls. A repository you list with `greenwright repo add` is watched from then on, and one you take off with `greenwright repo remove` is no longer: neither needs a restart. Any other change to the host config, such as a limit or a model, is reported in the log and applies at the next start: `greenwright service install` restarts it.
+`start` reads the host config again every few polls. A repository you list with `greenwright repo add` is watched from then on, and one you take off with `greenwright repo remove` is no longer: neither needs a restart. Any other change to the host config, such as a limit, a model or the dashboard's port, is reported in the log and applies at the next start: `greenwright service install` restarts it.
 
 ## How it stops
 
-When the service manager stops it, `start` finishes the polls it is in, gives up its issues, stops the proxies and exits. If it is killed instead (a stop that takes too long, a crash, a power cut, or Windows, which ends the process at once), nothing is lost: the next start takes over the issues the dead process held, a build carries on from the commits it already pushed, and every issue carries on from the record in its status comment. At worst, the agent run that was cut off is run again.
+When the service manager stops it, `start` finishes the polls it is in, gives up its issues, stops the dashboard and the proxies, and exits. If it is killed instead (a stop that takes too long, a crash, a power cut, or Windows, which ends the process at once), nothing is lost: the next start takes over the issues the dead process held, a build carries on from the commits it already pushed, and every issue carries on from the record in its status comment. At worst, the agent run that was cut off is run again.
 
 ## Upgrading
 

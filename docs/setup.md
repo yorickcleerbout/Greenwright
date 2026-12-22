@@ -191,6 +191,8 @@ Watching the repositories in ~/.greenwright/config.yml for issues labelled "wrig
 
 `start` serves every repository you listed with `repo add`. Open an issue (the example's [ISSUE.md](../examples/discount-codes/ISSUE.md) is a good first one) and add the `wright` label. Within a minute `start` picks it up: the issue's label follows its state (`wright:intake`, `wright:baseline`, `wright:spec`), and its status comment follows every step. When the spec and plan are posted, the label becomes `wright:awaiting-spec-approval`: read them, and add the `wright:approve` label (or comment the `/wright approve <hash>` the status comment shows). The build and the review follow, and the pull request waits for you. [The README](../README.md#a-full-run) shows a whole run.
 
+**Watch it on the dashboard.** In a second terminal, run `greenwright dashboard` and open the address it prints. The page shows the run as it goes, with what each agent does, and you can read and approve the spec there instead of on GitHub. [The dashboard](dashboard.md) describes all of it.
+
 To keep it running after you close the terminal, with a log, run `greenwright service install` ([running as a service](running-as-a-service.md)). `start` keeps the issues' state in `~/.greenwright/state.db`. You can stop it with Ctrl+C at any time and start it again: a build resumes from the commits it already pushed. It reads the repositories' configs and the list of repositories again every few polls, so a change to either applies without a restart. `greenwright watch --repo <owner/name>` does the same for a single repository.
 
 ## When something goes wrong
@@ -203,10 +205,11 @@ To keep it running after you close the terminal, with a log, run `greenwright se
 | `… is readable by other users (mode 644)` | A key file is not private | `chmod 600` the file named |
 | `proxies.image is not set` | Every agent has a model, but there is no image | Step 5 |
 | `the model … is not in the models section` | An agent names a model with no prices | Add the model under `models` |
-| The issue is **Blocked** | The existing tests fail on the default branch, or could not run | Fix them, then comment `/wright retry` |
-| The issue **Failed** | It ran out of budget, or a step failed more often than it may | The status comment says why; `/wright retry` resumes |
+| The issue is **Blocked** | The existing tests fail on the default branch, or could not run | Fix them, then press *Retry* on the dashboard, or add the `wright:retry` label |
+| The issue **Failed** | It ran out of budget, or a step failed more often than it may | The status comment says why, and the dashboard shows what the agent and the tests said. *Retry* there, or the `wright:retry` label, resumes |
 | `⚠ #7: 80% of this issue's budget is used: …` | An issue has used 80% of its budget | Nothing yet. If it needs more, raise `limits` in the host config, and the repository's `budgets` if it set any |
 | `the stored state of … is damaged; delete the store to rebuild it from GitHub` | `~/.greenwright/state.db` is damaged, or you moved to another machine | Stop `start` (the service: `greenwright service uninstall`), delete `state.db` and start it again (`greenwright service install`): each issue carries on from the record in its status comment, without running any agent again |
+| `! No dashboard: …; watching goes on without it` | Usually, another program has port 7333 | Set another `dashboard.port` in the host config ([more](dashboard.md#when-something-goes-wrong)) |
 | Nothing happens to a labelled issue | The label was added by someone without triage access, or the repository is not opted in | `start` prints why; `greenwright doctor` checks the rest |
 
 Still stuck? Open a [discussion or issue](https://github.com/yorickcleerbout/Greenwright/issues) with what `greenwright --version` and `greenwright doctor` print. Leave out your keys; Greenwright never prints them.
