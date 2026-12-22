@@ -225,7 +225,8 @@ function columnsOf({ waiting, stuck, running, recent }: Overview, repo: string |
   return COLUMNS.map((column, index) => ({ ...column, runs: runs.filter((run) => columnOf(run) === index) }));
 }
 
-const stageOf = (state: IssueState): number | undefined => STAGE_OF[state.kind === "failed" ? state.from.kind : state.kind];
+/** The place on the panel of the stage a run is in, or failed in; undefined when its state does not say. */
+export const stageOf = (state: IssueState): number | undefined => STAGE_OF[state.kind === "failed" ? state.from.kind : state.kind];
 
 function toneOf(state: IssueState): Tone {
   switch (state.kind) {
