@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runSandbox, type ProcessOutcome, type RunProcess, type SandboxRequest } from "../src/index.js";
+import { runSandbox, stoppable, type ProcessOutcome, type RunProcess, type SandboxRequest } from "../src/index.js";
 
 const PODMAN = { command: "podman" } as const;
 const REQUEST: SandboxRequest = {
@@ -102,6 +102,21 @@ describe("runSandbox", () => {
 
     expect(await runSandbox(PODMAN, REQUEST, run, { timeoutMs: 1000 })).toMatchObject({ ok: true, value: { timedOut: true } });
     expect(calls.map((call) => call.args.join(" "))).toEqual([expect.stringMatching(/^run /), "rm --force greenwright-verify-1"]);
+  });
+
+  it("removes the container when its work is stopped: killing the runtime's command does not end it", async () => {
+    const stop = new AbortController();
+    const removed: (readonly string[])[] = [];
+    const run: RunProcess = async (_command, args, options) => {
+      if (args[0] === "run") {
+        stop.abort();
+        return options.signal?.aborted === true ? { ok: false, error: "stopped" } : finished(0);
+      }
+      removed.push(args);
+      return finished(0);
+    };
+    expect(await runSandbox(PODMAN, REQUEST, stoppable(run, stop.signal), { timeoutMs: 600_000 })).toEqual({ ok: false, error: "stopped" });
+    expect(removed).toEqual([["rm", "--force", "greenwright-verify-1"]]);
   });
 
   it("starts nothing for a request the sandbox rules refuse", async () => {

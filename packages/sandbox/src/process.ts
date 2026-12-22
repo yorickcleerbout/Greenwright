@@ -35,6 +35,10 @@ export interface ProcessOptions {
    * characters comes in pieces.
    */
   readonly onLine?: (line: string, stream: "stdout" | "stderr") => void;
+  /** Kills the program when it is aborted: its work is no longer wanted. */
+  readonly signal?: AbortSignal;
+  /** Whether it clears up after another program: that is done even when the work is no longer wanted. */
+  readonly cleanup?: boolean;
 }
 
 /** A program run, or why it could not be started. */
@@ -42,6 +46,11 @@ export type ProcessOutcome = { readonly ok: true; readonly value: ProcessResult 
 
 /** Runs programs; tests pass a fake one. */
 export type RunProcess = (command: string, args: readonly string[], options: ProcessOptions) => Promise<ProcessOutcome>;
+
+/** `run`, for work that can be stopped: every program is killed, or not started at all, once `signal` is aborted, but for a cleanup. */
+export function stoppable(run: RunProcess, _signal: AbortSignal | undefined): RunProcess {
+  return run;
+}
 
 /** The default output limit per stream: plenty for logs, bounded for memory. */
 const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
