@@ -20,6 +20,7 @@ import {
   type HostConfig,
 } from "@greenwright/config";
 import { openStore } from "@greenwright/core";
+import type { probeDashboard } from "@greenwright/dashboard";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
 import { TASK } from "./service-files.js";
@@ -34,6 +35,8 @@ export type DoctorDeps = CheckDeps & {
   readonly run?: RunProcess;
   /** The system whose services to look at; this one unless given. */
   readonly platform?: NodeJS.Platform;
+  /** Who answers on the dashboard's port; the real check unless given. */
+  readonly probe?: typeof probeDashboard;
 };
 
 /** The oldest Node.js major version Greenwright supports (the current LTS). */

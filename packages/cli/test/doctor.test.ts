@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
+import { ensureDashboardToken, renderHostConfig, writeNewHostConfig, writeNewPrivateKey } from "@greenwright/config";
 import type { ProcessOutcome, RunProcess } from "@greenwright/sandbox";
 import { makePrivate } from "@greenwright/platform";
 import { IS_WINDOWS, makeReadableByOthers } from "@greenwright/platform/testing";
@@ -102,6 +102,8 @@ function world(status = 200, nodeVersion = "24.11.0", runtime: FakeRuntime = {},
     nodeVersion,
     run,
     print: (line) => printed.push(line),
+    // Never the real port: a real start may be serving its dashboard there.
+    probe: async () => "free",
     fetch: async (input) => {
       asked.push(String(input));
       return new Response(JSON.stringify(status === 200 ? APP : { message: "A JSON web token could not be decoded" }), { status });
@@ -125,8 +127,38 @@ describe("runDoctor", () => {
       "✓ Anthropic API key from ~/.greenwright/anthropic.key, readable by its owner only",
       `✓ Container runtime: ${RUNTIME}`,
       "✓ Sandbox networks greenwright-model and greenwright-egress are internal, without DNS",
+      "✓ Port 7333 is free for the dashboard, which greenwright start serves",
       "All checks passed.",
     ]);
+  });
+
+  it("says how the dashboard stands: served, turned off, kept from its port by another program, or with a token that is not private", async () => {
+    const dashboard = async (probe: NonNullable<DoctorDeps["probe"]>) => {
+      const { deps, printed } = world();
+      const code = await runDoctor({ ...deps, probe });
+      return { code, said: printed.filter((line) => /dashboard/i.test(line)) };
+    };
+    expect(await dashboard(async () => "ours")).toEqual({ code: 0, said: ["✓ The dashboard answers on http://127.0.0.1:7333"] });
+    expect(await dashboard(async () => "other")).toEqual({
+      code: 0,
+      said: [
+        "! Port 7333, the dashboard's, is answered by something else, so greenwright start cannot serve the dashboard: set another dashboard.port in ~/.greenwright/config.yml",
+      ],
+    });
+
+    await ensureDashboardToken({ home });
+    await makeReadableByOthers(join(home, ".greenwright", "dashboard.token"), "file");
+    const open = await dashboard(async () => "ours");
+    expect(open.code).toBe(1);
+    expect(open.said).toEqual([expect.stringMatching(/^✗ Dashboard token: /)]);
+
+    await rm(join(home, ".greenwright", "config.yml"));
+    await writeNewHostConfig(
+      "~/.greenwright/config.yml",
+      `${renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" })}${AGENT_SETTINGS}dashboard:\n  enabled: false\n`,
+      { home },
+    );
+    expect(await dashboard(async () => "other")).toEqual({ code: 0, said: ["✓ The dashboard is turned off (dashboard.enabled)"] });
   });
 
   it("keeps checking after a problem, and reports every one", async () => {
