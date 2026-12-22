@@ -50,7 +50,10 @@ It is Greenwright's first network listener, and its pages show text that strange
 ### What it does
 
 - **Approve, revise (with the notes in a text box), retry and cancel,** as ADR-0023 decided. They go through the same state machine as labels and comment commands. An approval names the spec hash the page showed, and is refused if the spec has changed since.
-- **The status comment records each one** ("approved from the dashboard on build-box"), with the host's name, since the dashboard has no GitHub user to name.
+- **A cancel stops the agent that is at work,** by ending its sandbox. A label or a command is read between runs, so it waits for the agent; on the page, waiting for up to half an hour of paid work to end is not what "cancel" says. It is asked about twice, since it cannot be undone.
+- **The others take effect at once too:** the repository's next poll is due immediately. An agent that works on another issue of the same repository is finished first, as for labels.
+- **An issue that is closed, or has lost its trigger label, can only be cancelled:** no poll looks at it, so anything else would seem to work and never happen.
+- **The status comment records each one** ("approved from the dashboard on build-box"), with the host's name, since the dashboard has no GitHub user to name. For a revision it shows the start of the notes, so that others who follow the issue see why its spec changes.
 
 ### What it needs first
 
