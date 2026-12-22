@@ -24,11 +24,13 @@ It is Greenwright's first network listener, and its pages show text that strange
 
 ### Who can reach it
 
-- **It listens on `127.0.0.1` only.** No setting makes it listen anywhere else in 1.x. From another machine, the documented way is an SSH tunnel (`ssh -L 7333:127.0.0.1:7333 build-box`), which brings the operator's own sign-in to that machine.
-- **Every request needs the dashboard's token,** because other users of the same machine, and web pages in its browser, can reach `127.0.0.1` too. `start` creates `~/.greenwright/dashboard.token` once: 32 random bytes, as private as the App's key. Deleting it and restarting makes a new one, which is how it is rotated.
+- **It listens on `127.0.0.1` only.** No setting makes it listen anywhere else in 1.x. From another machine, the documented way is an SSH tunnel (`ssh -L 7333:127.0.0.1:7333 build-box`, with the same port on both sides, since the `Host` check knows only its own), which brings the operator's own sign-in to that machine.
+- **Every request for data needs the dashboard's token,** because other users of the same machine, and web pages in its browser, can reach `127.0.0.1` too. `start` creates `~/.greenwright/dashboard.token` once: 32 random bytes, as private as the App's key. Deleting it and restarting makes a new one, which is how it is rotated. The page's own files need no token, since a browser cannot send a header when it opens an address; they are the same for everyone and hold nothing.
 - **The token travels in a header, never in a cookie.** `greenwright dashboard` prints the address with the token after `#`, which a browser never sends to a server or logs. The page moves it into the tab's session storage, removes it from the address bar, and sends it as `Authorization: Bearer` on every request. A cookie would be sent by the browser on another site's behalf; a header has to be set by the page's own script.
 - **The server refuses a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`,** so a website whose name is made to point at `127.0.0.1` (DNS rebinding) is refused before the token is even looked at. A request that changes anything must also come from the dashboard's own origin, with a JSON body of at most 16 KiB.
 - **The token is compared in constant time,** and a wrong one is answered like a missing one.
+- **The server proves that it is Greenwright's before the token goes near it.** While `start` does not run, a program of another user could listen on the port and read the token from the address a person opens. So `greenwright dashboard` first sends a random nonce, and prints the address only when the answer is that nonce's HMAC under the token, which only the token's holder can make.
+- **`greenwright dashboard` prints the address and does not open it.** Starting a browser with it would put the token in a process's arguments, which every user of the machine can list; Greenwright keeps no secret there (as with the API key).
 - **No GitHub sign-in.** Whoever can open the dashboard can read the token, so they are the host's operator, who holds the App's key already; a GitHub sign-in would add an OAuth flow, a client secret and a session store without keeping anyone out who is not already in. This settles ADR-0023's open question for 1.x. A dashboard shared by a team, with its own sign-in, would need a new ADR.
 
 ### What the page may do with strangers' text
@@ -55,6 +57,7 @@ It is Greenwright's first network listener, and its pages show text that strange
 
 - **Merge detection:** every few polls, `start` (and `watch`, which shares its repository watcher) looks at the pull request of each issue at `awaiting-pr-approval`. Merged sends `pr.merged`: the run is over, the state label is removed, and the status comment says so. Closed without merging cancels the run, with that as the reason: closing the pull request is a maintainer's no.
 - **Store layout 6:** each issue's title, its pull request number, when it was picked up and when it was finished; and a `changes` table of every state change, with its time and its source, and the person's login where one moved it. A merge or a close is dated by GitHub, not by when it was seen. The store stays a cache of GitHub: an issue rebuilt from its status comment starts its history at the rebuild.
+- **Store layout 7:** what each agent run used, and when. The issues' totals carry no dates, so they cannot say what was spent this month; runs before 1.4 are not in it.
 - **Live output in memory:** the last 500 lines of each issue, kept by `start` from what it prints, streamed to the page as server-sent events. The log file already keeps everything; the dashboard adds no second record of it.
 
 ### How it is built
@@ -66,7 +69,7 @@ It is Greenwright's first network listener, and its pages show text that strange
 
 - Greenwright listens on a port for the first time. The threat model gains a trust boundary (B6, browser → dashboard) and three threats: another local user or a web page using the dashboard (T35), strangers' text run as script in it (T36), and an action from the dashboard that does something its operator did not see (T37).
 - The run of an issue ends when its pull request is merged or closed, so `awaiting-pr-approval` no longer stays forever, and the state label goes away on merge as Section 4.1 always said.
-- The store moves to layout 6, with the copy of layout 5 kept as before.
+- The store moves to layout 7, with a copy of the store as it was kept as before.
 - F2 has eight parts: this ADR, merge detection, the store, the server, the pages, live output, the actions, and the docs.
 
 ## Alternatives considered

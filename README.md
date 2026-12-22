@@ -118,6 +118,7 @@ You need Node.js 24, rootless Podman, an Anthropic API key (ideally one with a l
 | `greenwright check [--repo <owner/name>]` | Checks the App on GitHub, and that it can act on a repository |
 | `greenwright repo add <owner/name>` | Checks a repository's config, or proposes one in a pull request, and lists the repository on this machine |
 | `greenwright repo remove <owner/name>` | Takes a repository off this machine's list, so `start` and `watch` no longer work on it. Nothing on GitHub is touched or deleted, and `repo add` brings it back |
+| `greenwright dashboard` | Since 1.4. Prints the address of the dashboard `start` serves on this machine |
 | `greenwright doctor` | Checks the whole setup on this machine and says how to fix what is wrong |
 | `greenwright start [--label <name>] [--interval <seconds>] [--log <file>]` | Since 1.3. Works on the issues that carry the label (default `wright`, every 60 seconds) in every repository the host config lists, in one process; a repository added or removed while it runs is followed. `--log` also keeps every line, with its time, in a file |
 | `greenwright service install [--dry-run] [--label <name>] [--interval <seconds>]` | Since 1.3. Runs `greenwright start` as a service of this system, as you: a systemd user unit, a launch agent or a scheduled task, logging to `~/.greenwright/logs/greenwright.log`. `--dry-run` shows what it would write and run |

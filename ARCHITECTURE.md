@@ -84,6 +84,7 @@ your machine (trusted, single-tenant host)
 │   ├── model proxy      provider keys, per-run tokens, budgets, model allowlists, usage
 │   ├── sandbox manager  creates, limits and destroys containers; mounts; networks
 │   ├── store            SQLite: jobs, leases, cursors, run history, usage (rebuildable)
+│   ├── dashboard        what runs and what waits, in a browser on this machine (127.0.0.1, behind a token)
 │   └── audit log        append-only JSONL of every GitHub write and model call (metadata)
 └── Docker / Podman (rootless)
     ├── egress proxy     long-lived container; per-profile domain allowlists
@@ -111,7 +112,9 @@ It is purpose-built (about a hundred lines in `@greenwright/sandbox`): it only o
 
 **Sandbox manager.** Creates one container per agent run from the run's sandbox profile (Section 8.3), builds or selects the image (base image per ecosystem or the repo's devcontainer, Section 13.4), mounts the workspace, applies limits and the network, collects outputs and destroys the container.
 
-**Store.** SQLite (Node's built-in `node:sqlite`, [ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). Since 1.4 (layout 6, [ADR-0024](docs/adr/0024-a-local-dashboard.md)) it also keeps what the dashboard shows: each issue's title, its pull request's number, when it was picked up and when its run was over, and a `changes` table with every change of its state: from, to, when, and whether Greenwright's own work, a label, a comment or the pull request moved it, with the login of the person for a label or a comment. A merge is dated by GitHub's `merged_at`, kept between the change before it and now, so a merge seen days later still counts from when it happened. An issue rebuilt from its status comment, or tracked before 1.4, starts its history where it was, with the source `restored`; when it was picked up stays unknown rather than guessed. These are for people to read: no decision depends on them. A Postgres store can be added later behind the same interface for multi-machine workers.
+**Store.** SQLite (Node's built-in `node:sqlite`, [ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) holds operational state only: job queue, leases, polling cursors, run history and usage accounting. It can be deleted; the orchestrator reconciles from GitHub (Section 4.4). Since 1.4 (layout 6, [ADR-0024](docs/adr/0024-a-local-dashboard.md)) it also keeps what the dashboard shows: each issue's title, its pull request's number, when it was picked up and when its run was over, and a `changes` table with every change of its state: from, to, when, and whether Greenwright's own work, a label, a comment or the pull request moved it, with the login of the person for a label or a comment. A merge is dated by GitHub's `merged_at`, kept between the change before it and now, so a merge seen days later still counts from when it happened. An issue rebuilt from its status comment, or tracked before 1.4, starts its history where it was, with the source `restored`; when it was picked up stays unknown rather than guessed. Layout 7 adds a `spending` table, what each agent run used and when, for the spend this month; an issue's budget still counts with its own total. These are for people to read: no decision depends on them.
+
+**Dashboard.** Since 1.4 ([ADR-0024](docs/adr/0024-a-local-dashboard.md)), `greenwright start` serves a dashboard with `node:http` on `127.0.0.1` (port 7333, `dashboard.port`), Greenwright's only network listener outside the sandbox networks. Each request passes four checks, in this order: its `Host` must be the dashboard's own, an `Origin` must be too, the method must be `GET` or `HEAD`, and for data the token must come in an `Authorization: Bearer` header. The data is read from the store for every request: `/api/overview` and `/api/issues/<owner>/<name>/<number>`. `/api/proof?nonce=…` answers without the token, with an HMAC of the nonce under it: `greenwright dashboard` and `doctor` ask it first, so the token never goes to another program that took the port. When the token cannot be made or the port is taken, `start` says why and watches on without a dashboard. `watch` has none. A Postgres store can be added later behind the same interface for multi-machine workers.
 
 **Audit log.** Append-only JSONL recording every GitHub write (target, marker, payload hash) and every model call (run, agent, model, tokens, cost — not content). Transcripts are stored separately with redaction and a retention period (Section 14).
 
@@ -742,6 +745,7 @@ If the repo has `.devcontainer/devcontainer.json` and the host allows it, the sa
 greenwright/
 ├── packages/
 │   ├── cli/            # init, start, stop, pause, status, repo add|remove|migrate, doctor, service
+│   ├── dashboard/      # the dashboard start serves: its server and what it shows (ADR-0024)
 │   ├── core/           # state machine, store (node:sqlite), orchestrator, leases, gates, reconciliation
 │   ├── commands/       # slash-command parser and permission checks
 │   ├── policy/         # diff policy, dependency policy, tighten-only config merge (no I/O)
@@ -787,7 +791,7 @@ greenwright/
 | Language | TypeScript, Node.js LTS | Maintainer choice; strong typing for schemas and state |
 | GitHub API | Octokit with `@octokit/auth-app` | Typed API, App auth, conditional requests |
 | Events | Polling; optional webhooks with signature verification | No inbound connection needed by default |
-| Store | Node's built-in `node:sqlite`, two `STRICT` tables (the issues, and the changes of their states), states as schema-checked JSON | No native add-on or install script ([ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) |
+| Store | Node's built-in `node:sqlite`, three `STRICT` tables (the issues, the changes of their states, and what each run used), states as schema-checked JSON | No native add-on or install script ([ADR-0012](docs/adr/0012-built-in-sqlite-store.md)) |
 | Provider layer | Vercel AI SDK wrapped in Greenwright's own interface | Broad provider support with tool calling; wrapper keeps it swappable |
 | Config validation | zod, exported to JSON Schema | Clear errors and editor support |
 | Sandboxes | Podman or Docker (rootless), driven through its command line without a shell | No API socket, no dependency ([ADR-0014](docs/adr/0014-container-runtime-command-line.md)); gVisor optional |
