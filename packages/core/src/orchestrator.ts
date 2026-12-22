@@ -27,7 +27,7 @@ export interface StepOptions {
    * model access (the stand-ins need none).
    */
   readonly runs?: { readonly broker: RunBroker; readonly limits: IssueLimits };
-  /** Aborted when the issue's run is cancelled while its agent works. */
+  /** Aborted when the agent must stop: the issue's run is cancelled, or this process is stopping. */
   readonly signal?: AbortSignal;
 }
 
@@ -76,6 +76,10 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
       return { ok: false, error: `${key.repo}#${key.number} is not tracked` };
     }
     const from = stored.value.state;
+    if (options.signal?.aborted === true) {
+      // The process is stopping: no other agent starts.
+      return { ok: true, value: { kind: "idle", state: from } };
+    }
     // A spec being revised carries the maintainer's notes to the spec writer.
     const issue = {
       repo: stored.value.repo,
@@ -88,11 +92,7 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
     // Without model access, or in a state whose agent calls no model, the
     // agent simply works.
     if (options.runs === undefined || modelAgents === undefined) {
-      const event = await work(from, issue, agents, options);
-      if (event === undefined) {
-        return { ok: true, value: { kind: "idle", state: from } };
-      }
-      return record(store, key, from, event);
+      return record(store, key, from, await work(from, issue, agents, options));
     }
 
     // A run: its budget is what is left of the issue's limits, all runs
@@ -127,9 +127,6 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
         }
       }
     }
-    if (event === undefined) {
-      return { ok: true, value: { kind: "idle", state: from } };
-    }
     return record(store, key, from, event);
   } finally {
     clearInterval(heartbeat);
@@ -138,13 +135,16 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
 }
 
 /**
- * Records what an agent's work came to. A run cancelled meanwhile stays so:
- * what the agent made of it counts for nothing any more.
+ * Records what an agent's work came to, if anything. A run cancelled
+ * meanwhile stays so: what the agent made of it counts for nothing any more.
  */
-function record(store: Store, key: IssueKey, from: IssueState, event: IssueEvent): StoreResult<StepOutcome> {
+function record(store: Store, key: IssueKey, from: IssueState, event: IssueEvent | undefined): StoreResult<StepOutcome> {
   const now = store.get(key);
   if (now.ok && now.value?.state.kind === "cancelled") {
     return { ok: true, value: { kind: "idle", state: now.value.state } };
+  }
+  if (event === undefined) {
+    return { ok: true, value: { kind: "idle", state: from } };
   }
   const applied = store.apply(key, event);
   return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
@@ -152,7 +152,7 @@ function record(store: Store, key: IssueKey, from: IssueState, event: IssueEvent
 
 /**
  * The event that the agent for `state` produces, or undefined if no agent
- * works in that state. An agent that throws produces run.failed: the state
+ * works in that state or it was stopped. An agent that throws produces run.failed: the state
  * machine remembers where, and /wright retry resumes there.
  */
 async function work(state: IssueState, issue: AgentIssue, agents: Agents, options: StepOptions): Promise<IssueEvent | undefined> {
@@ -207,6 +207,10 @@ async function work(state: IssueState, issue: AgentIssue, agents: Agents, option
         return assertNever(state);
     }
   } catch (error) {
+    if (options.signal?.aborted === true) {
+      // Stopped, not failed: the issue stays where it is, and the next start does this step again.
+      return undefined;
+    }
     return { type: "run.failed", reason: `the ${state.kind} agent failed: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
