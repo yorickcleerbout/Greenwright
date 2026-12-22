@@ -295,6 +295,46 @@ describe("runStart", () => {
       expect(await readFile(join(home, ".greenwright", "output", "acme_shop_7.jsonl"), "utf8")).toContain("reading the issue");
     });
 
+    it("carries out an action asked on it, in the repository it is about, without waiting for the next poll", async () => {
+      const { port, release } = await takePort();
+      await release();
+      await writeHostConfig({ repos: ["acme/shop", "acme/web"], port });
+      const site = `http://127.0.0.1:${port}`;
+      const api = async (path: string, action?: object) => {
+        const token = await readDashboardToken({ home });
+        const headers = {
+          authorization: `Bearer ${token.ok ? token.value : ""}`,
+          ...(action === undefined ? {} : { origin: site, "content-type": "application/json" }),
+        };
+        const answer = await fetch(`${site}/api/issues/${path}`, {
+          headers,
+          ...(action === undefined ? {} : { method: "POST", body: JSON.stringify(action) }),
+        });
+        return { status: answer.status, body: (await answer.json()) as { state?: { specHash?: string }; error?: string } };
+      };
+      const answers: unknown[] = [];
+      const github = fakeGitHub({
+        scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] },
+        configs: { "acme/web": null },
+        onPoll: async (repo, polls) => {
+          if (repo !== "acme/shop" || polls !== 1) return;
+          const { body } = await api("acme/shop/7").catch(() => ({ body: { state: undefined } }));
+          for (const path of ["acme/web/7", "acme/shop/7"]) {
+            answers.push(await api(`${path}/actions`, { kind: "approve", specHash: body.state?.specHash ?? "" }).catch(String));
+          }
+        },
+        until: (printed) =>
+          answers.length > 0 && (printed.some((line) => line.includes("awaiting-pr-approval")) || !JSON.stringify(answers).includes('"build"')),
+      });
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(answers).toEqual([
+        { status: 409, body: { error: "acme/web is not watched now, so nothing can be done there" } },
+        { status: 200, body: { kind: "build", specHash: expect.any(String) } },
+      ]);
+      expect(github.printed).toContain("[acme/shop]   #7: approved from the dashboard [build]");
+      expect(github.printed).toContain("[acme/shop]     #7: build → review → awaiting-pr-approval");
+    });
+
     it("goes on without the output when that cannot be kept, and says so", async () => {
       const { port, release } = await takePort();
       await release();
