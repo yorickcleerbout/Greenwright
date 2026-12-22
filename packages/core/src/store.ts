@@ -41,6 +41,33 @@ export interface StoredIssue {
   readonly finishedAtMs?: number;
 }
 
+/**
+ * What moved an issue: Greenwright's own work, a label, a comment, or its
+ * pull request being merged or closed. "restored" starts the history of an
+ * issue whose earlier changes are not known: rebuilt from its status
+ * comment, or tracked before 1.4.
+ */
+export type ChangeSource = "greenwright" | "label" | "comment" | "pull-request" | "restored";
+
+/** Why an issue moves, for its history. */
+export interface ChangeCause {
+  readonly source: ChangeSource;
+  /** The GitHub login of the person who did it. */
+  readonly actor?: string;
+  /** When it happened, when that was before now (a merge seen later), in milliseconds since 1970. */
+  readonly atMs?: number;
+}
+
+/** One change of an issue's state. */
+export interface StateChange {
+  /** The state it left; absent for the first one. */
+  readonly from?: IssueState["kind"];
+  readonly to: IssueState["kind"];
+  readonly atMs: number;
+  readonly source: ChangeSource;
+  readonly actor?: string;
+}
+
 /** What GitHub says of an issue that the store keeps to show: what is left out stays as it was. */
 export interface IssueDetails {
   readonly title?: string;
@@ -88,15 +115,20 @@ export interface Store {
    */
   list(repo: string): StoreResult<readonly StoredIssue[]>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
-  track(key: IssueKey): StoreResult<StoredIssue>;
+  track(key: IssueKey, cause?: ChangeCause): StoreResult<StoredIssue>;
   /**
    * Tracks an issue the store has lost, where its record on GitHub says it
    * was: its state, its comment cursor and what it has used. An issue that is
    * already tracked is left as it is: the store's own state wins.
    */
   restore(key: IssueKey, restored: RestoredIssue): StoreResult<StoredIssue>;
-  /** Applies an event through the state machine and saves the result, all or nothing. */
-  apply(key: IssueKey, event: IssueEvent): StoreResult<StoredIssue>;
+  /**
+   * Applies an event through the state machine and saves the result, all or
+   * nothing. Without a `cause`, it is Greenwright's own work, done now.
+   */
+  apply(key: IssueKey, event: IssueEvent, cause?: ChangeCause): StoreResult<StoredIssue>;
+  /** Every change of the issue's state, oldest first; none for an issue that is not tracked. */
+  history(key: IssueKey): StoreResult<readonly StateChange[]>;
   /** Takes the issue for `holder` for `ttlMs`: works if nobody else holds it, or their lease expired. */
   acquire(key: IssueKey, holder: string, ttlMs: number): StoreResult<Lease>;
   /** Extends `holder`'s lease by `ttlMs` from now (a heartbeat): only while `holder` still holds it. */
@@ -589,6 +621,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         setLabelCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
       });
+    },
+
+    history() {
+      return fail("not implemented");
     },
 
     setDetails(raw, { title, pull }) {

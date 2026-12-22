@@ -189,10 +189,17 @@ describe("openStore", () => {
 
       const store = await mustOpen(path);
       const listed = store.list("acme/shop");
+      const histories = [7, 8, 9].map((number) => store.history({ repo: "acme/shop", number }));
       store.close();
       expect(
         listed.ok && listed.value.map(({ number, pickedUpAtMs, finishedAtMs, title, pull }) => ({ number, pickedUpAtMs, finishedAtMs, title, pull })),
       ).toEqual([{ number: 7, finishedAtMs: 7_000 }, { number: 8 }, { number: 10, finishedAtMs: 10_000 }]);
+      // The history starts where the issue was: how it got there was never kept.
+      expect(histories).toEqual([
+        { ok: true, value: [{ to: "merged", atMs: 7_000, source: "restored" }] },
+        { ok: true, value: [{ to: "build", atMs: 8_000, source: "restored" }] },
+        { ok: true, value: [] },
+      ]);
     });
 
     it("keeps a private copy of a store before upgrading it, leaves an earlier copy of the same layout alone, and copies nothing it does not upgrade", async () => {
@@ -289,6 +296,64 @@ describe("openStore", () => {
       });
       expect(store.get(SHOP_8)).toMatchObject({ ok: true, value: { state: { kind: "baseline" } } });
       expect(store.get(SHOP_8)).not.toHaveProperty("value.pickedUpAtMs");
+      store.close();
+    });
+  });
+
+  describe("history (layout 6, ADR-0024)", () => {
+    it("keeps every change of an issue's state, with when, what moved it and who", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      const start = clock.now();
+      store.track(SHOP_7, { source: "label", actor: "tara" });
+      // Tracking it again changes nothing, so it adds nothing.
+      store.track(SHOP_7, { source: "label", actor: "wanda" });
+      clock.advance(1_000);
+      store.apply(SHOP_7, { type: "intake.actionable" });
+      clock.advance(1_000);
+      // Refused: the issue did not move.
+      store.apply(SHOP_7, { type: "command.retry" }, { source: "comment", actor: "wanda" });
+      store.apply(SHOP_7, { type: "command.cancel" }, { source: "comment", actor: "wanda" });
+      expect(store.history({ repo: "Acme/Shop", number: 7 })).toEqual({
+        ok: true,
+        value: [
+          { to: "intake", atMs: start, source: "label", actor: "tara" },
+          { from: "intake", to: "baseline", atMs: start + 1_000, source: "greenwright" },
+          { from: "baseline", to: "cancelled", atMs: start + 2_000, source: "comment", actor: "wanda" },
+        ],
+      });
+      expect(store.history({ repo: "acme/shop", number: 8 })).toEqual({ ok: true, value: [] });
+      store.close();
+    });
+
+    it("dates a change when it happened, but never before the one before it, nor after now", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      const start = clock.now();
+      const waiting = (number: number) => {
+        const key = { repo: "acme/shop", number };
+        store.restore(key, {
+          state: { kind: "awaiting-pr-approval", specHash: HASH },
+          commentCursor: { afterId: 0, since: "2026-12-14T20:15:00.000Z" },
+          usage: { tokens: 0, costUsd: 0 },
+        });
+        return key;
+      };
+      const [seenLater, clockBehind, clockAhead] = [waiting(7), waiting(8), waiting(9)];
+      clock.advance(60_000);
+      const merge = (key: { repo: string; number: number }, atMs: number) => store.apply(key, { type: "pr.merged" }, { source: "pull-request", atMs });
+
+      expect(merge(seenLater, start + 5_000)).toMatchObject({ ok: true, value: { finishedAtMs: start + 5_000, updatedAtMs: start + 5_000 } });
+      expect(store.get(seenLater)).toMatchObject({ ok: true, value: { finishedAtMs: start + 5_000 } });
+      expect(store.history(seenLater)).toEqual({
+        ok: true,
+        value: [
+          { to: "awaiting-pr-approval", atMs: start, source: "restored" },
+          { from: "awaiting-pr-approval", to: "merged", atMs: start + 5_000, source: "pull-request" },
+        ],
+      });
+      expect(merge(clockBehind, start - 5_000)).toMatchObject({ ok: true, value: { finishedAtMs: start } });
+      expect(merge(clockAhead, start + 99_000)).toMatchObject({ ok: true, value: { finishedAtMs: start + 60_000 } });
       store.close();
     });
   });
