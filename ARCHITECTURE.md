@@ -1,6 +1,6 @@
 # Greenwright — Architecture
 
-> Status: design draft v2, pre-implementation
+> Status: the design, kept current with what is built. Paragraphs that start with "As built" say how a part turned out; [the roadmap](docs/roadmap.md) says what is still to come
 > License: Apache-2.0 ([ADR-0009](docs/adr/0009-license-apache-2-and-dco.md))
 > Name: Greenwright ([ADR-0010](docs/adr/0010-project-name-greenwright.md)) — "From issue to green."
 > Companion documents: [Threat model](docs/threat-model.md) · [Architecture decision records](docs/adr/README.md)

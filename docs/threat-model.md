@@ -1,6 +1,6 @@
 # Threat model
 
-> Status: v1, reviewed for every change up to 1.3, and for the dashboard of 1.4 (ADR-0024); what each mitigation relies on is argued in the [assurance case](assurance-case.md)
+> Status: v1, reviewed for every change up to 1.4, the dashboard included (ADR-0024); what each mitigation relies on is argued in the [assurance case](assurance-case.md)
 > Scope: the `greenwright` host process, its sandboxes, its GitHub App, and the target repositories it operates on.
 > Related: [ARCHITECTURE.md](../ARCHITECTURE.md) Section 8 · [ADRs](adr/README.md)
 
