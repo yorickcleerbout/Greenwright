@@ -26,6 +26,11 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 | **F8** | **A merge gate and an `auto` merge mode:** a risk rating for each pull request against a merge policy. `auto` is off by default and merges only low-risk pull requests whose checks all pass, decided by code, not by a model. | 1.10 |
 | **F9** | **Scale:** remote runners, signed sandbox images, gVisor, Postgres and several workers. | 2.0 |
 
+Also wanted, for the dashboard, after F2:
+
+- **A navigation bar at the side, with a tab for each part:** the runs, the agents, and what later phases add, such as pipelines.
+- **An Agents tab:** each agent's Markdown definition, which you can read, edit, and give a name of your own. The security model says today that agents are Greenwright's own files, read from its package only ([ADR-0019](adr/0019-agents-defined-in-markdown-files.md), T29 in the [threat model](threat-model.md)), so editing them needs a decision of its own first: where an edited agent is kept, which parts of it can never be changed, and what happens to it at an upgrade. Reading them and naming them need no such decision.
+
 The `/wright` comment commands keep working throughout 1.x, deprecated from 1.3 in favour of the labels and the dashboard, and are removed in 2.0.
 
 Every phase keeps the security model of 1.0: agents and runners never hold GitHub credentials, the host never runs git on a tree an agent wrote, and models are reached only through the proxy.

@@ -57,11 +57,14 @@ It is Greenwright's first network listener, and its pages show text that strange
 - **Merge detection:** every few polls, `start` (and `watch`, which shares its repository watcher) looks at the pull request of each issue at `awaiting-pr-approval`. Merged sends `pr.merged`: the run is over, the state label is removed, and the status comment says so. Closed without merging cancels the run, with that as the reason: closing the pull request is a maintainer's no.
 - **Store layout 6:** each issue's title, its pull request number, when it was picked up and when it was finished; and a `changes` table of every state change, with its time and its source, and the person's login where one moved it. A merge or a close is dated by GitHub, not by when it was seen. The store stays a cache of GitHub: an issue rebuilt from its status comment starts its history at the rebuild.
 - **Store layout 7:** what each agent run used, and when. The issues' totals carry no dates, so they cannot say what was spent this month; runs before 1.4 are not in it.
-- **Live output in memory:** the last 500 lines of each issue, kept by `start` from what it prints, streamed to the page as server-sent events. The log file already keeps everything; the dashboard adds no second record of it.
+- **What each stage says while it works, live:** Greenwright's progress; each step of an agent, as the agent loop reports it from inside its sandbox (what it said, the files it read and wrote, what it searched for, and what it was refused; never what a file holds); and each line the install and the tests print. Only the progress goes to the terminal and the log, as before: the rest would flood them.
+- **That output is kept in `~/.greenwright/output`,** one file per issue, private like the App's key, so it can be read after a restart: the last 500 lines of each stage, of the 50 issues that said something last. It is written a moment later, together, never line by line. Without the folder `start` says so, and the dashboard works without output. Nothing is kept when the dashboard is off.
+- **Everything a sandbox prints is untrusted:** a report that is not a step is dropped, one run tells at most 1,000 steps, control characters and terminal commands are taken out, and a line is cut at 300 characters, before it is kept or shown.
+- **The page asks for the lines after the last one it has,** once a second while the open run's agents work, instead of holding a stream open: the browser's `EventSource` cannot send the token in a header, and a request a second to the same machine costs nothing, survives a restart of `start`, and leaves nothing open when it stops.
 
 ### How it is built
 
-- **No new runtime dependency:** `node:http` for the server, server-sent events for live output, and a page of plain HTML, CSS and TypeScript compiled by `tsc`, in a new package, `@greenwright/dashboard`. The shrinkwrap stays as small as it is.
+- **No new runtime dependency:** `node:http` for the server, and a page of plain HTML, CSS and TypeScript compiled by `tsc`, in a new package, `@greenwright/dashboard`. The shrinkwrap stays as small as it is.
 - **The JSON API is the page's, not a public interface:** it is not part of the compatibility promise, and can change in any release. Scripts keep using the command line and the labels.
 
 ## Consequences
@@ -79,4 +82,6 @@ It is Greenwright's first network listener, and its pages show text that strange
 - **Listening on every address, behind the token:** one weak or leaked token would expose the factory to the network. An SSH tunnel does the same with the operator's own sign-in.
 - **A framework for the page (React, Vue, Svelte):** dozens of packages in the shrinkwrap for a few pages; the CSP and `textContent` rule are easier to keep in plain code.
 - **A separate `greenwright dashboard` server:** would need a second way into the orchestrator to act, and a copy of the live output.
-- **Keeping live output in the store:** writes on every printed line, for a record the log file already keeps.
+- **Keeping live output in the store:** many writes to the file that holds what runs depend on, for lines nobody misses when they are gone.
+- **Keeping it in memory only,** as this ADR first said: a run that failed overnight could not be looked into after a restart, and the log file never had the agents' steps or the tests' output.
+- **Server-sent events:** the token would have to be in the address, where it ends up in logs, or the page would have to read the stream by hand.
