@@ -131,7 +131,7 @@ export interface RepoWatcher {
 /** The watcher of `repo`, for issues labelled `label`. Call start before the first poll. */
 export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: string): RepoWatcher {
   const { deps, hostConfig, store, tokens, proxyHost, appSlug, holder, isRunning, slots } = proc;
-  const { print } = deps;
+  const { print, output } = deps;
   const fullName = `${repo.owner}/${repo.name}`;
 
   // The stand-ins, until startRuns gives intake its real agent.
@@ -248,7 +248,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
     if (deps.agents === undefined) {
       const run = deps.run ?? runProcess;
-      const intake = createIntakeAgent({ run, runtime: proxies.runtime, image, model: intakeModel.value, readIssue });
+      const intake = createIntakeAgent({ run, runtime: proxies.runtime, image, model: intakeModel.value, readIssue, output });
       // The baseline calls no model, but its install needs the egress proxy,
       // so it is real only when the proxies run. It clones with a token that
       // can only read the repository's contents.
@@ -260,6 +260,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
         egressEnv: proxies.egressEnv,
         readToken: readContents,
         print,
+        output,
       });
       // The spec writer and the planner read the code through the agent
       // loop. Only the spec agent writes on GitHub: the spec comment, with
@@ -287,6 +288,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
           return written.ok ? { ok: true, value: undefined } : written;
         },
         print,
+        output,
       });
       // The builder reads the approved spec back from the spec comment. Each
       // GitHub write gets a token for just that: contents: write to delete
@@ -335,6 +337,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
           return opened;
         },
         print,
+        output,
       });
       // The reviewers read the build like the builder does, publish their
       // check runs with checks: write, and post the combined review with
@@ -368,6 +371,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
           return token.ok ? await postPullReview(token.value.token, repo, posted, deps.fetch) : token;
         },
         print,
+        output,
       });
       agents = { ...agents, intake, baseline, specAndPlan, build, review };
     }

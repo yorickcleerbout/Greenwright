@@ -34,6 +34,7 @@ import { tddCheckRun } from "./review-publication.js";
 import { printable } from "./terminal.js";
 import { runSuite, testPlan } from "./tests.js";
 import { verifyPhase } from "./verifier.js";
+import { stageOutput, type StageDeps } from "./stage-output.js";
 import { prepareWorkspace, type WorkspaceDeps } from "./workspace.js";
 
 type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -57,7 +58,7 @@ export interface PullToOpen {
 }
 
 /** What the build agent needs: the sandboxes, the builder's model, and what it reads and writes on GitHub. */
-export interface BuildAgentDeps {
+export interface BuildAgentDeps extends StageDeps {
   readonly run: RunProcess;
   readonly runtime: Runtime;
   /** The user's home directory: run folders live in ~/.greenwright/runs. */
@@ -90,8 +91,6 @@ export interface BuildAgentDeps {
   readonly openPull: (pull: PullToOpen) => Promise<Result<{ readonly number: number; readonly url: string }>>;
   /** How many times a phase is tried before the run fails. */
   readonly maxAttempts?: number;
-  /** Where progress goes; watch prints it. */
-  readonly print?: (line: string) => void;
   /** Overrides for the clone; tests give a local repository. */
   readonly workspace?: Pick<WorkspaceDeps, "remoteUrl" | "protocols" | "randomId">;
 }
@@ -113,7 +112,7 @@ const REFACTOR_ATTEMPTS = 2;
 export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
   const maxAttempts = deps.maxAttempts ?? DEFAULT_ATTEMPTS;
   return async (issue: AgentIssue, specHash: string): Promise<void> => {
-    const say = (line: string) => deps.print?.(`    #${issue.number} build: ${line}`);
+    const { say, onOutput } = stageOutput(deps, issue.number, "build");
     const access = issue.run;
     if (access === undefined) {
       throw new Error("the build agent needs a model run, and none was opened");
@@ -161,7 +160,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
           ),
         };
       }
-      const pull = await build(issue, access, specHash, run, files, tests, base, workspace, say, resumed);
+      const pull = await build(issue, access, specHash, run, files, tests, base, workspace, { say, onOutput }, resumed);
       say(`pull request #${pull.number} opened: ${pull.url}`);
     } finally {
       await workspace.remove();
@@ -177,7 +176,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     tests: readonly PlannedTest[],
     base: string,
     workspace: { readonly workspace: string; readonly dependencies: string; readonly dir: string },
-    say: (line: string) => void,
+    { say, onOutput }: ReturnType<typeof stageOutput>,
     resumed: Resumed | undefined,
   ): Promise<{ readonly number: number; readonly url: string }> {
     // The repository's settings at the base commit: how to run its tests, and which files are tests.
@@ -188,7 +187,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     const policy = { issue: issue.number, protectedPaths: deps.protectedPaths };
     // The refactor phase (Section 6.1): on unless the repository turns it off.
     const refactor = config?.tdd?.refactor !== false;
-    const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image };
+    const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput };
 
     say("installing the dependencies");
     const installed = await installDependencies({ ...sandbox, egressEnv: deps.egressEnv }, workspace, project);

@@ -26,10 +26,11 @@ import { installDependencies } from "./install.js";
 import { detectNodeProject } from "./node-project.js";
 import { printable } from "./terminal.js";
 import { runTests, testPlan, type TestResults } from "./tests.js";
+import { stageOutput, type StageDeps } from "./stage-output.js";
 import { prepareWorkspace, type WorkspaceDeps } from "./workspace.js";
 
 /** What the baseline agent needs. */
-export interface BaselineAgentDeps {
+export interface BaselineAgentDeps extends StageDeps {
   readonly run: RunProcess;
   readonly runtime: Runtime;
   /** The user's home directory: run folders live in ~/.greenwright/runs. */
@@ -40,8 +41,6 @@ export interface BaselineAgentDeps {
   readonly egressEnv: Readonly<Record<string, string>>;
   /** An installation token that can read the repository's contents. */
   readonly readToken: () => Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string }>;
-  /** Where progress goes; watch prints it. */
-  readonly print?: (line: string) => void;
   /** Overrides for the clone; tests give a local repository. */
   readonly workspace?: Pick<WorkspaceDeps, "remoteUrl" | "protocols" | "randomId">;
 }
@@ -55,7 +54,7 @@ const MAX_NAMED = 20;
 /** The baseline agent. */
 export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"] {
   return async (issue) => {
-    const say = (line: string) => deps.print?.(`    #${issue.number} baseline: ${line}`);
+    const { say, onOutput } = stageOutput(deps, issue.number, "baseline");
 
     // No token or no clone: GitHub is out of reach, not the repository at fault.
     const token = await deps.readToken();
@@ -73,7 +72,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
     const commit = workspace.commit.slice(0, 7);
 
     try {
-      return await check(issue, workspace, commit, say);
+      return await check(issue, workspace, commit, { say, onOutput });
     } finally {
       await workspace.remove();
     }
@@ -84,7 +83,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
     issue: AgentIssue,
     workspace: { readonly workspace: string; readonly dependencies: string; readonly dir: string },
     commit: string,
-    say: (line: string) => void,
+    { say, onOutput }: ReturnType<typeof stageOutput>,
   ): Promise<BaselineResult> {
     const cannot = (error: string): BaselineResult => {
       say(`cannot run the tests: ${printable(error)}`);
@@ -109,7 +108,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
 
     say("installing the dependencies");
     const installed = await installDependencies(
-      { run: deps.run, runtime: deps.runtime, image: deps.image, egressEnv: deps.egressEnv },
+      { run: deps.run, runtime: deps.runtime, image: deps.image, egressEnv: deps.egressEnv, onOutput },
       { workspace: workspace.workspace, dependencies: workspace.dependencies },
       project.value,
     );
@@ -119,7 +118,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
 
     say(`running the tests: ${printable(plan.value.command.join(" "))}`);
     const tested = await runTests(
-      { run: deps.run, runtime: deps.runtime, image: deps.image },
+      { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput },
       { workspace: workspace.workspace, dependencies: workspace.dependencies, outputs: join(workspace.dir, "outputs") },
       plan.value,
     );

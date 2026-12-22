@@ -23,6 +23,25 @@ export interface OutputLine {
 /** Takes the lines of an issue's stages. */
 export type OutputSink = (issue: number, stage: OutputStage, line: OutputLine) => void;
 
+/** Where a stage's agent says what it does. */
+export interface StageDeps {
+  /** Where progress goes; watch prints it. */
+  readonly print?: ((line: string) => void) | undefined;
+  /** Told what the stage says while it works: the progress, and the rest. */
+  readonly output?: OutputSink | undefined;
+}
+
+/** What the agent of `stage` says its progress with, and gives its sandboxes to tell their lines to. */
+export function stageOutput(deps: StageDeps, issue: number, stage: OutputStage): { say(line: string): void; onOutput(line: OutputLine): void } {
+  return {
+    say(line) {
+      deps.print?.(`    #${issue} ${stage}: ${line}`);
+      deps.output?.(issue, stage, { kind: "note", text: line });
+    },
+    onOutput: (line) => deps.output?.(issue, stage, line),
+  };
+}
+
 /** The longest line shown. */
 const MAX_LENGTH = 300;
 
@@ -67,6 +86,17 @@ export function agentStep(line: string): OutputLine | undefined {
 export function printedLine(line: string): OutputLine | undefined {
   const text = clean(line);
   return text.trim() === "" ? undefined : { kind: "print", text };
+}
+
+/** The option that has a sandbox tell `tell` every line its program prints; none when nobody listens. */
+export function lineTeller(tell: ((line: OutputLine) => void) | undefined): { readonly onLine?: (line: string) => void } {
+  if (tell === undefined) return {};
+  return {
+    onLine(line) {
+      const printed = printedLine(line);
+      if (printed !== undefined) tell(printed);
+    },
+  };
 }
 
 function clean(text: string): string {

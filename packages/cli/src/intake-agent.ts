@@ -6,7 +6,7 @@
 import type { IntakeIssue } from "@greenwright/agents";
 import type { Agents } from "@greenwright/core";
 import { runIntake, type IntakeRunDeps } from "./intake-runner.js";
-import type { OutputSink } from "./stage-output.js";
+import { stageOutput, type OutputSink } from "./stage-output.js";
 
 /** What the intake agent needs: how to run it, its model, and how to read an issue. */
 export interface IntakeAgentDeps extends IntakeRunDeps {
@@ -24,6 +24,9 @@ export function createIntakeAgent(deps: IntakeAgentDeps): Agents["intake"] {
     if (issue.run === undefined) {
       throw new Error("intake needs model access, and the run has none");
     }
+    // Only for who watches: the terminal gets the state change that follows.
+    const { say } = stageOutput({ output: deps.output }, issue.number, "intake");
+    say("reading the issue");
     const read = await deps.readIssue(issue.number);
     if (!read.ok) {
       throw new Error(read.error);
@@ -35,10 +38,13 @@ export function createIntakeAgent(deps: IntakeAgentDeps): Agents["intake"] {
     const decision = answer.value;
     switch (decision.verdict) {
       case "actionable":
+        say("clear enough to start");
         return { verdict: "actionable" };
       case "needs-info":
+        say(`${decision.questions.length} question(s) for its author`);
         return { verdict: "needs-info", questions: decision.questions };
       case "declined":
+        say("not for Greenwright");
         return { verdict: "declined", reason: decision.reason };
     }
   };

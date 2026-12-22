@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { oneLine } from "@greenwright/agents";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import type { NodeProject, PackageManager } from "./node-project.js";
-import type { OutputLine } from "./stage-output.js";
+import { lineTeller, type OutputLine } from "./stage-output.js";
 
 /** What an install needs: the runtime, the image, and the egress proxy's environment. */
 export interface InstallDeps {
@@ -98,7 +98,7 @@ export async function installDependencies(
       dependencies: folders.dependencies,
     },
     deps.run,
-    { timeoutMs: INSTALL_TIMEOUT_MS },
+    { timeoutMs: INSTALL_TIMEOUT_MS, ...lineTeller(deps.onOutput) },
   );
   if (!outcome.ok) {
     return { ok: false, error: outcome.error };
