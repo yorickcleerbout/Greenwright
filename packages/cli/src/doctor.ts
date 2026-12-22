@@ -2,6 +2,7 @@
 // check, and keeps going after a problem so that one run shows everything
 // that needs fixing. Nothing is changed, apart from upgrading an old store:
 // sandbox networks are checked, never created.
+import { randomUUID } from "node:crypto";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -12,15 +13,17 @@ import {
   DEFAULT_HOST_CONFIG_PATH,
   DEFAULT_STORE_PATH,
   checkPrivateDirectory,
+  dashboardSettings,
   privateKeyPathFrom,
   readAnthropicKey,
+  readDashboardToken,
   readHostConfig,
   readPrivateKey,
   resolveHomePath,
   type HostConfig,
 } from "@greenwright/config";
 import { openStore } from "@greenwright/core";
-import type { probeDashboard } from "@greenwright/dashboard";
+import { DASHBOARD_ADDRESS, probeDashboard } from "@greenwright/dashboard";
 import { createAppJwt, getApp } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
 import { TASK } from "./service-files.js";
@@ -116,7 +119,12 @@ export async function runDoctor(deps: DoctorDeps): Promise<number> {
   await checkApiKey(deps, report);
   await checkContainers(deps.run ?? runProcess, report);
 
-  // 6. Services from the per-repository guide next to greenwright service's
+  // 6. The dashboard `greenwright start` serves (ADR-0024).
+  if (config.ok) {
+    await checkDashboard(config.value, deps, report);
+  }
+
+  // 7. Services from the per-repository guide next to greenwright service's
   //    own, which would work on the same repositories twice.
   await checkOldServices(deps.platform ?? process.platform, deps.home, deps.run ?? runProcess, report);
 
@@ -233,6 +241,41 @@ function checkAgents(config: HostConfig, report: Report): void {
   }
   const models = [...new Set(AGENTS.map((agent) => config.agents?.[agent]?.model ?? ""))];
   report.good(`Every agent has a model with known prices (${models.join(", ")})`);
+}
+
+/**
+ * The dashboard: its token must be private, and its port free or answered
+ * by this machine's own start. A port someone else has is a warning: start
+ * works on without the dashboard.
+ */
+async function checkDashboard(config: HostConfig, deps: DoctorDeps, report: Report): Promise<void> {
+  const { enabled, port } = dashboardSettings(config);
+  if (!enabled) {
+    report.good("The dashboard is turned off (dashboard.enabled)");
+    return;
+  }
+  const token = await readDashboardToken({ home: deps.home });
+  if (!token.ok) {
+    for (const error of token.errors) {
+      report.bad(`Dashboard token: ${error.message}`);
+    }
+    return;
+  }
+  // Without a token yet, whoever answers there cannot be start's dashboard:
+  // asked about one nobody knows, it cannot prove that it is.
+  switch (await (deps.probe ?? probeDashboard)(port, token.value ?? randomUUID())) {
+    case "ours":
+      report.good(`The dashboard answers on http://${DASHBOARD_ADDRESS}:${port}`);
+      return;
+    case "free":
+      report.good(`Port ${port} is free for the dashboard, which greenwright start serves`);
+      return;
+    case "other":
+      report.warn(
+        `Port ${port}, the dashboard's, is answered by something else, so greenwright start cannot serve the dashboard: set another dashboard.port in ${DEFAULT_HOST_CONFIG_PATH}`,
+      );
+      return;
+  }
 }
 
 /** The API key: missing is a warning (agents cannot run yet); unsafe or malformed is a problem. */
