@@ -19,6 +19,7 @@ import {
   isLeftBehind,
   runUntilIdle,
   type Agents,
+  type IssueDetails,
   type IssueEvent,
   type IssueKey,
   type IssueState,
@@ -329,7 +330,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
           const token = await tokens.get(repo, PULL_REQUEST_PERMISSIONS);
           if (!token.ok) return token;
           const branch = await getDefaultBranch(token.value.token, repo, deps.fetch);
-          return branch.ok ? await openPullRequest(token.value.token, repo, { ...pull, base: branch.value }, deps.fetch) : branch;
+          const opened = branch.ok ? await openPullRequest(token.value.token, repo, { ...pull, base: branch.value }, deps.fetch) : branch;
+          if (opened.ok) remember({ repo: fullName, number: pull.issue }, { pull: opened.value.number });
+          return opened;
         },
         print,
       });
@@ -566,7 +569,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       if (restored !== undefined) {
         print(`↻ #${issue.number}: restored from its status comment [${restored}]`);
       } else {
-        const tracked = store.track(key);
+        const tracked = store.track(key, { source: "label", actor });
         if (!tracked.ok) {
           print(`✗ #${issue.number}: ${tracked.error}`);
           return false;
@@ -575,6 +578,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       }
     } else if (fresh) {
       print(`  ${describeIssue(issue)} [${stored.value.state.kind}]`);
+    }
+    if (stored.value?.title !== issue.title) {
+      remember(key, { title: issue.title });
     }
 
     // Let the agents work until the issue waits for a person, then write
@@ -605,6 +611,17 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
 
     return (await report(key, state, commands.statusRequested)).status;
+  }
+
+  /**
+   * Keeps what GitHub says of an issue for the dashboard (ADR-0024). A
+   * failure is printed and holds nothing up: the run does not depend on it.
+   */
+  function remember(key: IssueKey, details: IssueDetails): void {
+    const kept = store.setDetails(key, details);
+    if (!kept.ok) {
+      print(`! #${key.number}: ${kept.error}`);
+    }
   }
 
   /** Forgets what this process said about an issue that is not on the list any more. */
@@ -658,9 +675,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       print(`✗ ${tracked.error}`);
       return;
     }
-    for (const { number, state } of tracked.value) {
-      if (state.kind === "awaiting-pr-approval") {
-        await checkPull({ repo: fullName, number });
+    for (const issue of tracked.value) {
+      if (issue.state.kind === "awaiting-pr-approval") {
+        await checkPull({ repo: fullName, number: issue.number }, issue.pull);
       }
     }
     // Also those from an earlier check that GitHub did not take: no poll
@@ -682,8 +699,12 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
   }
 
-  /** Ends the issue's run when its pull request was merged or closed; leaves it waiting otherwise. */
-  async function checkPull(key: IssueKey): Promise<void> {
+  /**
+   * Ends the issue's run when its pull request was merged or closed; leaves
+   * it waiting otherwise. `known` is the pull request the store has for it:
+   * one tracked before 1.4, or restored, gets its number here.
+   */
+  async function checkPull(key: IssueKey, known: number | undefined): Promise<void> {
     const token = await tokens.get(repo, { pull_requests: "read" });
     const pull = token.ok ? await readPullOutcome(token.value.token, repo, key.number, deps.fetch) : token;
     if (!pull.ok) {
@@ -694,11 +715,19 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return;
     }
     pullProblems.delete(key.number);
+    if (pull.value !== undefined && pull.value.number !== known) {
+      remember(key, { pull: pull.value.number });
+    }
     if (pull.value === undefined || pull.value.outcome === "open") {
       return;
     }
+    const { endedAtMs } = pull.value;
     const merged = pull.value.outcome === "merged";
-    const applied = store.apply(key, merged ? { type: "pr.merged" } : { type: "pr.closed", pull: pull.value.number });
+    const applied = store.apply(key, merged ? { type: "pr.merged" } : { type: "pr.closed", pull: pull.value.number }, {
+      source: "pull-request",
+      // When GitHub says, not when it was seen: nothing may have run for days.
+      ...(endedAtMs === undefined ? {} : { atMs: endedAtMs }),
+    });
     if (!applied.ok) {
       print(`✗ #${key.number}: ${applied.error}`);
       return;
@@ -932,7 +961,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       if (!waiting || comment.author.toLowerCase() !== issueAuthor.toLowerCase()) {
         return nothing;
       }
-      const replied = store.apply(key, { type: "reporter.replied" });
+      const replied = store.apply(key, { type: "reporter.replied" }, { source: "comment", actor: comment.author });
       return replied.ok
         ? { moved: true, statusRequested: false, note: `  #${key.number}: ${who} answered: reading the issue again [${replied.value.state.kind}]` }
         : { ...nothing, note: `  #${key.number}: ${replied.error}` };
@@ -956,7 +985,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     if (action.event === undefined) {
       return { moved: false, statusRequested: true, reaction: "+1", note: `  #${key.number}: /wright ${name} from ${who}` };
     }
-    const applied = store.apply(key, action.event);
+    const applied = store.apply(key, action.event, { source: "comment", actor: comment.author });
     if (!applied.ok) {
       return { ...nothing, reaction: "-1", note: `  #${key.number}: /wright ${name} from ${who} refused: ${applied.error}` };
     }
@@ -1091,7 +1120,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       command = { type: action === "retry" ? "command.retry" : "command.cancel" };
     }
 
-    const applied = store.apply(key, command);
+    const applied = store.apply(key, command, { source: "label", actor: event.actor });
     if (!applied.ok) {
       return refuse(applied.error);
     }
