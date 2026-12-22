@@ -58,6 +58,9 @@ const MODEL_AGENTS: Partial<Record<IssueState["kind"], readonly ModelAgent[]>> =
 const STEP_LEASE_MS = 10 * 60_000;
 const RENEW_EVERY_MS = STEP_LEASE_MS / 3;
 
+/** The states an agent works in. */
+const AGENT_STATES: ReadonlySet<IssueState["kind"]> = new Set(["intake", "baseline", "spec-and-plan", "build", "review"]);
+
 /**
  * Runs the agent for the issue's current state, if it has one, and records
  * the result. Holds the issue's lease from reading the state to recording the
@@ -250,6 +253,11 @@ const MAX_STEPS = 20;
 export async function runUntilIdle(store: Store, key: IssueKey, agents: Agents, options: StepOptions): Promise<StoreResult<RunOutcome>> {
   const moves: { from: IssueState; to: IssueState }[] = [];
   for (let step = 0; step < MAX_STEPS; step += 1) {
+    // Before the step takes the issue's lease: whoever is told may need it.
+    const next = store.get(key);
+    if (next.ok && next.value !== undefined && AGENT_STATES.has(next.value.state.kind) && options.signal?.aborted !== true) {
+      await options.onWorking?.(next.value.state).catch(() => {});
+    }
     const outcome = await runStep(store, key, agents, options);
     if (!outcome.ok) {
       return outcome;

@@ -203,6 +203,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const atWork = new Map<number, AbortController>();
   // Whether something was asked on the dashboard since the last poll began, and what ends the wait for the next one.
   let acted = false;
+  // The status an action writes right away; settled when there is none.
+  let reporting: Promise<unknown> = Promise.resolve();
   let due = new AbortController();
 
   return {
@@ -341,6 +343,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       waiting.delete(number);
       // No poll looks at an issue that is off the list, so its end is written apart.
       if (listed !== true) ended.add(number);
+    }
+    // On GitHub now too, unless its own agent is being stopped, which says it
+    // itself. The next poll waits for this, so the two never write at once.
+    if (listed === true && !atWork.has(number)) {
+      const { state: next } = applied.value;
+      if (WORKING.has(next.kind) && slots.inUse() > 0) waiting.add(number);
+      reporting = reporting.then(() => report(key, next)).catch(() => {});
     }
     // Looked at now, though nothing changed on GitHub.
     acted = true;
@@ -656,6 +665,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
 
   /** One poll: returns a problem to report, or undefined when all went well. */
   async function poll(): Promise<string | undefined> {
+    await reporting;
     if (acted) {
       acted = false;
       due = new AbortController();
@@ -1051,7 +1061,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     atWork.set(key.number, stop);
     let run;
     try {
-      run = await runUntilIdle(store, key, agents, { ...stepOptions, signal: AbortSignal.any([stop.signal, deps.signal]) });
+      run = await runUntilIdle(store, key, agents, {
+        ...stepOptions,
+        signal: AbortSignal.any([stop.signal, deps.signal]),
+        // GitHub follows every step: one can take an hour. What cannot be
+        // written now is written when the agents are done.
+        onWorking: (state) => report(key, state),
+      });
     } finally {
       atWork.delete(key.number);
     }
