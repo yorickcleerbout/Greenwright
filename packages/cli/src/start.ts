@@ -36,6 +36,7 @@ export interface StartOptions {
 
 /** A repository being watched: how to stop its loop, and the loop. */
 interface Watching {
+  readonly watcher: RepoWatcher;
   readonly stop: AbortController;
   readonly loop: Promise<void>;
 }
@@ -127,6 +128,8 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
       store: shared.store,
       ...(kept.ok ? { output: kept.value } : {}),
       host: hostname(),
+      act: (name, number, action) =>
+        watching.get(name)?.watcher.act(number, action, hostname()) ?? { ok: false, error: `${name} is not watched now, so nothing can be done there` },
       agents: () => ({ working: shared.slots.inUse(), max: shared.slots.max }),
       repos: () =>
         Object.keys(repos).map((name) => {
@@ -207,7 +210,7 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
     repoPrint("Watching");
     const stop = new AbortController();
     const loop = pollRepo(watcher, { print: repoPrint, sleep: deps.sleep }, AbortSignal.any([signal, stop.signal]), options.intervalMs);
-    watching.set(name, { stop, loop });
+    watching.set(name, { watcher, stop, loop });
   }
 
   /** The started watcher of `name`, or undefined after it printed why it cannot start. */

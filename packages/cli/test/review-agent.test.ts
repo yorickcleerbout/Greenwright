@@ -84,7 +84,7 @@ afterEach(async () => {
 });
 
 /** A fake machine and GitHub, recording what the reviewers were asked and saw, and what was published. */
-function fakeWorld(world: { reviewers: string[]; branch?: IssueBranch | undefined; config?: string; pull?: number }) {
+function fakeWorld(world: { reviewers: string[]; branch?: IssueBranch | undefined; config?: string; pull?: number; onSandbox?: (stoppable: boolean) => void }) {
   const inputs: { request: { messages: { content: string }[] }; tools?: string }[] = [];
   const cartAtReviews: string[] = [];
   const checks: CheckRunText[] = [];
@@ -102,6 +102,7 @@ function fakeWorld(world: { reviewers: string[]; branch?: IssueBranch | undefine
       }
       return reply(args.includes("rev-parse") ? `${BASE}\n` : "");
     }
+    world.onSandbox?.(options.signal !== undefined);
     inputs.push(JSON.parse(options.input ?? "{}"));
     const mounted = /source=([^,]+),target=\/workspace,readonly/.exec(args.join(" "))?.[1];
     if (mounted !== undefined) cartAtReviews.push(await readFile(join(hostPathFrom(mounted, process.platform), "src", "cart.js"), "utf8"));
@@ -172,6 +173,22 @@ describe("the review agent", () => {
     expect(world.checks.map((check) => check.conclusion)).toEqual(["failure", "success"]);
     expect(world.reviews).toHaveLength(1);
     expect(world.reviews[0]).toMatchObject({ pull: 31, commitId: HEAD, comments: [{ path: "src/cart.js", line: 1 }] });
+  });
+
+  it("stops when its run is cancelled: no other reviewer, and nothing published", async () => {
+    const stop = new AbortController();
+    const world = fakeWorld({
+      reviewers: [reviewerSays(CHANGES), reviewerSays(PASS)],
+      pull: 31,
+      onSandbox: (stoppable) => stop.abort(new Error(stoppable ? "the run was cancelled" : "it could not be stopped")),
+    });
+    const ended = await world.review({ ...ISSUE, signal: stop.signal }, SPEC_HASH).catch((error: Error) => error.message);
+    expect({ ended, asked: world.inputs.length, checks: world.checks, reviews: world.reviews }).toEqual({
+      ended: "the run was cancelled",
+      asked: 1,
+      checks: [],
+      reviews: [],
+    });
   });
 
   it("uses the reviewers the repository names", async () => {

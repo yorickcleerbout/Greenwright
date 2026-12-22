@@ -70,6 +70,8 @@ export interface DashboardSourceOptions {
     read(repo: string, number: number, after: number): OutputPart;
     latest(repo: string, number: number): string | undefined;
   };
+  /** Carries out what a person asked for an issue's run; nothing can be asked unless given. */
+  readonly act?: DashboardSource["act"];
   /** The clock; the real one unless given. */
   readonly now?: () => number;
 }
@@ -165,6 +167,14 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
         totals: { month: { sinceMs, ...month.value }, merged: times.length, ...(median === undefined ? {} : { medianTimeToMergeMs: median }) },
       };
       return { ok: true, value: overview };
+    },
+
+    act(repo, number, action) {
+      const name = listed().get(repo.toLowerCase());
+      if (name === undefined) {
+        return { ok: false, error: `${repo} is not in this machine's host config` };
+      }
+      return options.act?.(name, number, action) ?? { ok: false, error: "nothing can be done from here" };
     },
 
     output(repo, number, after) {

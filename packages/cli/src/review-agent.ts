@@ -11,7 +11,7 @@ import type { ReviewInput } from "@greenwright/agents";
 import { DEFAULT_REVIEWERS } from "@greenwright/config";
 import type { AgentIssue, Agents, ReviewVerdict } from "@greenwright/core";
 import type { CheckRunText, CommittedFile, IssueBranch, PullReviewText } from "@greenwright/github";
-import type { RunProcess, Runtime } from "@greenwright/sandbox";
+import { stoppable, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { readApprovedSpec, valueOf, writeBranchFiles } from "./approved-build.js";
 import { readConfig } from "./baseline-agent.js";
 import { lastPushedStep } from "./resume.js";
@@ -68,20 +68,24 @@ export function createReviewAgent(deps: ReviewAgentDeps): Agents["review"] {
 
     const token = valueOf(await deps.readToken());
     const workspace = valueOf(
-      await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }),
+      await prepareWorkspace(
+        { run: stoppable(deps.run, issue.signal), home: deps.home, ...deps.workspace },
+        { repo: issue.repo, number: issue.number, token, commit: base },
+      ),
     );
     try {
       await writeBranchFiles(deps.readFiles, workspace.workspace, branch);
       // The reviewers the repository names, from its config at the base (a protected path, so the build cannot change it).
       const config = valueOf(await readConfig(workspace.workspace));
       const lenses = config?.review?.reviewers ?? DEFAULT_REVIEWERS;
-      const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput };
+      const sandbox = { run: stoppable(deps.run, issue.signal), runtime: deps.runtime, image: deps.image, onOutput };
 
       const reviews: LensReview[] = [];
       for (const lens of lenses) {
         say(`${lens.name} reviewer reading ${branch.head.slice(0, 7)}`);
         const input: ReviewInput = { spec: files.spec, plan: files.plan, lens, files: branch.diff, notes: [] };
         const reviewed = valueOf(await reviewWithLens(sandbox, workspace.workspace, access, input, deps.model));
+        issue.signal?.throwIfAborted();
         reviews.push({ lens, review: reviewed.review });
         valueOf(await deps.publishCheck(reviewCheckRun({ lens, review: reviewed.review }, branch.head)));
         say(`${lens.name}: ${reviewed.review.verdict === "pass" ? "passed" : "changes requested"}`);
@@ -91,6 +95,7 @@ export function createReviewAgent(deps: ReviewAgentDeps): Agents["review"] {
       const pull = valueOf(await deps.findPull(issue.number));
       const combined = pull === undefined ? undefined : combinedReview(reviews, branch.diff, pull.number, branch.head);
       if (combined !== undefined) {
+        issue.signal?.throwIfAborted();
         valueOf(await deps.postReview(combined));
       }
       return reviews.every(({ review }) => review.verdict === "pass") ? "passed" : "changes-requested";

@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import type { IntakeIssue } from "@greenwright/agents";
 import type { AgentIssue, Agents, SpecAndPlanResult } from "@greenwright/core";
-import type { RunProcess, Runtime } from "@greenwright/sandbox";
+import { stoppable, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { writePlan } from "./planner.js";
 import { readSpecComment, renderSpecComment, specText } from "./spec-comment.js";
 import { writeSpec } from "./spec-writer.js";
@@ -76,17 +76,20 @@ export function createSpecAgent(deps: SpecAgentDeps): Agents["specAndPlan"] {
     const revision = issue.revision === undefined ? undefined : { notes: issue.revision.notes, ...(await previousSpec(issue, say)) };
 
     const token = valueOf(await deps.readToken());
-    const workspace = valueOf(await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token }));
+    const workspace = valueOf(
+      await prepareWorkspace({ run: stoppable(deps.run, issue.signal), home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token }),
+    );
     let spec;
     let plan;
     try {
       say(`cloned ${issue.repo} at ${workspace.commit.slice(0, 7)}`);
-      const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput };
+      const sandbox = { run: stoppable(deps.run, issue.signal), runtime: deps.runtime, image: deps.image, onOutput };
 
       say(`writing the spec (${printable(deps.models.specWriter)})`);
       spec = valueOf(await writeSpec(sandbox, workspace.workspace, access, read, deps.models.specWriter, revision));
       say(`${spec.spec.acceptanceCriteria.length} acceptance criteria, in ${spec.turns} turns`);
 
+      issue.signal?.throwIfAborted();
       say(`planning (${printable(deps.models.planner)})`);
       plan = valueOf(
         await writePlan(
@@ -105,6 +108,7 @@ export function createSpecAgent(deps: SpecAgentDeps): Agents["specAndPlan"] {
 
     const files = specText(spec.markdown, plan.markdown);
     const hash = sha256(files.text);
+    issue.signal?.throwIfAborted();
     valueOf(await deps.writeSpecComment(issue.number, valueOf(renderSpecComment(files.spec, files.plan, hash))));
     say(`spec comment written, spec ${hash.slice(0, 12)}`);
 

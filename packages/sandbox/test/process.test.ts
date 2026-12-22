@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runProcess } from "../src/index.js";
+import { runProcess, stoppable } from "../src/index.js";
 
 /** Runs a small Node.js program: the one program every test machine has. */
 const node = (code: string, options = { timeoutMs: 10_000 }) => runProcess(process.execPath, ["-e", code], options);
@@ -91,6 +91,18 @@ describe("runProcess", () => {
     });
     expect(lines.map((line) => line.length)).toEqual([4000, 4000, 1000, 3]);
     expect(result).toMatchObject({ ok: true, value: { exitCode: 0, truncated: true } });
+  });
+
+  it("kills a program whose work is no longer wanted, and starts none after that, but for one that clears up", async () => {
+    const stop = new AbortController();
+    const run = stoppable(runProcess, stop.signal);
+    const started = Date.now();
+    const working = run(process.execPath, ["-e", 'console.log("up"); setTimeout(() => {}, 4000)'], { timeoutMs: 10_000, onLine: () => stop.abort() });
+    expect(await working).toEqual({ ok: false, error: "stopped" });
+    expect(Date.now() - started).toBeLessThan(3_900);
+    const print = ["-e", 'process.stdout.write("ran")'];
+    expect(await run(process.execPath, print, { timeoutMs: 10_000 })).toEqual({ ok: false, error: "stopped" });
+    expect(await run(process.execPath, print, { timeoutMs: 10_000, cleanup: true })).toMatchObject({ ok: true, value: { stdout: "ran" } });
   });
 
   it("reports a program that does not exist, without throwing", async () => {

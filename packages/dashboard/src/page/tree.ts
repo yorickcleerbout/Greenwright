@@ -17,6 +17,10 @@ export interface Attributes {
   readonly "aria-expanded"?: string;
   readonly type?: string;
   readonly tabindex?: string;
+  readonly rows?: string;
+  readonly maxlength?: string;
+  /** Present, whatever it says, when a button cannot be used now. */
+  readonly disabled?: string;
   /** Names an element for the page's own code, so it is found again after a redraw. */
   readonly "data-key"?: string;
 }

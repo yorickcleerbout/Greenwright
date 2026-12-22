@@ -219,6 +219,40 @@ describe("runStep", () => {
   });
 });
 
+describe("a run cancelled while its agent works (ADR-0024)", () => {
+  it("stops the agent, stays cancelled whatever the agent answers, goes no further, and still counts what it used", async () => {
+    for (const answer of ["finishes", "throws"]) {
+      const store = await storeWith();
+      const stop = new AbortController();
+      let told: boolean | undefined;
+      const { agents, ran } = recordingAgents({
+        intake: async (issue) => {
+          store.apply(SHOP_7, { type: "command.cancel" }, { source: "dashboard" });
+          stop.abort();
+          told = issue.signal?.aborted;
+          if (answer === "throws") throw new Error("stopped");
+          return "actionable";
+        },
+      });
+      const broker: RunBroker = {
+        begin: async () => ({ ok: true, value: { runId: "r", token: "t", modelUrl: "http://proxy" } }),
+        end: async () => ({ ok: true, value: { tokens: 700, costUsd: 0.5 } }),
+      };
+      const runs = { broker, limits: { maxTokens: 1_000_000, maxCostUsd: 10 } };
+      expect(await runUntilIdle(store, SHOP_7, agents, { ...OPTIONS, signal: stop.signal, runs })).toEqual({
+        ok: true,
+        value: { moves: [], state: { kind: "cancelled" } },
+      });
+      expect({ ran, told }).toEqual({ ran: ["intake"], told: true });
+      const kept = store.get(SHOP_7);
+      expect(kept).toMatchObject({ ok: true, value: { state: { kind: "cancelled" }, usage: { tokens: 700, costUsd: 0.5 } } });
+      expect(kept.ok ? kept.value?.lease : "none").toBeUndefined();
+      expect(store.history(SHOP_7)).toMatchObject({ ok: true, value: [{ to: "intake" }, { from: "intake", to: "cancelled", source: "dashboard" }] });
+      store.close();
+    }
+  });
+});
+
 describe("runUntilIdle", () => {
   it("walks a new issue to the spec approval gate, and stops there", async () => {
     const store = await storeWith();

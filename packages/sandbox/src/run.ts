@@ -65,7 +65,7 @@ export async function runSandbox(
   let result = await start();
   for (const wait of START_RETRY_WAITS_MS) {
     if (!(result.ok && result.value.exitCode === RUNTIME_FAILED)) break;
-    await run(runtime.command, ["rm", "--force", request.name], { timeoutMs: CLEANUP_TIMEOUT_MS });
+    await run(runtime.command, ["rm", "--force", request.name], { timeoutMs: CLEANUP_TIMEOUT_MS, cleanup: true });
     await sleep(wait);
     result = await start();
   }
@@ -73,8 +73,8 @@ export async function runSandbox(
     return result;
   }
 
-  // Timed out, or the runtime's command could not even be started: make sure
+  // Timed out, stopped, or the runtime's command could not even be started: make sure
   // no container is left running under this name.
-  await run(runtime.command, ["rm", "--force", request.name], { timeoutMs: CLEANUP_TIMEOUT_MS });
+  await run(runtime.command, ["rm", "--force", request.name], { timeoutMs: CLEANUP_TIMEOUT_MS, cleanup: true });
   return result;
 }

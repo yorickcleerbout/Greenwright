@@ -171,6 +171,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   /** Aborted when the replay has polled as often as it should: watch then stops, as after Ctrl+C. */
   let stop = new AbortController();
   let maxPolls = 1;
+  /** Whether a poll that sends the ETag of the list as it still is gets a 304: for tests in which only Greenwright changes anything. */
+  let knowsUnchanged = false;
 
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -228,6 +230,10 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         html_url: `https://github.com/acme/shop/issues/${issue.number}`,
         user: { login: issue.author },
       }));
+      if (knowsUnchanged) {
+        const etag = `"list-${open.map((issue) => issue.number).join("-")}"`;
+        return new Headers(init?.headers).get("if-none-match") === etag ? reply(304, null) : reply(200, listed, { etag });
+      }
       return reply(200, listed, { etag: `"poll-${polls}"` });
     }
     // Labels: the repository's, and each issue's.
@@ -563,12 +569,21 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       pull.closed_at = pull.merged_at;
       for (const closes of pull.body.matchAll(/Closes #(\d+)/g)) closedIssues.add(Number(closes[1]));
     },
+    /** Someone closes issue `number`: it is off the list. */
+    closeIssue(number: number): void {
+      closedIssues.add(number);
+    },
     /** A maintainer closes pull request `number` without merging it: its issue stays open. */
     closePull(number: number): void {
       const pull = pulls.find((one) => one.number === number);
       if (pull === undefined) throw new Error(`there is no pull request #${number}`);
       pull.state = "closed";
       pull.closed_at = new Date().toISOString();
+    },
+    /** Lets a test poll as often as it likes; a list that did not change is a 304 then, as on GitHub. */
+    pollFreely(): void {
+      maxPolls = Number.POSITIVE_INFINITY;
+      knowsUnchanged = true;
     },
     /** Lets watch poll `count` more times, then stops it: the signal to give it. */
     pollTimes(count: number): AbortSignal {

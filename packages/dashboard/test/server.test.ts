@@ -25,6 +25,10 @@ async function start(source: Partial<DashboardSource> = {}): Promise<DashboardSe
         asked.push(`${repo}#${number} after ${after}`),
         { ok: true, value: number === 7 ? { lines: [], last: after } : undefined }
       ),
+      act: (repo, number, action) => (
+        asked.push(`${repo}#${number} ${JSON.stringify(action)}`),
+        number === 7 ? { ok: true, value: { kind: "cancelled" } } : { ok: false, error: "the run is over already" }
+      ),
       ...source,
     },
   });
@@ -41,7 +45,7 @@ interface Answer {
 }
 
 /** One request, with exactly these headers: node:http lets a test set Host and Origin, which fetch does not. */
-function ask(port: number, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Answer> {
+function ask(port: number, path: string, headers: Record<string, string> = {}, method = "GET", sentBody = ""): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const sent = request({ host: "127.0.0.1", port, path, method, headers, agent: false }, (response) => {
       let body = "";
@@ -50,7 +54,7 @@ function ask(port: number, path: string, headers: Record<string, string> = {}, m
       response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }));
     });
     sent.on("error", reject);
-    sent.end();
+    sent.end(sentBody);
   });
 }
 const BEARER = { authorization: `Bearer ${TOKEN}` };
@@ -139,6 +143,77 @@ describe("the dashboard's server (ADR-0024)", () => {
     expect(asked).toHaveLength(3);
   });
 
+  describe("an action", () => {
+    const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
+    const PATH = "/api/issues/acme/shop/7/actions";
+    const own = (port: number) => ({ ...BEARER, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" });
+
+    it("is carried out for the dashboard's own page, and answered with where the run is now, or why it was not", async () => {
+      const { port, asked } = await start();
+      const actions = [
+        { kind: "approve", specHash: HASH },
+        { kind: "revise", specHash: HASH, notes: "Also cover <b>SAVE20</b>" },
+        { kind: "retry" },
+        { kind: "cancel" },
+      ];
+      for (const action of actions) {
+        expect(await ask(port, PATH, own(port), "POST", JSON.stringify(action))).toMatchObject({ status: 200, body: '{"kind":"cancelled"}' });
+      }
+      expect(asked).toEqual(actions.map((action) => `acme/shop#7 ${JSON.stringify(action)}`));
+      expect(await ask(port, PATH.replace("7", "8"), own(port), "POST", '{"kind":"cancel"}')).toMatchObject({
+        status: 409,
+        body: '{"error":"the run is over already"}',
+      });
+    });
+
+    it("is refused, and nothing done, unless the page itself asks it, with the token, as JSON", async () => {
+      const { port, asked } = await start();
+      const cancel = '{"kind":"cancel"}';
+      const { origin: _origin, ...withoutOrigin } = own(port);
+      const { authorization: _token, ...withoutToken } = own(port);
+      for (const [headers, status] of [
+        // A program, or a page that hides where it is from.
+        [withoutOrigin, 403],
+        [{ ...own(port), origin: "null" }, 403],
+        [{ ...own(port), origin: "https://evil.example" }, 403],
+        [{ ...own(port), host: "evil.example" }, 403],
+        [withoutToken, 401],
+        [{ ...own(port), authorization: `Bearer ${randomBytes(32).toString("base64url")}` }, 401],
+        // What a form on another site can send.
+        [{ ...own(port), "content-type": "text/plain" }, 415],
+      ] as const) {
+        expect({ headers, status: (await ask(port, PATH, headers, "POST", cancel)).status }).toEqual({ headers, status });
+      }
+      expect(await ask(port, PATH, BEARER)).toMatchObject({ status: 405, headers: { allow: "POST" } });
+      expect(asked).toEqual([]);
+    });
+
+    it("is refused when it is not one of the four, says too little or too much, or is too long", async () => {
+      const { port, asked } = await start();
+      for (const body of [
+        "",
+        "not json",
+        "null",
+        "[]",
+        '{"kind":"merge"}',
+        '{"kind":"constructor"}',
+        '{"kind":"approve"}',
+        '{"kind":"approve","specHash":"3f9c2e1a7b4d"}',
+        `{"kind":"approve","specHash":["${HASH}"]}`,
+        `{"kind":"revise","specHash":"${HASH}"}`,
+        `{"kind":"revise","specHash":"${HASH}","notes":7}`,
+        '{"kind":"cancel","force":true}',
+      ]) {
+        expect({ body, status: (await ask(port, PATH, own(port), "POST", body)).status }).toEqual({ body, status: 400 });
+      }
+      const long = JSON.stringify({ kind: "revise", specHash: HASH, notes: "x".repeat(16 * 1024) });
+      expect(await ask(port, PATH, own(port), "POST", long)).toMatchObject({ status: 413 });
+      expect(asked).toEqual([]);
+      // The server goes on as before.
+      expect(await ask(port, "/api/overview", BEARER)).toMatchObject({ status: 200 });
+    });
+  });
+
   it("hands out the page and everything it uses without the token, since a browser cannot send one, and nothing in it runs inline", async () => {
     const { port, asked } = await start();
     const page = await ask(port, "/");
@@ -201,6 +276,7 @@ describe("the dashboard's server (ADR-0024)", () => {
         overview: () => ({ ok: true as const, value: {} }),
         issue: () => ({ ok: true as const, value: {} }),
         output: () => ({ ok: true as const, value: {} }),
+        act: () => ({ ok: true as const, value: {} }),
       },
     };
     expect(await startDashboardServer(options)).toEqual({ ok: false, error: `port ${first.port} of this machine is in use by another program` });

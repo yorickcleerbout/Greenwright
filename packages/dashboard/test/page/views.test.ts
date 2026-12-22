@@ -83,7 +83,7 @@ describe("the board", () => {
         cards: [
           "acme/blog #12 2 h Feeds Answer 2 questions",
           "acme/shop #9 2 h Links The existing tests fail",
-          "acme/shop #14 2 h Dark mode Waits for a free slot",
+          "acme/shop #14 2 h Dark mode Waits for its turn",
         ],
       },
       { heading: "{ } Approve: you 1", cards: ["acme/shop #7 2 h Discount codes Read and approve the spec"] },
@@ -217,14 +217,14 @@ describe("the panel of one run", () => {
       return { said: text(body ?? ""), links: links(body ?? "") };
     };
     const spec = open(GATE);
-    expect(spec.said).toMatch(/3f9c2e1a7b4d.*Nothing is built until you approve.*wright:approve.*wright:revise/);
+    expect(spec.said).toMatch(/3f9c2e1a7b4d.*Nothing is built until you approve/);
     expect(spec.links).toEqual(["https://github.com/acme/shop/issues/7"]);
     const merge = open(PULL, { pull: 44 });
     expect(merge.said).toContain("Greenwright never merges");
     expect(merge.links).toEqual(["https://github.com/acme/shop/pull/44"]);
     expect(open({ kind: "needs-info", questions: ["Which page?", "Which <b>browser</b>?"] }).said).toMatch(/Which page\? Which <b>browser<\/b>\?/);
-    expect(open({ kind: "failed", from: BUILD, reason: "the budget is spent" }).said).toMatch(/the budget is spent.*wright:retry.*wright:cancel/);
-    expect(open({ kind: "blocked", reason: "2 tests fail" }).said).toMatch(/2 tests fail.*default branch.*wright:retry/);
+    expect(open({ kind: "failed", from: BUILD, reason: "the budget is spent" }).said).toMatch(/the budget is spent.*Retry/);
+    expect(open({ kind: "blocked", reason: "2 tests fail" }).said).toMatch(/2 tests fail.*default branch.*Retry/);
   });
 
   it("has a stage's output behind its bar: open where the agents are or stopped, closed where they are done, and as a person chose", () => {
@@ -272,12 +272,81 @@ describe("the panel of one run", () => {
     expect((["intake", "baseline", "spec", "build", "review"] as const).map(stageOfOutput)).toEqual([0, 1, 2, 4, 5]);
   });
 
+  describe("what can be done there", () => {
+    type View = NonNullable<Parameters<typeof runPanel>[2]>;
+    const VIEW: View = { stages: new Set(), chosen: new Map() };
+    const shown = (state: IssueView["state"], view: Partial<View> = {}) => runPanel(details(state, TO_BUILD), NOW, { ...VIEW, ...view });
+    const buttons = (panel: Content[]) =>
+      all(panel).flatMap((tree) =>
+        tree.tag === "button" ? [[tree.attributes["data-key"], text(tree), ...("disabled" in tree.attributes ? ["disabled"] : [])]] : [],
+      );
+
+    it("is approving or asking for changes at the gate, retrying what stopped, and cancelling whatever is not over", () => {
+      const cancel = ["open-cancel", "Cancel this run"];
+      expect(buttons(shown(GATE))).toEqual([["act-approve", "Approve this spec"], ["open-revise", "Ask for changes"], cancel]);
+      expect(buttons(shown({ kind: "failed", from: BUILD, reason: "x" }))).toEqual([["act-retry", "Retry"], cancel]);
+      expect(buttons(shown({ kind: "blocked", reason: "x" }))).toEqual([["act-retry", "Retry"], cancel]);
+      expect(buttons(shown(BUILD))).toEqual([cancel]);
+      expect(buttons(shown(PULL))).toEqual([cancel]);
+      for (const over of [{ kind: "merged" }, { kind: "cancelled" }, { kind: "declined" }] as const) expect(buttons(shown(over))).toEqual([]);
+    });
+
+    it("asks for the notes of a revision, and whether to cancel for good, before anything is sent", () => {
+      const revise = shown(GATE, { open: "revise" });
+      expect(all(revise).find((tree) => tree.tag === "textarea")?.attributes).toMatchObject({
+        "aria-label": "What should change",
+        maxlength: "4000",
+        "data-key": "notes",
+      });
+      expect(buttons(revise)).toEqual([
+        ["act-revise", "Send"],
+        ["close", "Never mind"],
+        ["open-cancel", "Cancel this run"],
+      ]);
+      const cancel = shown(BUILD, { open: "cancel" });
+      expect(text(cancel)).toContain("This stops the run for good");
+      expect(buttons(cancel)).toEqual([
+        ["act-cancel", "Cancel the run"],
+        ["close", "Keep it going"],
+      ]);
+      // The run moved on while the notes were open: there is nothing to revise.
+      expect(all(shown(BUILD, { open: "revise" })).some((tree) => tree.tag === "textarea")).toBe(false);
+    });
+
+    it("cannot be asked twice while it is on its way, and says why it was not done, as text", () => {
+      expect(buttons(shown(GATE, { sending: true })).every((button) => button.includes("disabled"))).toBe(true);
+      const [problem] = classed(shown(GATE, { problem: "the spec <b>changed</b>" }), "problem");
+      expect([problem?.attributes.role, text(problem ?? "")]).toEqual(["alert", "the spec <b>changed</b>"]);
+      expect(classed(shown(GATE), "problem")).toEqual([]);
+    });
+
+    it("shows in the run's stages when the spec was approved there", () => {
+      const history = TO_BUILD.map(({ actor: _actor, ...change }) => (change.to === "build" ? { ...change, source: "dashboard" as const } : change));
+      expect(stages(details(BUILD, history))[3]?.[1]).toBe("{✓} Your approval from the dashboard 1 h");
+    });
+  });
+
   it("says where a cancelled or declined run stopped", () => {
     const closed: IssueDetailsView["history"] = [
       { to: "awaiting-pr-approval", atMs: T, source: "restored" },
       { from: "awaiting-pr-approval", to: "cancelled", atMs: T + MINUTE, source: "pull-request" },
     ];
     expect(stages(details({ kind: "cancelled", closedPull: 39 }, closed)).at(-1)).toEqual(["off gate", "{ } Your merge Pull request #39 closed 1 min"]);
+    // Failed first, then cancelled: it stopped where it failed.
+    const failed: IssueDetailsView["history"] = [
+      ...TO_BUILD,
+      { from: "build", to: "failed", atMs: T + 70 * MINUTE, source: "greenwright" },
+      { from: "failed", to: "cancelled", atMs: T + 90 * MINUTE, source: "dashboard" },
+    ];
+    expect(stages(details({ kind: "cancelled" }, failed)).map(([standing]) => standing)).toEqual([
+      "done",
+      "done",
+      "done",
+      "done gate",
+      "off",
+      "todo",
+      "todo gate",
+    ]);
     const declined: IssueDetailsView["history"] = [
       { to: "intake", atMs: T, source: "label", actor: "tara" },
       { from: "intake", to: "declined", atMs: T + MINUTE, source: "greenwright" },

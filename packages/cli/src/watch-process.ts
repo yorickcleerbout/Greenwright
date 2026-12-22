@@ -148,7 +148,12 @@ export async function pollRepo(watcher: RepoWatcher, deps: PollDeps, signal: Abo
     if (problem !== undefined) {
       deps.print(`✗ ${problem}; trying again in ${Math.round(waitMs / 1000)}s`);
     }
-    await deps.sleep(waitMs, signal);
+    // After a failure GitHub's own wait counts, whatever was asked on the dashboard.
+    if (failures === 0) {
+      await watcher.pause(deps.sleep, waitMs, signal);
+    } else {
+      await deps.sleep(waitMs, signal);
+    }
   }
 }
 

@@ -3,10 +3,13 @@
 // programs can reach 127.0.0.1, and so can every page open in the browser.
 // Each request is therefore checked in this order, and the first check that
 // fails ends it: the host name it was sent to (DNS rebinding), the site it
-// comes from, the method, and the token.
+// comes from, the method, and the token. An action (approve, ask for changes,
+// retry, cancel) must come from the page itself: it names its site, which a
+// browser never lets another page do, and sends JSON, which no form can.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { StoreResult } from "@greenwright/core";
+import type { RunAction, StoreResult } from "@greenwright/core";
+import { parseAction, readBody } from "./action.js";
 import { loadPageFiles, type PageFile } from "./page-files.js";
 import { NONCE, proofFor, sameSecret } from "./proof.js";
 
@@ -20,6 +23,8 @@ export interface DashboardSource {
   issue(repo: string, number: number): StoreResult<unknown>;
   /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */
   output(repo: string, number: number, after: number): StoreResult<unknown>;
+  /** Carries out what a person asked for an issue's run; why not, in words for them, when it cannot be done. */
+  act(repo: string, number: number, action: RunAction): StoreResult<unknown>;
 }
 
 export interface DashboardServerOptions {
@@ -50,7 +55,7 @@ const HEADERS = {
 } as const;
 
 /** /api/issues/<owner>/<name>/<number>, in the characters GitHub allows. */
-const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output)?$/;
+const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output|\/actions)?$/;
 /** A line's place in a run's output. */
 const PLACE = /^[0-9]{1,15}$/;
 
@@ -80,10 +85,10 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   // Known once it listens: with port 0, the system picks one.
   let port = options.port;
 
-  const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, (request, response) => {
+  const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, async (request, response) => {
     let given: Answer;
     try {
-      given = answer(request);
+      given = await answer(request);
     } catch (error) {
       given = refusal(500, `the dashboard failed: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -118,7 +123,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
   };
 
   /** Checks a request, and answers it. */
-  function answer(request: IncomingMessage): Answer {
+  async function answer(request: IncomingMessage): Promise<Answer> {
     const hosts = [`${DASHBOARD_ADDRESS}:${port}`, `localhost:${port}`];
     if (!hosts.includes(request.headers.host ?? "")) {
       return refusal(403, `this is Greenwright's dashboard, which only answers to http://${hosts[0]}`);
@@ -128,12 +133,17 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     if (origin !== undefined && !hosts.some((host) => origin === `http://${host}`)) {
       return refusal(403, "requests from other sites are refused");
     }
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return refusal(405, "the dashboard only reads", { allow: "GET, HEAD" });
-    }
     const url = URL.parse(request.url ?? "/", `http://${hosts[0]}`);
     if (url === null) {
       return refusal(400, "the address cannot be read");
+    }
+    const issue = ISSUE_PATH.exec(url.pathname);
+    const acts = issue?.[3] === "/actions";
+    if (acts ? request.method !== "POST" : request.method !== "GET" && request.method !== "HEAD") {
+      return refusal(405, acts ? "an action is sent, not read" : "this can only be read", { allow: acts ? "POST" : "GET, HEAD" });
+    }
+    if (acts && origin === undefined) {
+      return refusal(403, "an action must come from the dashboard's own page");
     }
     // Before the token: this is how `greenwright dashboard` knows, before it
     // gives the token to a browser, that no other program took this port.
@@ -154,13 +164,27 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     if (url.pathname === "/api/overview") {
       return found(source.overview());
     }
-    const issue = ISSUE_PATH.exec(url.pathname);
     if (issue === null) {
       return refusal(404, "there is nothing here");
     }
-    const [, repo = "", number, output] = issue;
-    if (output === undefined) {
+    const [, repo = "", number, part] = issue;
+    if (part === undefined) {
       return found(source.issue(repo, Number(number)));
+    }
+    if (acts) {
+      if (request.headers["content-type"] !== "application/json") {
+        return refusal(415, "an action is sent as application/json");
+      }
+      const body = await readBody(request);
+      if (body === undefined) {
+        return refusal(413, "that is too long for an action");
+      }
+      const action = parseAction(body);
+      if (action === undefined) {
+        return refusal(400, "this is not an action the dashboard knows");
+      }
+      const done = source.act(repo, Number(number), action);
+      return done.ok ? { status: 200, body: { json: done.value } } : refusal(409, done.error);
     }
     const after = url.searchParams.get("after") ?? "0";
     return PLACE.test(after) ? found(source.output(repo, Number(number), Number(after))) : refusal(400, "after must be the number of a line");

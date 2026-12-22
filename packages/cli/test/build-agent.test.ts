@@ -111,6 +111,8 @@ function fakeWorld(world: {
   files?: Record<string, string>;
   findings?: PublishedFinding[];
   config?: string;
+  /** Told each sandbox's name before it answers, and whether its work can be stopped. */
+  onSandbox?: (name: string, stoppable: boolean) => void;
 }) {
   /** What src/cart.js held in the workspace at each test run: proof of what the workspace was. */
   const cartAtRuns: string[] = [];
@@ -133,6 +135,7 @@ function fakeWorld(world: {
       return reply(0, args.includes("rev-parse") ? `${BASE}\n` : "");
     }
     const name = args[args.indexOf("--name") + 1] ?? "";
+    world.onSandbox?.(name.replace(/^greenwright-|-[0-9a-f]+$/g, ""), options.signal !== undefined);
     if (name.startsWith("greenwright-builder-")) {
       builderInputs.push(JSON.parse(options.input ?? "{}"));
       return reply(0, world.builder.shift() ?? JSON.stringify({ error: "turns" }));
@@ -223,6 +226,32 @@ describe("the build agent", () => {
       ["greenwright / tdd", "2".repeat(40), "success", "1 test built test first"],
     ]);
     expect(await runFolders()).toEqual([]);
+  });
+
+  it("stops when its run is cancelled: no builder, no tests and nothing on GitHub after that, though an answer still came", async () => {
+    for (const [at, expected] of [
+      // While the first test is verified, or while the last one is.
+      [2, { sandboxes: ["install", "verifier", "builder", "verifier"], pushed: [] }],
+      [3, { sandboxes: ["install", "verifier", "builder", "verifier", "builder", "verifier"], pushed: ["cycle1.red"] }],
+    ] as const) {
+      const stop = new AbortController();
+      const sandboxes: string[] = [];
+      const couldStop: boolean[] = [];
+      const world = fakeWorld({
+        builder: [builderSays("test(red): SAVE10 takes 10% off", [RED_FILE]), builderSays("feat(green): SAVE10 takes 10% off", [GREEN_FILE])],
+        reports: [junit(), junit("fails"), junit("passes")],
+        onSandbox: (name, stoppable) => {
+          sandboxes.push(name);
+          couldStop.push(stoppable);
+          if (sandboxes.filter((one) => one === "verifier").length === at) stop.abort(new Error("the run was cancelled"));
+        },
+      });
+      const ended = await world.build({ ...ISSUE, signal: stop.signal }, SPEC_HASH).catch((error: Error) => error.message);
+      expect({ ended, sandboxes, pushed: world.pushed.map((commit) => commit.step) }).toEqual({ ended: "the run was cancelled", ...expected });
+      expect([world.pulls, world.checks]).toEqual([[], []]);
+      expect(couldStop).not.toContain(false);
+      expect(await runFolders()).toEqual([]);
+    }
   });
 
   it("needs no green commit for a cycle whose new test passes already, and tells the reviewers", async () => {

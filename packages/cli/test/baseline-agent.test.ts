@@ -43,13 +43,13 @@ interface Machine {
  * writes its report into the folder mounted at /outputs. Records every call.
  */
 function fakeMachine(machine: Machine = {}) {
-  const calls: { command: string; args: readonly string[]; env?: Readonly<Record<string, string>> | undefined }[] = [];
+  const calls: { command: string; args: readonly string[]; env?: Readonly<Record<string, string>> | undefined; signal?: AbortSignal | undefined }[] = [];
   const reply = (exitCode: number, stdout = "", stderr = ""): ProcessOutcome => ({
     ok: true,
     value: { exitCode, stdout, stderr, timedOut: false, truncated: false },
   });
   const run: RunProcess = async (command, args, options) => {
-    calls.push({ command, args, env: options.env });
+    calls.push({ command, args, env: options.env, signal: options.signal });
     if (command === "git" && args.includes("clone")) {
       if (machine.clone !== undefined) return reply(machine.clone.exitCode, "", machine.clone.stderr ?? "");
       const workspace = args.at(-1) ?? "";
@@ -116,6 +116,13 @@ describe("the baseline agent", () => {
       "    #7 baseline: green, 1 test(s)",
     ]);
     expect(await runFolders()).toEqual([]);
+  });
+
+  it("runs every program so that it can be stopped when the run is cancelled", async () => {
+    const machine = fakeMachine();
+    const { signal } = new AbortController();
+    await agentOn(machine).baseline({ ...ISSUE, signal });
+    expect(machine.calls.map((call) => call.signal)).toEqual(machine.calls.map(() => signal));
   });
 
   it("is red when tests fail, naming them as plain text that pings and links nobody", async () => {

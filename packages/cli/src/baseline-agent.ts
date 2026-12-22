@@ -21,7 +21,7 @@ import { plainMarkdown } from "@greenwright/agents";
 import { MAX_CONFIG_LENGTH, parseRepoConfig, type RepoConfig } from "@greenwright/config";
 import { readRegularFile } from "@greenwright/platform";
 import type { AgentIssue, Agents, BaselineResult } from "@greenwright/core";
-import type { RunProcess, Runtime } from "@greenwright/sandbox";
+import { stoppable, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { installDependencies } from "./install.js";
 import { detectNodeProject } from "./node-project.js";
 import { printable } from "./terminal.js";
@@ -62,7 +62,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
       throw new Error(token.error);
     }
     const prepared = await prepareWorkspace(
-      { run: deps.run, home: deps.home, ...deps.workspace },
+      { run: stoppable(deps.run, issue.signal), home: deps.home, ...deps.workspace },
       { repo: issue.repo, number: issue.number, token: token.value },
     );
     if (!prepared.ok) {
@@ -108,7 +108,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
 
     say("installing the dependencies");
     const installed = await installDependencies(
-      { run: deps.run, runtime: deps.runtime, image: deps.image, egressEnv: deps.egressEnv, onOutput },
+      { run: stoppable(deps.run, issue.signal), runtime: deps.runtime, image: deps.image, egressEnv: deps.egressEnv, onOutput },
       { workspace: workspace.workspace, dependencies: workspace.dependencies },
       project.value,
     );
@@ -118,7 +118,7 @@ export function createBaselineAgent(deps: BaselineAgentDeps): Agents["baseline"]
 
     say(`running the tests: ${printable(plan.value.command.join(" "))}`);
     const tested = await runTests(
-      { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput },
+      { run: stoppable(deps.run, issue.signal), runtime: deps.runtime, image: deps.image, onOutput },
       { workspace: workspace.workspace, dependencies: workspace.dependencies, outputs: join(workspace.dir, "outputs") },
       plan.value,
     );

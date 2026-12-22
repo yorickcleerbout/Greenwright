@@ -4,6 +4,16 @@
 import type { Command } from "@greenwright/commands";
 import type { IssueEvent } from "./state-machine.js";
 
+/**
+ * What a person asks of a run on the dashboard (ADR-0024). An approval and a
+ * revision name the spec the page showed, by its whole hash.
+ */
+export type RunAction =
+  | { readonly kind: "approve"; readonly specHash: string }
+  | { readonly kind: "revise"; readonly specHash: string; readonly notes: string }
+  | { readonly kind: "retry" }
+  | { readonly kind: "cancel" };
+
 /** The permission a command needs, and the event it becomes (none for status). */
 export interface CommandAction {
   readonly requires: "write" | "triage";

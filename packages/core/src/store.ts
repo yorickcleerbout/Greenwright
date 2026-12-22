@@ -42,12 +42,12 @@ export interface StoredIssue {
 }
 
 /**
- * What moved an issue: Greenwright's own work, a label, a comment, or its
- * pull request being merged or closed. "restored" starts the history of an
+ * What moved an issue: Greenwright's own work, a label, a comment, the
+ * dashboard, or its pull request being merged or closed. "restored" starts the history of an
  * issue whose earlier changes are not known: rebuilt from its status
  * comment, or tracked before 1.4.
  */
-export type ChangeSource = "greenwright" | "label" | "comment" | "pull-request" | "restored";
+export type ChangeSource = "greenwright" | "label" | "comment" | "dashboard" | "pull-request" | "restored";
 
 /** Why an issue moves, for its history. */
 export interface ChangeCause {
@@ -268,7 +268,7 @@ const ChangeRow = z.object({
   from_state: Kind.nullable(),
   to_state: Kind,
   at: z.number(),
-  source: z.enum(["greenwright", "label", "comment", "pull-request", "restored"]),
+  source: z.enum(["greenwright", "label", "comment", "dashboard", "pull-request", "restored"]),
   actor: z.string().nullable(),
 });
 

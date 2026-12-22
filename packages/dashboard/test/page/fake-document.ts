@@ -7,8 +7,14 @@ export class FakeNode {
   scrollTop = 0;
   clientHeight = 100;
   inert = false;
-  /** A select's choice. */
+  /** A select's choice, or what is typed in a field, and where the cursor is in it. */
   value = "";
+  selectionStart = 0;
+  selectionEnd = 0;
+  setSelectionRange(start: number, end: number): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
   private readonly listeners = new Map<string, () => void>();
   readonly attributes = new Map<string, string>();
   constructor(
@@ -35,7 +41,7 @@ export class FakeNode {
   get scrollHeight(): number {
     return Math.max(this.clientHeight, this.children.length * 20);
   }
-  /** What a person does to it: "click", "change" after choosing, or "scroll". */
+  /** What a person does to it: "click", "change" after choosing, "input" after typing, or "scroll". */
   fire(name: string): void {
     this.listeners.get(name)?.();
   }

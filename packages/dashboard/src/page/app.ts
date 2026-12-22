@@ -3,7 +3,7 @@
 // anywhere; it is taken out of the address at once, so it is not left in the
 // history or in a screenshot, and kept for this tab alone (sessionStorage).
 // The view and the theme are the person's own, kept for the next time.
-import type { KeptOutputLine, OutputPart } from "@greenwright/core";
+import type { KeptOutputLine, OutputPart, RunAction } from "@greenwright/core";
 import type { IssueDetailsView, Overview } from "../source.js";
 import { h, render, type Content } from "./tree.js";
 import { board, facts, list, notices, outputLine, problemPanel, runPanel, stageOf, stageOfOutput, staleNote, tokenPage } from "./views.js";
@@ -21,6 +21,8 @@ const EVERY_REPO = "All repositories";
 
 /** The most lines the page holds of a run; the server keeps fewer, but a page can stay open for a day. */
 const MAX_LINES = 5_000;
+/** The name of the field for the notes of a revision. */
+const NOTES = "notes";
 /** How close to its end a log counts as being at its end. */
 const NEAR_END_PX = 30;
 
@@ -35,6 +37,11 @@ interface Said {
   readonly chosen: Map<number, boolean>;
   /** Where a person left each log they scrolled away from its end. */
   readonly scrolled: Map<string, number>;
+  /** What a person is asking of it, and the notes they wrote for that so far. */
+  open: "revise" | "cancel" | undefined;
+  notes: string;
+  sending: boolean;
+  problem: string | undefined;
 }
 
 interface Answer {
@@ -122,7 +129,21 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     // Closing needs no answer.
     if (wanted === undefined) setOpen(undefined);
     if (said?.run !== wanted) {
-      said = wanted === undefined ? undefined : { run: wanted, details: undefined, lines: [], last: 0, chosen: new Map(), scrolled: new Map() };
+      said =
+        wanted === undefined
+          ? undefined
+          : {
+              run: wanted,
+              details: undefined,
+              lines: [],
+              last: 0,
+              chosen: new Map(),
+              scrolled: new Map(),
+              open: undefined,
+              notes: "",
+              sending: false,
+              problem: undefined,
+            };
     }
     const asking = said;
     const refreshing = (newest += 1);
@@ -229,7 +250,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     const run = said;
     if (run?.details === undefined) return;
     const stages = new Set(run.lines.map(({ stage }) => stageOfOutput(stage)));
-    if (show(panel, runPanel(run.details, Date.now(), { stages, chosen: run.chosen }))) {
+    if (show(panel, runPanel(run.details, Date.now(), { stages, ...run }))) {
       for (const button of panel.querySelectorAll("button")) button.addEventListener("click", () => press(run, button));
       for (const log of panel.querySelectorAll("pre")) {
         log.addEventListener("scroll", () => {
@@ -238,6 +259,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
           markFollowing(run, log);
         });
       }
+      for (const field of panel.querySelectorAll("textarea")) field.addEventListener("input", () => (run.notes = field.value));
     }
     for (const log of panel.querySelectorAll("pre")) fill(run, log);
   }
@@ -261,15 +283,68 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     return following;
   }
 
-  /** A click on a stage's bar opens or closes its output; one on "Follow again" goes to the end. */
+  /** What a click on one of the panel's buttons does. */
   function press(run: Said, button: HTMLButtonElement): void {
-    const [what, stage] = keyOf(button).split("-");
-    if (what === "stage") {
-      run.chosen.set(Number(stage), button.getAttribute("aria-expanded") !== "true");
-    } else {
-      run.scrolled.delete(`log-${stage}`);
+    const key = keyOf(button);
+    const [what, stage] = key.split("-");
+    const state = run.details?.state;
+    // The spec as it is on the page now: the server refuses the action when it is another by then.
+    const specHash = state?.kind === "awaiting-spec-approval" ? state.specHash : undefined;
+    switch (key) {
+      case "act-approve":
+        if (specHash !== undefined) void act(run, { kind: "approve", specHash });
+        return;
+      case "act-revise":
+        if (specHash !== undefined) void act(run, { kind: "revise", specHash, notes: run.notes });
+        return;
+      case "act-retry":
+        void act(run, { kind: "retry" });
+        return;
+      case "act-cancel":
+        void act(run, { kind: "cancel" });
+        return;
+      case "open-revise":
+      case "open-cancel":
+        run.open = key === "open-revise" ? "revise" : "cancel";
+        showRun();
+        focusOn(panel, key === "open-revise" ? NOTES : "close");
+        return;
+      case "close":
+        run.open = undefined;
+        break;
+      default:
+        // A stage's bar opens or closes its output; "Follow again" goes to the end.
+        if (what === "stage") run.chosen.set(Number(stage), button.getAttribute("aria-expanded") !== "true");
+        else run.scrolled.delete(`log-${stage}`);
     }
     showRun();
+  }
+
+  /** Asks `action` of the run, once, and shows how that went and where the run is then. */
+  async function act(run: Said, action: RunAction): Promise<void> {
+    const token = window.sessionStorage.getItem(TOKEN_KEY);
+    if (run.sending || token === null) return;
+    run.sending = true;
+    run.problem = undefined;
+    showRun();
+    try {
+      const response = await window.fetch(`/api/issues/${run.run}/actions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(action),
+      });
+      if (response.status === 200) {
+        run.open = undefined;
+        run.notes = "";
+      } else {
+        run.problem = problemOf({ status: response.status, body: await response.json() });
+      }
+    } catch {
+      run.problem = "Greenwright did not answer, so it is not known whether this was done. See where the run is before you try again.";
+    }
+    run.sending = false;
+    showRun();
+    await refresh();
   }
 
   /** Without a token that works: how to get one, and nothing of what was there. */
@@ -331,20 +406,31 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     if ((shown.get(place) ?? "[]") === next) return false;
     shown.set(place, next);
     const { activeElement } = document;
+    const field = activeElement?.getAttribute("data-key") === NOTES ? (activeElement as HTMLTextAreaElement) : undefined;
+    const cursor = [field?.selectionStart ?? 0, field?.selectionEnd ?? 0] as const;
     const focused = activeElement?.getAttribute("href") ?? activeElement?.getAttribute("data-key");
     const scrolled = [...place.querySelectorAll("ul")].map((column) => column.scrollTop);
     const choice = place === repo ? repo.value : "";
     place.replaceChildren(...content.map((one) => render(document, one)));
     [...place.querySelectorAll("ul")].forEach((column, index) => (column.scrollTop = scrolled[index] ?? 0));
     if (choice !== "") repo.value = choice;
-    if (focused !== null && focused !== undefined) focusOn(place, focused);
+    for (const notes of place.querySelectorAll("textarea")) {
+      notes.value = said?.notes ?? "";
+      notes.setSelectionRange(...cursor);
+    }
+    const target = focused === null || focused === undefined ? undefined : focusOn(place, focused);
+    // A button that was pressed can be gone, or not usable now: the keyboard stays with the run.
+    const wasHere = place === panel && (activeElement?.getAttribute("data-key") ?? undefined) !== undefined;
+    if (wasHere && (target === undefined || document.activeElement !== target)) panel.focus();
     return true;
   }
 
-  /** Gives the keyboard's focus to the link to `key`, or the button or log of that name. */
-  function focusOn(place: HTMLElement, key: string): void {
-    const all: HTMLElement[] = [...place.querySelectorAll("a"), ...place.querySelectorAll("button"), ...place.querySelectorAll("pre")];
-    all.find((one) => (one.getAttribute("href") ?? keyOf(one)) === key)?.focus();
+  /** Gives the keyboard's focus to the link to `key`, or the button, field or log of that name, and returns it. */
+  function focusOn(place: HTMLElement, key: string): HTMLElement | undefined {
+    const all: HTMLElement[] = ["a", "button", "pre", "textarea"].flatMap((tag) => [...place.querySelectorAll<HTMLElement>(tag)]);
+    const found = all.find((one) => (one.getAttribute("href") ?? keyOf(one)) === key);
+    found?.focus();
+    return found;
   }
 
   /** A setting kept from another time; undefined in a browser that keeps nothing for the page. */

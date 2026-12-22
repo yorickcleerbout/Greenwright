@@ -5,6 +5,7 @@
 // the message, which is always Greenwright's own words.
 import type { IntakeIssue } from "@greenwright/agents";
 import type { Agents } from "@greenwright/core";
+import { stoppable } from "@greenwright/sandbox";
 import { runIntake, type IntakeRunDeps } from "./intake-runner.js";
 import { stageOutput, type OutputSink } from "./stage-output.js";
 
@@ -31,7 +32,7 @@ export function createIntakeAgent(deps: IntakeAgentDeps): Agents["intake"] {
     if (!read.ok) {
       throw new Error(read.error);
     }
-    const answer = await runIntake(deps, read.value, issue.run, deps.model);
+    const answer = await runIntake({ ...deps, run: stoppable(deps.run, issue.signal) }, read.value, issue.run, deps.model);
     if (!answer.ok) {
       throw new Error(answer.error);
     }

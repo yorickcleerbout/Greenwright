@@ -24,7 +24,7 @@ import type { AgentIssue, Agents } from "@greenwright/core";
 import type { CheckRunText, CommittedFile, IssueBranch, PublishedFinding } from "@greenwright/github";
 import { DEFAULT_MAX_STUB_LINES, DEFAULT_TEST_PATHS, isTestPath, type Manifest, type TddTest } from "@greenwright/policy";
 import { readApprovedSpec, valueOf, writeBranchFiles } from "./approved-build.js";
-import type { RunProcess, Runtime } from "@greenwright/sandbox";
+import { stoppable, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { readConfig } from "./baseline-agent.js";
 import { buildPhase } from "./builder.js";
 import { installDependencies } from "./install.js";
@@ -143,7 +143,10 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     // 3. A clone of exactly the base commit, with the earlier attempt's files written into it.
     const token = valueOf(await deps.readToken());
     const workspace = valueOf(
-      await prepareWorkspace({ run: deps.run, home: deps.home, ...deps.workspace }, { repo: issue.repo, number: issue.number, token, commit: base }),
+      await prepareWorkspace(
+        { run: stoppable(deps.run, issue.signal), home: deps.home, ...deps.workspace },
+        { repo: issue.repo, number: issue.number, token, commit: base },
+      ),
     );
     try {
       say(`cloned ${issue.repo} at ${base.slice(0, 7)}, the base of spec ${run}`);
@@ -187,7 +190,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     const policy = { issue: issue.number, protectedPaths: deps.protectedPaths };
     // The refactor phase (Section 6.1): on unless the repository turns it off.
     const refactor = config?.tdd?.refactor !== false;
-    const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput };
+    const sandbox = { run: stoppable(deps.run, issue.signal), runtime: deps.runtime, image: deps.image, onOutput };
 
     say("installing the dependencies");
     const installed = await installDependencies({ ...sandbox, egressEnv: deps.egressEnv }, workspace, project);
@@ -257,6 +260,8 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
         let accepted = false;
         const attempts = phase === "refactor" ? Math.min(REFACTOR_ATTEMPTS, maxAttempts) : maxAttempts;
         for (let attempt = 1; attempt <= attempts && !accepted; attempt += 1) {
+          // Cancelled: a stopped sandbox is no refused answer to try again.
+          issue.signal?.throwIfAborted();
           const step = {
             spec: files.spec,
             plan: files.plan,
@@ -321,6 +326,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
                 say(`attempt ${attempt} refused by the verifier: ${printable(adjusted.problems[0] ?? "")}`);
                 continue;
               }
+              issue.signal?.throwIfAborted();
               const pushedTests = valueOf(await deps.push({ issue: issue.number, run, step: cycle.step("adjust"), base, parent, manifest: split.tests }));
               parent = pushedTests.sha;
               before = adjusted.tests ?? before;
@@ -356,6 +362,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
             say(`attempt ${attempt} refused by the verifier: ${printable(verdict.problems[0] ?? "")}`);
             continue;
           }
+          issue.signal?.throwIfAborted();
           const pushed = valueOf(await deps.push({ issue: issue.number, run, step: cycle.step(phase), base, parent, manifest }));
           parent = pushed.sha;
           before = verdict.tests ?? before;
@@ -437,6 +444,7 @@ export function createBuildAgent(deps: BuildAgentDeps): Agents["build"] {
     if (parent === base) {
       throw new Error("the builder made no commit for any test of the plan, so there is nothing to review");
     }
+    issue.signal?.throwIfAborted();
     const pull = valueOf(await deps.openPull({ issue: issue.number, run, title: titleOf(files.spec), body: pullBody(issue.number, specHash, tests, notes) }));
     // The cycle report on the head, as the "greenwright / tdd" check a ruleset can require.
     valueOf(await deps.publishCheck(tddCheckRun(parent, tests, notes)));
