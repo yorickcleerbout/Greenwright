@@ -1,0 +1,260 @@
+import { describe, expect, it } from "vitest";
+import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
+import { REFRESH_MS, startApp } from "../../src/page/app.js";
+import { FakeDocument, FakeNode } from "./fake-document.js";
+
+const TOKEN = "t".repeat(43);
+const NOW = Date.now();
+const RUN: IssueView = {
+  repo: "acme/shop",
+  number: 7,
+  title: "Discount codes",
+  state: { kind: "awaiting-spec-approval", specHash: "3f9c2e1a7b4d" },
+  sinceMs: NOW,
+  working: false,
+  usage: { tokens: 0, costUsd: 0 },
+};
+const OVERVIEW: Overview = {
+  host: "build-box",
+  nowMs: NOW,
+  repos: [
+    { name: "acme/shop", watching: true },
+    { name: "acme/blog", watching: true },
+  ],
+  waiting: [RUN, { ...RUN, repo: "acme/blog", number: 12, title: "Feeds" }],
+  running: [],
+  stuck: [],
+  recent: [],
+  agents: { working: 0, max: 2 },
+  totals: { month: { sinceMs: NOW, tokens: 0, costUsd: 0 }, merged: 0 },
+};
+const DETAILS: IssueDetailsView = { ...RUN, history: [] };
+const IDS = ["notice", "facts", "view", "run", "shade", "repo", "as-board", "as-list", "theme"] as const;
+
+/** A browser tab at `hash`, on a server that answers with `answers`; "down" for one that does not. */
+function tab(hash: string, stored: { readonly token?: string; readonly kept?: Record<string, string>; readonly blocked?: boolean } = {}) {
+  const document = new FakeDocument();
+  const parts = Object.fromEntries(IDS.map((id) => [id, new FakeNode("div", "", document)])) as Record<(typeof IDS)[number], FakeNode>;
+  for (const [id, node] of Object.entries(parts)) document.byId.set(id, node);
+  const storage = (start: Record<string, string>) => {
+    const map = new Map(Object.entries(start));
+    const guard = () => {
+      if (stored.blocked === true) throw new Error("storage is blocked");
+    };
+    return {
+      map,
+      getItem: (key: string) => (guard(), map.get(key) ?? null),
+      setItem: (key: string, value: string) => (guard(), void map.set(key, value)),
+      removeItem: (key: string) => void map.delete(key),
+    };
+  };
+  const session = { ...storage(stored.token === undefined ? {} : { "greenwright-token": stored.token }) };
+  const local = storage(stored.kept ?? {});
+  // Only the settings may be blocked here: without its own storage a tab cannot keep the token at all.
+  session.getItem = (key) => session.map.get(key) ?? null;
+  session.setItem = (key, value) => void session.map.set(key, value);
+  const asked: { path: string; authorization: string | null }[] = [];
+  const answers: Record<string, { status: number; body: unknown } | "down"> = {
+    "/api/overview": { status: 200, body: OVERVIEW },
+    "/api/issues/acme/shop/7": { status: 200, body: DETAILS },
+  };
+  const listeners = new Map<string, (event: unknown) => void>();
+  let tick: (() => void) | undefined;
+  let every = 0;
+  const location = { hash };
+  const listen = (name: string, listener: (event: unknown) => void) => listeners.set(name, listener);
+  /** Lets every answer arrive and be shown. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const go = async (to: string) => ((location.hash = to), listeners.get("hashchange")?.({}), await settle());
+  const window = {
+    document: Object.assign(document, { addEventListener: listen }),
+    location,
+    history: { replaceState: (_state: unknown, _title: string, address: string) => (location.hash = address) },
+    sessionStorage: session,
+    localStorage: local,
+    matchMedia: () => ({ matches: true }),
+    addEventListener: listen,
+    setInterval: (call: () => void, ms: number) => ((tick = call), (every = ms), 1),
+    fetch: async (path: string, init?: RequestInit) => {
+      asked.push({ path, authorization: new Headers(init?.headers).get("authorization") });
+      const answer = answers[path] ?? { status: 404, body: { error: "Greenwright does not know this issue" } };
+      if (answer === "down") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(answer.body), { status: answer.status });
+    },
+  };
+  return {
+    ...parts,
+    start: () => startApp(window as unknown as Window & typeof globalThis),
+    document,
+    location,
+    session: session.map,
+    kept: local.map,
+    asked,
+    answers,
+    interval: () => every,
+    refresh: async () => (tick?.(), await settle()),
+    go,
+    press: async (key: string) => (listeners.get("keydown")?.({ key }), await go(location.hash)),
+    show: async () => ((document.hidden = false), listeners.get("visibilitychange")?.({}), await settle()),
+  };
+}
+const open = (page: ReturnType<typeof tab>) => page.run.getAttribute("data-open");
+
+describe("the page's app (ADR-0024)", () => {
+  it("takes the token out of the address at once, keeps it for this tab, and sends it in the header only", async () => {
+    const page = tab(`#${TOKEN}`);
+    await page.start();
+    expect(page.location.hash).toBe("#/");
+    expect(page.session.get("greenwright-token")).toBe(TOKEN);
+    expect(page.kept.size).toBe(0);
+    expect(page.asked).toEqual([{ path: "/api/overview", authorization: `Bearer ${TOKEN}` }]);
+    expect(page.view.textContent).toContain("Discount codes");
+    expect(page.view.textContent).not.toContain(TOKEN);
+    expect(page.facts.textContent).toContain("build-box");
+    // What waits shows in the tab's title too.
+    expect(page.document.title).toBe("(2) Greenwright");
+  });
+
+  it("says how to get in without a token, and forgets one the server refuses, asking nothing more with it", async () => {
+    const without = tab("");
+    await without.start();
+    expect(without.view.textContent).toContain("greenwright dashboard");
+    expect(without.asked).toEqual([]);
+
+    const old = tab("#/", { token: TOKEN });
+    await old.start();
+    old.answers["/api/overview"] = { status: 401, body: { error: "the token is missing or wrong" } };
+    await old.refresh();
+    // Nothing of what it knew stays behind.
+    expect(old.view.textContent).toContain("greenwright dashboard");
+    expect(old.view.textContent).not.toContain("Discount codes");
+    expect(old.facts.textContent).toBe("");
+    expect(old.session.size).toBe(0);
+    await old.refresh();
+    expect(old.asked).toHaveLength(2);
+    // A new address, opened in the same tab, lets it in again.
+    old.answers["/api/overview"] = { status: 200, body: OVERVIEW };
+    await old.go(`#${"n".repeat(43)}`);
+    expect(old.asked.at(-1)?.authorization).toBe(`Bearer ${"n".repeat(43)}`);
+    expect(old.view.textContent).toContain("Discount codes");
+  });
+
+  it("opens a run beside the board at the run's own address, and closes it with Escape or a click beside it, back at its card", async () => {
+    const page = tab("#/", { token: TOKEN });
+    await page.start();
+    expect(open(page)).toBe("false");
+    await page.go("#/acme/shop/7");
+    expect(page.asked.slice(1).map(({ path }) => path)).toEqual(["/api/overview", "/api/issues/acme/shop/7"]);
+    expect(page.run.querySelectorAll("h1").map((heading) => heading.textContent)).toEqual(["Discount codes"]);
+    expect(open(page)).toBe("true");
+    expect(page.document.title).toBe("Discount codes | Greenwright");
+    // The board stays, but the keyboard goes to the run.
+    expect(page.view.textContent).toContain("Discount codes");
+    expect(page.view.inert).toBe(true);
+    expect(page.document.activeElement).toBe(page.run);
+
+    await page.press("Escape");
+    expect(page.location.hash).toBe("#/");
+    expect(open(page)).toBe("false");
+    expect(page.view.inert).toBe(false);
+    expect(page.document.activeElement?.getAttribute("href")).toBe("#/acme/shop/7");
+    await page.go("#/acme/shop/7");
+    page.shade.fire("click");
+    expect(page.location.hash).toBe("#/");
+
+    await page.go("#/acme/shop/8");
+    expect(page.run.textContent).toContain("Greenwright does not know this issue");
+    // An address that is no run's asks for nothing it was not meant to.
+    const before = page.asked.length;
+    await page.go("#/../../api/proof");
+    expect(page.asked.slice(before).map(({ path }) => path)).toEqual(["/api/overview"]);
+  });
+
+  it("switches between board and list, one repository and all, light and dark, and remembers the view and the theme", async () => {
+    const page = tab("#/", { token: TOKEN });
+    await page.start();
+    expect(page.view.querySelectorAll("section")).toHaveLength(5);
+    page["as-list"].fire("click");
+    expect(page.view.querySelectorAll("table")).toHaveLength(1);
+    expect(page["as-list"].getAttribute("aria-pressed")).toBe("true");
+    expect(page["as-board"].getAttribute("aria-pressed")).toBe("false");
+
+    expect(page.repo.children.map((option) => option.textContent)).toEqual(["All repositories", "acme/shop", "acme/blog"]);
+    page.repo.value = "acme/blog";
+    page.repo.fire("change");
+    expect(page.view.textContent).toContain("Feeds");
+    expect(page.view.textContent).not.toContain("Discount codes");
+    page.repo.value = "All repositories";
+    page.repo.fire("change");
+    expect(page.view.textContent).toContain("Discount codes");
+
+    // The system is dark here: the first switch makes the page light.
+    page.theme.fire("click");
+    expect(page.document.documentElement.getAttribute("data-theme")).toBe("light");
+    page.theme.fire("click");
+    expect(page.document.documentElement.getAttribute("data-theme")).toBe("dark");
+
+    const again = tab("#/", { token: TOKEN, kept: Object.fromEntries(page.kept) });
+    await again.start();
+    expect(again.view.querySelectorAll("table")).toHaveLength(1);
+    expect(again.document.documentElement.getAttribute("data-theme")).toBe("dark");
+    // A browser that keeps nothing for the page still shows it, and still switches.
+    const blocked = tab("#/", { token: TOKEN, blocked: true });
+    await blocked.start();
+    blocked["as-list"].fire("click");
+    expect(blocked.view.querySelectorAll("table")).toHaveLength(1);
+  });
+
+  it("asks again every five seconds, only while it can be seen, and leaves alone what did not change", async () => {
+    const page = tab("#/", { token: TOKEN });
+    await page.start();
+    expect(REFRESH_MS).toBe(5_000);
+    expect(page.interval()).toBe(REFRESH_MS);
+    const shown = page.view.children;
+    // Only the server's clock moved, by less than the page shows.
+    page.answers["/api/overview"] = { status: 200, body: { ...OVERVIEW, nowMs: NOW + 1 } };
+    await page.refresh();
+    expect(page.asked).toHaveLength(2);
+    expect(page.view.children).toBe(shown);
+
+    // A change is shown; the card that had the keyboard's focus has it still, and a scrolled column stays where it was.
+    page.view
+      .querySelectorAll("a")
+      .find((link) => link.getAttribute("href") === "#/acme/shop/7")
+      ?.focus();
+    const before = page.document.activeElement;
+    const [column] = page.view.querySelectorAll("ul");
+    if (column !== undefined) column.scrollTop = 120;
+    page.answers["/api/overview"] = { status: 200, body: { ...OVERVIEW, recent: [{ ...RUN, number: 3, title: "Search", state: { kind: "merged" } }] } };
+    await page.refresh();
+    expect(page.view.textContent).toContain("Search");
+    expect(page.document.activeElement).not.toBe(before);
+    expect(page.document.activeElement?.getAttribute("href")).toBe("#/acme/shop/7");
+    expect(page.view.querySelectorAll("ul")[0]?.scrollTop).toBe(120);
+
+    page.document.hidden = true;
+    await page.refresh();
+    expect(page.asked).toHaveLength(3);
+    await page.show();
+    expect(page.asked).toHaveLength(4);
+  });
+
+  it("keeps showing what it knew when Greenwright stops answering, says so, and goes on when it is back", async () => {
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    await page.start();
+    page.answers["/api/overview"] = "down";
+    page.answers["/api/issues/acme/shop/7"] = "down";
+    await page.refresh();
+    expect(page.notice.textContent).toContain("Greenwright does not answer");
+    expect(page.view.textContent).toContain("Discount codes");
+    expect(page.run.textContent).toContain("Discount codes");
+    page.answers["/api/overview"] = { status: 200, body: OVERVIEW };
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: DETAILS };
+    await page.refresh();
+    expect(page.notice.textContent).toBe("");
+
+    page.answers["/api/overview"] = { status: 500, body: { error: "the store failed: disk I/O error" } };
+    await page.refresh();
+    expect(page.notice.textContent).toContain("the store failed: disk I/O error");
+  });
+});

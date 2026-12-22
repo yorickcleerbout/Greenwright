@@ -7,6 +7,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { StoreResult } from "@greenwright/core";
+import { loadPageFiles, type PageFile } from "./page-files.js";
 import { NONCE, proofFor, sameSecret } from "./proof.js";
 
 /** The only address the dashboard ever listens on: this machine. */
@@ -52,15 +53,26 @@ const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9
 /** An answer before it is written. */
 interface Answer {
   readonly status: number;
-  readonly body: unknown;
+  /** A file of the page as it is, or anything else as JSON. */
+  readonly body: PageFile | { readonly json: unknown };
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-const refusal = (status: number, error: string, headers: Readonly<Record<string, string>> = {}): Answer => ({ status, body: { error }, headers });
+const refusal = (status: number, error: string, headers: Readonly<Record<string, string>> = {}): Answer => ({
+  status,
+  body: { json: { error } },
+  headers,
+});
 
 /** Starts the server. Never throws: a port that is taken is an error result. */
 export async function startDashboardServer(options: DashboardServerOptions): Promise<StoreResult<DashboardServer>> {
   const { token, source } = options;
+  let page: ReadonlyMap<string, PageFile>;
+  try {
+    page = await loadPageFiles();
+  } catch (error) {
+    return { ok: false, error: `the page's files cannot be read: ${error instanceof Error ? error.message : String(error)}` };
+  }
   // Known once it listens: with port 0, the system picks one.
   let port = options.port;
 
@@ -123,10 +135,13 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     // gives the token to a browser, that no other program took this port.
     const nonce = url.searchParams.get("nonce") ?? "";
     if (url.pathname === "/api/proof" && NONCE.test(nonce)) {
-      return { status: 200, body: { proof: proofFor(token, nonce) } };
+      return { status: 200, body: { json: { proof: proofFor(token, nonce) } } };
     }
+    // The page itself needs no token: a browser cannot send one when it opens
+    // an address. Its files are the same for everyone, and hold no data.
     if (!url.pathname.startsWith("/api/")) {
-      return refusal(404, "there is nothing here");
+      const file = page.get(url.pathname);
+      return file === undefined ? refusal(404, "there is nothing here") : { status: 200, body: file };
     }
     const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (bearer === undefined || !sameSecret(bearer, token)) {
@@ -145,10 +160,11 @@ function found(result: StoreResult<unknown>): Answer {
   if (!result.ok) {
     return refusal(500, result.error);
   }
-  return result.value === undefined ? refusal(404, "Greenwright does not know this issue") : { status: 200, body: result.value };
+  return result.value === undefined ? refusal(404, "Greenwright does not know this issue") : { status: 200, body: { json: result.value } };
 }
 
 function write(response: ServerResponse, { status, body, headers }: Answer): void {
-  response.writeHead(status, { ...HEADERS, "content-type": "application/json; charset=utf-8", ...headers });
-  response.end(JSON.stringify(body));
+  const { type, text } = "json" in body ? { type: "application/json; charset=utf-8", text: JSON.stringify(body.json) } : { type: body.type, text: body.body };
+  response.writeHead(status, { ...HEADERS, "content-type": type, ...headers });
+  response.end(text);
 }

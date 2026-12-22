@@ -118,6 +118,7 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
     const source = createDashboardSource({
       store: shared.store,
       host: hostname(),
+      agents: () => ({ working: shared.slots.inUse(), max: shared.slots.max }),
       repos: () =>
         Object.keys(repos).map((name) => {
           const problem = watching.has(name)

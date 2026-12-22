@@ -1,0 +1,405 @@
+// What each part of the page says (ADR-0024), as descriptions for render.
+// Pure: the same data always gives the same page. Links are built from
+// repository names and numbers, never from text.
+import type { IssueState, StateChange } from "@greenwright/core";
+import type { IssueDetailsView, IssueView, Overview } from "../source.js";
+import { h, type Content, type Tree } from "./tree.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** Between a number and its unit, so a line never breaks there. */
+const NBSP = "\u00a0";
+
+/** How much of a spec hash is shown: enough to approve with (ADR-0005). */
+const SHOWN_HASH_LENGTH = 12;
+
+type Kind = IssueState["kind"];
+
+/** The way from a label to a merge. A gate is a stage a person takes, drawn as the logo's braces. */
+const STAGES = [
+  { name: "Read the issue", gate: false },
+  { name: "Existing tests", gate: false },
+  { name: "Spec and plan", gate: false },
+  { name: "Your approval", gate: true },
+  { name: "Build", gate: false },
+  { name: "Review", gate: false },
+  { name: "Your merge", gate: true },
+] as const;
+const APPROVAL = 3;
+const MERGE = 6;
+
+/** The stage each state belongs to; absent for those that do not say, and STAGES.length once every stage is done. */
+const STAGE_OF: Readonly<Partial<Record<Kind, number>>> = {
+  intake: 0,
+  "needs-info": 0,
+  baseline: 1,
+  blocked: 1,
+  "spec-and-plan": 2,
+  "awaiting-spec-approval": APPROVAL,
+  build: 4,
+  review: 5,
+  "awaiting-pr-approval": MERGE,
+  merged: STAGES.length,
+};
+
+/** The board's columns, and the last stage each holds. */
+const COLUMNS = [
+  { name: "Plan", upTo: 2, gate: false, empty: h("span", {}, "Add the ", h("code", {}, "wright"), " label to an issue to start a run.") },
+  { name: "Approve: you", upTo: APPROVAL, gate: true, empty: "Nothing waits for you here." },
+  { name: "Build", upTo: 5, gate: false, empty: "Nothing is being built." },
+  { name: "Merge: you", upTo: MERGE, gate: true, empty: "Nothing waits for you here." },
+  { name: "Done", upTo: STAGES.length, gate: false, empty: "No run has ended yet." },
+] as const;
+
+/** How a run stands, for its colour: a person's turn, stuck, merged, over without a merge, or on its way. */
+type Tone = "yours" | "bad" | "good" | "off" | "";
+
+/** The board: a column for each part of a run's way, and one for what is over. */
+export function board(overview: Overview, repo?: string): Content[] {
+  return columnsOf(overview, repo).map(({ name, gate, empty, runs }) =>
+    h(
+      "section",
+      { class: gate ? "column gate" : "column" },
+      h("h2", {}, gate ? h("span", { class: "braces" }, "{ }") : undefined, name, " ", h("span", { class: "count" }, String(runs.length))),
+      runs.length === 0 ? h("p", { class: "empty" }, empty) : h("ul", { class: "cards" }, ...runs.map((run) => h("li", {}, card(run, overview.nowMs)))),
+    ),
+  );
+}
+
+/** The same runs, one under the other. */
+export function list(overview: Overview, repo?: string): Content[] {
+  const runs = columnsOf(overview, repo).flatMap((column) => column.runs);
+  if (runs.length === 0) {
+    return [h("p", { class: "empty" }, "No runs yet. Add the ", h("code", {}, "wright"), " label to an issue to start one.")];
+  }
+  return [
+    h(
+      "table",
+      {},
+      h("thead", {}, h("tr", {}, ...["Run", "Where it is", "What it needs", "Since"].map((name) => h("th", { scope: "col" }, name)))),
+      h(
+        "tbody",
+        {},
+        ...runs.map((run) =>
+          h(
+            "tr",
+            {},
+            h("td", {}, h("a", { class: "title", href: addressOf(run) }, titleOf(run)), h("span", { class: "name" }, `${nameOf(run)} `)),
+            h("td", {}, wayOf(run)),
+            h("td", { class: `status ${toneOf(run.state)}` }, statusOf(run)),
+            h("td", { class: "since" }, since(run, overview.nowMs)),
+          ),
+        ),
+      ),
+    ),
+  ];
+}
+
+/** One run, stage by stage. */
+export function runPanel(run: IssueDetailsView, nowMs: number): Content[] {
+  const { usage, history } = run;
+  return [
+    h(
+      "div",
+      { class: "head" },
+      h("div", {}, h("h1", {}, titleOf(run)), h("p", { class: "meta" }, h("span", {}, nameOf(run)), github(run), used(usage))),
+      h("a", { class: "close", href: "#/", "aria-label": "Close" }, "✕"),
+    ),
+    history[0]?.source === "restored" ? h("p", { class: "empty" }, "What happened before is not known: Greenwright found this run again partway.") : undefined,
+    h("ol", { class: "stages" }, ...stagesOf(run, nowMs)),
+  ].filter((part) => part !== undefined);
+}
+
+/** A run that cannot be shown, and why. */
+export function problemPanel(problem: string): Content[] {
+  return [
+    h("div", { class: "head" }, h("h1", {}, "This run cannot be shown"), h("a", { class: "close", href: "#/", "aria-label": "Close" }, "✕")),
+    h("p", { class: "reason" }, problem),
+  ];
+}
+
+/** The figures in the page's header. */
+export function facts({ agents, totals, host }: Overview): Content[] {
+  const month = new Date(totals.month.sinceMs).toLocaleDateString("en-GB", { month: "long" });
+  const median = totals.medianTimeToMergeMs;
+  return [
+    h("span", {}, agents.working === 0 ? "No agent at work" : `${agents.working} of ${agents.max} agents at work`),
+    h("span", { class: "extra", title: `${count(totals.month.tokens)} tokens` }, `${money(totals.month.costUsd)} in ${month}`),
+    ...(median === undefined
+      ? []
+      : [h("span", { class: "extra", title: `From label to merge: the median of ${plural(totals.merged, "run")}` }, `${duration(median)} to merge`)]),
+    h("span", { class: "extra" }, host),
+  ];
+}
+
+/** What needs saying above the board: repositories that are not watched, or none at all. */
+export function notices({ repos }: Overview): Content[] {
+  if (repos.length === 0) {
+    return [h("p", {}, "No repository is listed on this machine yet. Add one with ", h("code", {}, "greenwright repo add <owner/name>"), ".")];
+  }
+  return repos
+    .filter((repo) => !repo.watching)
+    .map(({ name, problem }) => h("p", {}, `${name} is not watched yet${problem === undefined ? "" : `: ${problem}`}`));
+}
+
+/** What to do when the page has no token, or a wrong one. */
+export function tokenPage(): Content[] {
+  return [
+    h(
+      "div",
+      { class: "enter" },
+      h("h1", {}, "Open the dashboard with its token"),
+      h("p", {}, "This tab does not have the dashboard's token, or has an old one. On the machine that runs Greenwright, run:"),
+      h("pre", {}, "greenwright dashboard"),
+      h("p", {}, "Then open the address it prints. Each new tab needs that address again."),
+    ),
+  ];
+}
+
+/** Above a page that is no longer up to date, because nothing answers. */
+export function staleNote(sinceMs: number): Content {
+  return h(
+    "p",
+    { class: "stale", role: "status" },
+    "Greenwright does not answer, so this shows how things were at ",
+    h("time", { datetime: new Date(sinceMs).toISOString() }, new Date(sinceMs).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })),
+    ". See whether it still runs with ",
+    h("code", {}, "greenwright service status"),
+    ".",
+  );
+}
+
+/** A length of time in the words a person would use: "4 min", "3 h 20 min", "2 days". */
+export function duration(ms: number): string {
+  if (ms < MINUTE) return `under a${NBSP}minute`;
+  if (ms < HOUR) return `${Math.floor(ms / MINUTE)}${NBSP}min`;
+  if (ms >= DAY) return plural(Math.floor(ms / DAY), "day");
+  const minutes = Math.floor((ms % HOUR) / MINUTE);
+  return `${Math.floor(ms / HOUR)}${NBSP}h${minutes === 0 ? "" : ` ${minutes}${NBSP}min`}`;
+}
+
+/** US dollars, to the cent; a cost below a cent that is not nothing says so. */
+export function money(usd: number): string {
+  if (usd > 0 && usd < 0.005) return "less than $0.01";
+  return `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The runs of each column: what waits for a person first, then what is
+ * stuck, then what is on its way; the server already sorted each of those. A
+ * stuck run stays in the column where it stopped.
+ */
+function columnsOf({ waiting, stuck, running, recent }: Overview, repo: string | undefined) {
+  const runs = [...waiting, ...stuck, ...running, ...recent].filter((run) => repo === undefined || run.repo === repo);
+  const columnOf = ({ state }: IssueView): number => {
+    // Without a stage of its own, a run is over.
+    const stage = stageOf(state) ?? STAGES.length;
+    return COLUMNS.findIndex(({ upTo }) => stage <= upTo);
+  };
+  return COLUMNS.map((column, index) => ({ ...column, runs: runs.filter((run) => columnOf(run) === index) }));
+}
+
+const stageOf = (state: IssueState): number | undefined => STAGE_OF[state.kind === "failed" ? state.from.kind : state.kind];
+
+function toneOf(state: IssueState): Tone {
+  switch (state.kind) {
+    case "needs-info":
+    case "awaiting-spec-approval":
+    case "awaiting-pr-approval":
+      return "yours";
+    case "failed":
+    case "blocked":
+      return "bad";
+    case "merged":
+      return "good";
+    case "cancelled":
+    case "declined":
+      return "off";
+    default:
+      return "";
+  }
+}
+
+/** What a run is doing, or needs, in a few words. */
+function statusOf(run: IssueView): string {
+  const { state } = run;
+  switch (state.kind) {
+    case "needs-info":
+      return state.questions === undefined ? "Answer its questions" : `Answer ${plural(state.questions.length, "question")}`;
+    case "awaiting-spec-approval":
+      return "Read and approve the spec";
+    case "awaiting-pr-approval":
+      return run.pull === undefined ? "Review and merge it" : `Review and merge #${run.pull}`;
+    case "blocked":
+      return "The existing tests fail";
+    case "failed":
+      return `Failed: ${(STAGES[stageOf(state) ?? 0]?.name ?? "").toLowerCase()}`;
+    case "merged":
+      return run.pickedUpAtMs === undefined || run.finishedAtMs === undefined ? "Merged" : `Merged in ${duration(run.finishedAtMs - run.pickedUpAtMs)}`;
+    case "cancelled":
+      return state.closedPull === undefined ? "Cancelled" : `Pull request #${state.closedPull} closed`;
+    case "declined":
+      return "Declined";
+    default:
+      return run.working ? (STAGES[stageOf(state) ?? 0]?.name ?? "") : "Waits for a free slot";
+  }
+}
+
+function card(run: IssueView, nowMs: number): Tree {
+  const tone = toneOf(run.state);
+  return h(
+    "a",
+    { class: tone === "" ? "card" : `card ${tone}`, href: addressOf(run) },
+    h("span", { class: "top" }, h("span", {}, nameOf(run)), since(run, nowMs)),
+    h("span", { class: "title" }, titleOf(run)),
+    h("span", { class: `status ${tone}` }, run.working ? h("span", { class: "spin" }) : undefined, statusOf(run)),
+  );
+}
+
+/** A run's way from label to merge, drawn small; undefined when its state does not say how far it got. */
+function wayOf(run: IssueView): Tree | undefined {
+  const at = stageOf(run.state);
+  if (at === undefined) return undefined;
+  const said = STAGES[at] === undefined ? `All ${STAGES.length} stages done` : `Stage ${at + 1} of ${STAGES.length}: ${STAGES[at].name}`;
+  return h(
+    "span",
+    { class: "way", role: "img", "aria-label": said },
+    ...STAGES.map(({ name, gate }, index) => {
+      const standing = index < at ? " done" : index > at ? "" : toneOf(run.state) === "bad" ? " stuck" : " here";
+      return h("span", { class: `${gate ? "gate" : "step"}${standing}`, title: name }, gate ? (index < at ? "{✓}" : "{ }") : undefined);
+    }),
+  );
+}
+
+/** The seven stages of a run: what is done, where it is, and what is to come. */
+function stagesOf(run: IssueDetailsView, nowMs: number): Tree[] {
+  const { state, history } = run;
+  const ended = history.at(-1);
+  // Cancelled or declined: it stopped where the last change left from.
+  const stopped = toneOf(state) === "off";
+  const at = stageOf(state) ?? (ended?.from === undefined ? undefined : STAGE_OF[ended.from]) ?? 0;
+  return STAGES.map(({ name, gate }, index) => {
+    const place = index < at ? "done" : index > at ? "todo" : stopped ? "off" : toneOf(state) === "" ? "here" : toneOf(state);
+    const here = index === at;
+    const took = index > at ? undefined : timeIn(history, index, nowMs);
+    const note = here ? hereNote(run) : index < at ? doneNote(history, index) : undefined;
+    const body = here ? bodyOf(run) : [];
+    return h(
+      "li",
+      { class: `stage ${place}${gate ? " gate" : ""}` },
+      h(
+        "div",
+        { class: "bar" },
+        h("span", { class: "mark" }, here && run.working ? h("span", { class: "spin" }) : markOf(place, gate)),
+        h("span", { class: "label" }, h("span", { class: "stage-name" }, name), note === undefined ? undefined : h("span", { class: "note" }, note)),
+        took === undefined ? undefined : h("span", { class: "took" }, duration(took)),
+      ),
+      body.length === 0 ? undefined : h("div", { class: "body" }, ...body),
+    );
+  });
+}
+
+function markOf(place: string, gate: boolean): string {
+  if (gate) return place === "done" ? "{✓}" : "{ }";
+  return place === "done" ? "✓" : place === "bad" ? "✗" : "○";
+}
+
+function hereNote(run: IssueView): string {
+  if (run.working) return "at work";
+  // The stage beside it says which.
+  return run.state.kind === "failed" ? "failed" : statusOf(run);
+}
+
+/** Who let a finished stage through, where a person did. */
+function doneNote(history: readonly StateChange[], stage: number): string | undefined {
+  if (stage === 0) {
+    const [first] = history;
+    return first?.source === "label" && first.actor !== undefined ? `label added by ${first.actor}` : undefined;
+  }
+  if (stage === APPROVAL) {
+    const approved = history.findLast((change) => change.from === "awaiting-spec-approval" && change.to === "build");
+    if (approved !== undefined) return approved.actor === undefined ? undefined : `by ${approved.actor}`;
+    return history.some((change) => change.from === "spec-and-plan" && change.to === "build") ? "not asked for" : undefined;
+  }
+  return stage === MERGE ? "merged on GitHub" : undefined;
+}
+
+/** How long a run was in a stage, every time it was there added up; undefined when that is not known. */
+function timeIn(history: readonly StateChange[], stage: number, nowMs: number): number | undefined {
+  const spells = history.flatMap((change, index) => (STAGE_OF[change.to] === stage ? [(history[index + 1]?.atMs ?? nowMs) - change.atMs] : []));
+  return spells.length === 0 ? undefined : spells.reduce((sum, spell) => sum + spell, 0);
+}
+
+/** What the stage a run is in says beyond its name: why it stopped, and what a person can do. */
+function bodyOf(run: IssueView): Content[] {
+  const { state } = run;
+  const label = (name: string) => h("code", {}, name);
+  const issue = (said: string) => h("a", { class: "button", href: issueAddress(run) }, said);
+  switch (state.kind) {
+    case "needs-info":
+      return ask(
+        h("p", {}, "Greenwright needs answers from the issue's author, in a comment:"),
+        state.questions === undefined ? undefined : h("ul", {}, ...state.questions.map((question) => h("li", {}, question))),
+        issue("Answer on GitHub"),
+      );
+    case "awaiting-spec-approval":
+      return ask(
+        h(
+          "p",
+          {},
+          "The spec and plan (",
+          h("code", {}, state.specHash.slice(0, SHOWN_HASH_LENGTH)),
+          ") are in a comment on the issue. Nothing is built until you approve.",
+        ),
+        h("p", {}, "Add the ", label("wright:approve"), " label to approve. To ask for changes, write them in a comment and add ", label("wright:revise"), "."),
+        issue("Read the spec on GitHub"),
+      );
+    case "awaiting-pr-approval":
+      return ask(
+        h("p", {}, "Greenwright's reviewers passed it. Greenwright never merges: that is yours to do."),
+        run.pull === undefined
+          ? issue("Open the issue on GitHub")
+          : h("a", { class: "button", href: pullAddress(run, run.pull) }, `Open pull request #${run.pull}`),
+      );
+    case "failed":
+      return [
+        h("p", { class: "reason" }, state.reason),
+        h("p", {}, "Add the ", label("wright:retry"), " label to go on where it stopped, or ", label("wright:cancel"), " to stop it."),
+      ];
+    case "blocked":
+      return [h("p", { class: "reason" }, state.reason), h("p", {}, "Fix this on the default branch, then add the ", label("wright:retry"), " label.")];
+    case "declined":
+      return state.reason === undefined ? [] : [h("p", { class: "reason" }, state.reason)];
+    default:
+      return [];
+  }
+}
+
+const ask = (...content: readonly (Content | undefined)[]): Content[] => [h("div", { class: "ask" }, ...content)];
+
+/** A run's issue and pull request on GitHub. */
+function github(run: IssueView): Tree {
+  return h(
+    "span",
+    {},
+    h("a", { href: issueAddress(run) }, "Issue"),
+    ...(run.pull === undefined ? [] : [" and ", h("a", { href: pullAddress(run, run.pull) }, `pull request #${run.pull}`)]),
+    " on GitHub",
+  );
+}
+
+const used = ({ tokens, costUsd }: IssueView["usage"]): Tree =>
+  h("span", {}, tokens === 0 ? "Nothing spent yet" : `${money(costUsd)}, ${count(tokens)} tokens`);
+
+/** How long a run is in its state; the exact time is in the element. */
+const since = ({ sinceMs }: IssueView, nowMs: number): Tree =>
+  h("time", { datetime: new Date(sinceMs).toISOString(), title: new Date(sinceMs).toLocaleString("en-GB") }, duration(nowMs - sinceMs));
+
+const titleOf = (run: IssueView): string => run.title ?? `Issue #${run.number}`;
+const nameOf = (run: IssueView): string => `${run.repo} #${run.number}`;
+const addressOf = (run: IssueView): string => `#/${run.repo}/${run.number}`;
+const issueAddress = (run: IssueView): string => `https://github.com/${run.repo}/issues/${run.number}`;
+const pullAddress = (run: IssueView, pull: number): string => `https://github.com/${run.repo}/pull/${pull}`;
+const count = (value: number): string => value.toLocaleString("en-US");
+const plural = (value: number, unit: string): string => `${value}${NBSP}${unit}${value === 1 ? "" : "s"}`;

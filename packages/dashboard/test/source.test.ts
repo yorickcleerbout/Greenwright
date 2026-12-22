@@ -32,7 +32,8 @@ const LISTED: readonly RepoView[] = [
   { name: "Acme/Shop", watching: true },
   { name: "acme/blog", watching: false, problem: "its config is not merged" },
 ];
-const source = (repos: readonly RepoView[] = LISTED) => createDashboardSource({ store, host: "build-box", repos: () => repos, now: () => time });
+const source = (repos: readonly RepoView[] = LISTED) =>
+  createDashboardSource({ store, host: "build-box", repos: () => repos, agents: () => ({ working: 1, max: 2 }), now: () => time });
 function overview(repos?: readonly RepoView[]): Overview {
   const read = source(repos).overview();
   expect(read).toMatchObject({ ok: true });
@@ -41,7 +42,7 @@ function overview(repos?: readonly RepoView[]): Overview {
 const names = (issues: Overview["waiting"]) => issues.map(({ repo, number }) => `${repo}#${number}`);
 
 describe("the dashboard's overview (ADR-0024)", () => {
-  it("puts every issue where a person looks for it: waiting for someone, longest first; being worked on; or over or stuck, newest first", () => {
+  it("puts every issue where a person looks for it: waiting for someone, longest first; being worked on; stuck; or over, newest first", () => {
     issue("acme/shop", 1, TO_PULL);
     issue("acme/shop", 2, TO_GATE);
     issue("acme/shop", 3, [{ type: "intake.needs-info", questions: ["Which page?"] }]);
@@ -62,8 +63,9 @@ describe("the dashboard's overview (ADR-0024)", () => {
       { number: 4, working: true },
       { number: 5, working: false },
     ]);
-    expect(names(shown.recent)).toEqual(["acme/old#10", "Acme/Shop#8", "Acme/Shop#7", "Acme/Shop#6"]);
-    expect(shown).toMatchObject({ host: "build-box", nowMs: time, repos: LISTED });
+    expect(names(shown.stuck)).toEqual(["Acme/Shop#6", "Acme/Shop#7"]);
+    expect(names(shown.recent)).toEqual(["acme/old#10", "Acme/Shop#8"]);
+    expect(shown).toMatchObject({ host: "build-box", nowMs: time, repos: LISTED, agents: { working: 1, max: 2 } });
   });
 
   it("gives what is known of an issue, and leaves out what is not", () => {
@@ -85,9 +87,11 @@ describe("the dashboard's overview (ADR-0024)", () => {
     ]);
   });
 
-  it("lists the newest finished runs only", () => {
+  it("lists the newest finished runs only, but every stuck one, however old: each needs a person", () => {
+    issue("acme/shop", 999, [{ type: "run.failed", reason: "budget exhausted" }]);
     for (let number = 1; number <= RECENT + 3; number += 1) issue("acme/shop", number, [{ type: "command.cancel" }]);
-    const { recent } = overview();
+    const { recent, stuck } = overview();
+    expect(names(stuck)).toEqual(["Acme/Shop#999"]);
     expect(recent).toHaveLength(RECENT);
     expect(recent[0]?.number).toBe(RECENT + 3);
   });
@@ -139,7 +143,7 @@ describe("one issue on the dashboard", () => {
 
   it("passes on what is wrong with the store", () => {
     const broken: Store = { ...store, list: () => ({ ok: false, error: "the store failed: disk I/O error" }), get: () => ({ ok: false, error: "damaged" }) };
-    const source = createDashboardSource({ store: broken, host: "build-box", repos: () => LISTED });
+    const source = createDashboardSource({ store: broken, host: "build-box", repos: () => LISTED, agents: () => ({ working: 0, max: 2 }) });
     expect(source.overview()).toEqual({ ok: false, error: "the store failed: disk I/O error" });
     expect(source.issue("acme/shop", 7)).toEqual({ ok: false, error: "damaged" });
   });

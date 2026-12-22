@@ -122,6 +122,37 @@ describe("the dashboard's server (ADR-0024)", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("hands out the page and everything it uses without the token, since a browser cannot send one, and nothing in it runs inline", async () => {
+    const { port, asked } = await start();
+    const page = await ask(port, "/");
+    expect(page).toMatchObject({ status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+    expect(page.headers["content-security-policy"]).toContain("default-src 'self'");
+    // The policy would block these: the page must do without.
+    expect(page.body).not.toMatch(/<script(?![^>]*\ssrc=)|<style|\sstyle=|\son[a-z]+=|https?:\/\/(?!www\.w3\.org\/2000\/svg)/i);
+
+    // Follow what it links to, and what that imports in turn: all of it is here, as what it is.
+    const types: Record<string, string> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml" };
+    const waiting = [...page.body.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((match) => match[1] ?? "");
+    expect(waiting).toEqual(expect.arrayContaining(["/style.css", "/icon.svg", "/main.js"]));
+    const seen = new Set<string>();
+    for (let path = waiting.pop(); path !== undefined; path = waiting.pop()) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      const file = await ask(port, path);
+      expect({ path, status: file.status, type: file.headers["content-type"] }).toEqual({ path, status: 200, type: types[path.split(".").at(-1) ?? ""] });
+      if (path.endsWith(".js")) {
+        expect(file.body).not.toMatch(/import type|: string\b/);
+        for (const match of file.body.matchAll(/from "([^"]+)"/g)) waiting.push(new URL(match[1] ?? "", `http://x${path}`).pathname);
+      }
+    }
+    expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/style.css", "/tree.js", "/views.js"]);
+    expect(asked).toEqual([]);
+
+    expect(await ask(port, "/", { host: `evil.example:${port}` })).toMatchObject({ status: 403 });
+    for (const path of ["/main.ts", "/app.ts", "/server.js", "/../server.js", "/page/app.js", "/index.html"])
+      expect(await ask(port, path)).toMatchObject({ status: 404 });
+  });
+
   it("says when the store cannot be read, and goes on after a source that throws", async () => {
     const { port } = await start({
       overview: () => ({ ok: false, error: "the store failed: disk I/O error" }),

@@ -6,7 +6,7 @@
 import type { IssueState, StateChange, Store, StoredIssue, Usage } from "@greenwright/core";
 import type { DashboardSource } from "./server.js";
 
-/** The most finished, failed and blocked runs the overview lists, newest first. */
+/** The most finished runs the overview lists, newest first. */
 export const RECENT = 50;
 
 /** A repository `start` serves, or tries to. */
@@ -43,8 +43,12 @@ export interface Overview {
   readonly waiting: readonly IssueView[];
   /** What the agents work on, or will once they have a free slot. */
   readonly running: readonly IssueView[];
-  /** Merged, declined, cancelled, failed and blocked runs, newest first, at most RECENT. */
+  /** Failed and blocked runs: every one, since each needs a person. Longest first. */
+  readonly stuck: readonly IssueView[];
+  /** Merged, declined and cancelled runs, newest first, at most RECENT. */
   readonly recent: readonly IssueView[];
+  /** How many issues' agents work right now, and how many may at once. */
+  readonly agents: { readonly working: number; readonly max: number };
   readonly totals: {
     /** What the AI models used since the first of this month, by this machine's clock. */
     readonly month: Usage & { readonly sinceMs: number };
@@ -58,6 +62,7 @@ export interface DashboardSourceOptions {
   readonly store: Store;
   readonly host: string;
   readonly repos: () => readonly RepoView[];
+  readonly agents: () => Overview["agents"];
   /** The clock; the real one unless given. */
   readonly now?: () => number;
 }
@@ -66,7 +71,7 @@ export interface DashboardSourceOptions {
 export type IssueDetailsView = IssueView & { readonly history: readonly StateChange[] };
 
 /** Where each state belongs on the overview; the type makes the compiler check none is missing. */
-const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "recent">> = {
+const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "stuck" | "recent">> = {
   "needs-info": "waiting",
   "awaiting-spec-approval": "waiting",
   "awaiting-pr-approval": "waiting",
@@ -75,8 +80,8 @@ const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "recent
   "spec-and-plan": "running",
   build: "running",
   review: "running",
-  blocked: "recent",
-  failed: "recent",
+  blocked: "stuck",
+  failed: "stuck",
   merged: "recent",
   declined: "recent",
   cancelled: "recent",
@@ -117,7 +122,7 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
         return month;
       }
       const names = listed();
-      const at = (place: "waiting" | "running" | "recent") => issues.value.filter((issue) => PLACE[issue.state.kind] === place);
+      const at = (place: "waiting" | "running" | "stuck" | "recent") => issues.value.filter((issue) => PLACE[issue.state.kind] === place);
       // What a person could act on only counts while its repository is
       // served here; what happened, happened.
       const here = (issue: StoredIssue) => names.has(issue.repo);
@@ -141,6 +146,8 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
             .sort((a, b) => oldestFirst(b, a))
             .slice(0, RECENT),
         ),
+        stuck: show(at("stuck").filter(here).sort(oldestFirst)),
+        agents: options.agents(),
         totals: { month: { sinceMs, ...month.value }, merged: times.length, ...(median === undefined ? {} : { medianTimeToMergeMs: median }) },
       };
       return { ok: true, value: overview };

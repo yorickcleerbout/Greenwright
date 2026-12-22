@@ -1,0 +1,292 @@
+import { describe, expect, it } from "vitest";
+import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
+import type { Content, Tree } from "../../src/page/tree.js";
+import { board, duration, facts, list, money, notices, problemPanel, runPanel, staleNote, tokenPage } from "../../src/page/views.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const NOW = Date.UTC(2026, 11, 22, 12);
+const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
+const BUILD = { kind: "build", specHash: HASH } as const;
+const GATE = { kind: "awaiting-spec-approval", specHash: HASH } as const;
+const PULL = { kind: "awaiting-pr-approval", specHash: HASH } as const;
+
+type Contents = Content | readonly Content[];
+const each = (content: Contents): readonly Content[] => (Array.isArray(content) ? (content as readonly Content[]) : [content as Content]);
+const all = (content: Contents): Tree[] => each(content).flatMap((one) => (typeof one === "string" ? [] : [one, ...all(one.children)]));
+/** What a person reads, a space between elements, with ordinary spaces where the page keeps a number and its unit together. */
+const text = (content: Contents): string =>
+  each(content)
+    .map((one) => (typeof one === "string" ? one : text(one.children)))
+    .join(" ")
+    .replaceAll("\u00a0", " ")
+    .replace(/\s+/g, " ")
+    .trim();
+const classed = (content: Contents, name: string) => all(content).filter((tree) => tree.attributes.class?.split(" ").includes(name));
+const links = (content: Contents) => all(content).flatMap((tree) => (tree.attributes.href === undefined ? [] : [tree.attributes.href]));
+
+const issue = (state: IssueView["state"], more: Partial<IssueView> = {}): IssueView => ({
+  repo: "acme/shop",
+  number: 7,
+  title: "Discount codes",
+  state,
+  sinceMs: NOW - 2 * HOUR,
+  working: false,
+  pickedUpAtMs: NOW - 5 * HOUR,
+  usage: { tokens: 1_234_567, costUsd: 1.234 },
+  ...more,
+});
+const overview = (more: Partial<Overview> = {}): Overview => ({
+  host: "build-box",
+  nowMs: NOW,
+  repos: [{ name: "acme/shop", watching: true }],
+  waiting: [],
+  running: [],
+  stuck: [],
+  recent: [],
+  agents: { working: 1, max: 2 },
+  totals: { month: { sinceMs: new Date(2026, 11, 1).getTime(), tokens: 3_100_000, costUsd: 12.4 }, merged: 14, medianTimeToMergeMs: 200 * MINUTE },
+  ...more,
+});
+/** Each column of the board: its heading, and what its cards say. */
+const columns = (shown: Overview, repo?: string) =>
+  all(board(shown, repo))
+    .filter((tree) => tree.tag === "section")
+    .map((column) => ({ heading: text(column.children[0] ?? ""), cards: classed(column, "card").map((card) => text(card)) }));
+
+const FULL = overview({
+  waiting: [
+    issue(PULL, { number: 31, title: "Gift cards", pull: 44, sinceMs: NOW - 26 * HOUR }),
+    issue(GATE),
+    issue({ kind: "needs-info", questions: ["Which page?", "Which browser?"] }, { number: 12, repo: "acme/blog", title: "Feeds" }),
+  ],
+  running: [
+    issue(BUILD, { number: 38, title: "Delivery date", working: true, sinceMs: NOW - 16 * MINUTE }),
+    issue({ kind: "baseline" }, { number: 14, title: "Dark mode" }),
+  ],
+  stuck: [
+    issue({ kind: "blocked", reason: "2 tests fail" }, { number: 9, title: "Links" }),
+    issue({ kind: "failed", from: BUILD, reason: "the budget is spent" }, { number: 25, title: "Export" }),
+  ],
+  recent: [
+    issue({ kind: "merged" }, { number: 22, title: "Search", finishedAtMs: NOW - 2 * HOUR }),
+    issue({ kind: "cancelled", closedPull: 39 }, { number: 20, title: "Banner" }),
+    issue({ kind: "declined", reason: "A support question." }, { number: 6, title: "Help" }),
+  ],
+});
+
+describe("the board", () => {
+  it("has a column for each part of the way, the two a person takes marked with the logo's braces, and each run where it is or stopped", () => {
+    expect(columns(FULL)).toEqual([
+      {
+        heading: "Plan 3",
+        cards: [
+          "acme/blog #12 2 h Feeds Answer 2 questions",
+          "acme/shop #9 2 h Links The existing tests fail",
+          "acme/shop #14 2 h Dark mode Waits for a free slot",
+        ],
+      },
+      { heading: "{ } Approve: you 1", cards: ["acme/shop #7 2 h Discount codes Read and approve the spec"] },
+      { heading: "Build 2", cards: ["acme/shop #25 2 h Export Failed: build", "acme/shop #38 16 min Delivery date Build"] },
+      { heading: "{ } Merge: you 1", cards: ["acme/shop #31 1 day Gift cards Review and merge #44"] },
+      {
+        heading: "Done 3",
+        cards: ["acme/shop #22 2 h Search Merged in 3 h", "acme/shop #20 2 h Banner Pull request #39 closed", "acme/shop #6 2 h Help Declined"],
+      },
+    ]);
+  });
+
+  it("opens a run from its card, and tells at a glance what is yours, stuck, at work and over", () => {
+    const cards = classed(board(FULL), "card").map((card) => [card.attributes.href, card.attributes.class]);
+    expect(cards).toContainEqual(["#/acme/shop/7", "card yours"]);
+    expect(cards).toContainEqual(["#/acme/shop/25", "card bad"]);
+    expect(cards).toContainEqual(["#/acme/shop/22", "card good"]);
+    expect(cards).toContainEqual(["#/acme/shop/20", "card off"]);
+    // Only a run whose agents work now shows that it does.
+    expect(classed(board(FULL), "spin")).toHaveLength(1);
+  });
+
+  it("shows one repository when asked to, and names a run without a title by its number", () => {
+    expect(columns(FULL, "acme/blog").flatMap(({ cards }) => cards)).toEqual(["acme/blog #12 2 h Feeds Answer 2 questions"]);
+    const { title: _, ...untitled } = issue(GATE);
+    expect(columns(overview({ waiting: [untitled] }))[1]?.cards).toEqual(["acme/shop #7 2 h Issue #7 Read and approve the spec"]);
+  });
+
+  it("says what to do when it is empty", () => {
+    const said = text(board(overview()));
+    expect(said).toContain("Add the wright label to an issue to start a run.");
+    expect(said).toContain("Nothing waits for you here.");
+  });
+});
+
+describe("the list", () => {
+  it("has the same runs in the board's order, each with its way from label to merge drawn and said in words", () => {
+    const rows = all(list(FULL))
+      .filter((tree) => tree.tag === "tr")
+      .slice(1);
+    expect(rows.map((row) => /#\d+/.exec(text(row))?.[0])).toEqual(["#12", "#9", "#14", "#7", "#25", "#38", "#31", "#22", "#20", "#6"]);
+    expect(links(rows[0] ?? "")).toEqual(["#/acme/blog/12"]);
+    const way = (number: number) => {
+      const line = classed(rows.find((row) => text(row).includes(`#${number} `)) ?? "", "way")[0];
+      return [
+        line?.attributes["aria-label"],
+        line?.children.map((step) => (typeof step === "string" ? step : `${step.attributes.class}${text(step)}`)).join(","),
+      ];
+    };
+    expect(way(38)).toEqual(["Stage 5 of 7: Build", "step done,step done,step done,gate done{✓},step here,step,gate{ }"]);
+    expect(way(25)[1]).toBe("step done,step done,step done,gate done{✓},step stuck,step,gate{ }");
+    expect(way(7)).toEqual(["Stage 4 of 7: Your approval", "step done,step done,step done,gate here{ },step,step,gate{ }"]);
+    expect(way(22)[0]).toBe("All 7 stages done");
+    // Cancelled: how far it got is in its history, not in its state.
+    expect(way(20)).toEqual([undefined, undefined]);
+    expect(text(list(FULL, "acme/other"))).toContain("No runs yet");
+  });
+});
+
+describe("the panel of one run", () => {
+  const T = NOW - 5 * HOUR;
+  const TO_BUILD: IssueDetailsView["history"] = [
+    { to: "intake", atMs: T, source: "label", actor: "tara" },
+    { from: "intake", to: "baseline", atMs: T + MINUTE, source: "greenwright" },
+    { from: "baseline", to: "spec-and-plan", atMs: T + 3 * MINUTE, source: "greenwright" },
+    { from: "spec-and-plan", to: "awaiting-spec-approval", atMs: T + 7 * MINUTE, source: "greenwright" },
+    { from: "awaiting-spec-approval", to: "build", atMs: T + 67 * MINUTE, source: "comment", actor: "wanda" },
+  ];
+  const details = (state: IssueView["state"], history: IssueDetailsView["history"], more: Partial<IssueView> = {}): IssueDetailsView => ({
+    ...issue(state, more),
+    history,
+  });
+  /** Each stage: how it stands, and what it says. */
+  const stages = (run: IssueDetailsView) => classed(runPanel(run, NOW), "stage").map((stage) => [stage.attributes.class?.replace("stage ", ""), text(stage)]);
+
+  it("lists the seven stages, how long each took, who let it through, and which one is at work", () => {
+    expect(stages(details(BUILD, TO_BUILD, { working: true, sinceMs: T + 67 * MINUTE }))).toEqual([
+      ["done", "✓ Read the issue label added by tara 1 min"],
+      ["done", "✓ Existing tests 2 min"],
+      ["done", "✓ Spec and plan 4 min"],
+      ["done gate", "{✓} Your approval by wanda 1 h"],
+      ["here", "Build at work 3 h 53 min"],
+      ["todo", "○ Review"],
+      ["todo gate", "{ } Your merge"],
+    ]);
+  });
+
+  it("adds up a stage it came back to, and says when the spec needed no approval, or when what came before is not known", () => {
+    const back: IssueDetailsView["history"] = [
+      { to: "intake", atMs: T, source: "label", actor: "tara" },
+      { from: "intake", to: "baseline", atMs: T + MINUTE, source: "greenwright" },
+      { from: "baseline", to: "spec-and-plan", atMs: T + 3 * MINUTE, source: "greenwright" },
+      { from: "spec-and-plan", to: "build", atMs: T + 7 * MINUTE, source: "greenwright" },
+      { from: "build", to: "review", atMs: T + 17 * MINUTE, source: "greenwright" },
+      { from: "review", to: "build", atMs: T + 20 * MINUTE, source: "greenwright" },
+      { from: "build", to: "review", atMs: T + 25 * MINUTE, source: "greenwright" },
+      { from: "review", to: "awaiting-pr-approval", atMs: T + 30 * MINUTE, source: "greenwright" },
+      { from: "awaiting-pr-approval", to: "merged", atMs: T + 60 * MINUTE, source: "pull-request" },
+    ];
+    expect(stages(details({ kind: "merged" }, back, { pull: 31, finishedAtMs: T + 60 * MINUTE })).slice(3)).toEqual([
+      ["done gate", "{✓} Your approval not asked for"],
+      ["done", "✓ Build 15 min"],
+      ["done", "✓ Review 8 min"],
+      ["done gate", "{✓} Your merge merged on GitHub 30 min"],
+    ]);
+    const restored = stages(details(BUILD, [{ to: "build", atMs: T, source: "restored" }]));
+    expect(restored[0]).toEqual(["done", "✓ Read the issue"]);
+    expect(text(runPanel(details(BUILD, [{ to: "build", atMs: T, source: "restored" }]), NOW))).toContain("What happened before is not known");
+  });
+
+  it("marks the stage a run failed in, without naming it twice", () => {
+    const failed = details({ kind: "failed", from: BUILD, reason: "the budget is spent" }, [
+      ...TO_BUILD,
+      { from: "build", to: "failed", atMs: NOW, source: "greenwright" },
+    ]);
+    expect(stages(failed)[4]?.[0]).toBe("bad");
+    expect(stages(failed)[4]?.[1]).toMatch(/^✗ Build failed 3 h 53 min the budget is spent/);
+  });
+
+  it("opens the stage that needs someone, with why and what to do", () => {
+    const open = (state: IssueView["state"], more: Partial<IssueView> = {}) => {
+      const [body] = classed(runPanel(details(state, TO_BUILD, more), NOW), "body");
+      return { said: text(body ?? ""), links: links(body ?? "") };
+    };
+    const spec = open(GATE);
+    expect(spec.said).toMatch(/3f9c2e1a7b4d.*Nothing is built until you approve.*wright:approve.*wright:revise/);
+    expect(spec.links).toEqual(["https://github.com/acme/shop/issues/7"]);
+    const merge = open(PULL, { pull: 44 });
+    expect(merge.said).toContain("Greenwright never merges");
+    expect(merge.links).toEqual(["https://github.com/acme/shop/pull/44"]);
+    expect(open({ kind: "needs-info", questions: ["Which page?", "Which <b>browser</b>?"] }).said).toMatch(/Which page\? Which <b>browser<\/b>\?/);
+    expect(open({ kind: "failed", from: BUILD, reason: "the budget is spent" }).said).toMatch(/the budget is spent.*wright:retry.*wright:cancel/);
+    expect(open({ kind: "blocked", reason: "2 tests fail" }).said).toMatch(/2 tests fail.*default branch.*wright:retry/);
+  });
+
+  it("says where a cancelled or declined run stopped", () => {
+    const closed: IssueDetailsView["history"] = [
+      { to: "awaiting-pr-approval", atMs: T, source: "restored" },
+      { from: "awaiting-pr-approval", to: "cancelled", atMs: T + MINUTE, source: "pull-request" },
+    ];
+    expect(stages(details({ kind: "cancelled", closedPull: 39 }, closed)).at(-1)).toEqual(["off gate", "{ } Your merge Pull request #39 closed 1 min"]);
+    const declined: IssueDetailsView["history"] = [
+      { to: "intake", atMs: T, source: "label", actor: "tara" },
+      { from: "intake", to: "declined", atMs: T + MINUTE, source: "greenwright" },
+    ];
+    expect(stages(details({ kind: "declined", reason: "A support question." }, declined)).slice(0, 2)).toEqual([
+      ["off", "○ Read the issue Declined 1 min A support question."],
+      ["todo", "○ Existing tests"],
+    ]);
+  });
+
+  it("is headed by the run's title, with its issue and pull request on GitHub, what it cost, and a way back", () => {
+    const panel = runPanel(details(PULL, TO_BUILD, { pull: 44 }), NOW);
+    expect(
+      all(panel)
+        .filter((tree) => tree.tag === "h1")
+        .map((heading) => text(heading)),
+    ).toEqual(["Discount codes"]);
+    expect(text(panel)).toContain("$1.23, 1,234,567 tokens");
+    const back = classed(panel, "close")[0]?.attributes;
+    expect(back).toMatchObject({ href: "#/", "aria-label": "Close" });
+    expect(links(panel)).toEqual(expect.arrayContaining(["https://github.com/acme/shop/issues/7", "https://github.com/acme/shop/pull/44"]));
+    expect(text(problemPanel("Greenwright does not know this issue"))).toContain("Greenwright does not know this issue");
+    expect(classed(problemPanel("x"), "close")).toHaveLength(1);
+  });
+});
+
+describe("around the board", () => {
+  it("says how busy the agents are, what this month cost and how long a run takes, and only what is known", () => {
+    expect(facts(overview()).map((fact) => text(fact))).toEqual(["1 of 2 agents at work", "$12.40 in December", "3 h 20 min to merge", "build-box"]);
+    const early = facts(overview({ agents: { working: 0, max: 2 }, totals: { month: { sinceMs: NOW, tokens: 0, costUsd: 0 }, merged: 0 } }));
+    expect(early.map((fact) => text(fact))).toEqual(["No agent at work", "$0.00 in December", "build-box"]);
+  });
+
+  it("says which repositories are not watched and why, and how to add the first one", () => {
+    expect(notices(overview())).toEqual([]);
+    const repos = [
+      { name: "acme/shop", watching: true },
+      { name: "acme/web", watching: false, problem: "its config is not merged" },
+    ];
+    expect(text(notices(overview({ repos })))).toBe("acme/web is not watched yet: its config is not merged");
+    expect(text(notices(overview({ repos: [] })))).toContain("greenwright repo add <owner/name>");
+  });
+
+  it("says how to get in, and since when the page is out of date", () => {
+    expect(text(tokenPage())).toMatch(/token.*greenwright dashboard/);
+    expect(text(staleNote(NOW))).toMatch(/Greenwright does not answer.*greenwright service status/);
+  });
+});
+
+describe("durations and money", () => {
+  it("are said as a person would, a number and its unit never on two lines", () => {
+    expect([0, 59_000, 4 * MINUTE, HOUR, 200 * MINUTE, 23 * HOUR, 26 * HOUR, 60 * HOUR].map((ms) => text(duration(ms)))).toEqual([
+      "under a minute",
+      "under a minute",
+      "4 min",
+      "1 h",
+      "3 h 20 min",
+      "23 h",
+      "1 day",
+      "2 days",
+    ]);
+    expect(duration(200 * MINUTE)).toBe("3\u00a0h 20\u00a0min");
+    expect([0, 0.002, 0.43, 1234.5].map(money)).toEqual(["$0.00", "less than $0.01", "$0.43", "$1,234.50"]);
+  });
+});
