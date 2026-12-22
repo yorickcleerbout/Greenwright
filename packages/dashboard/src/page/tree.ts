@@ -11,7 +11,9 @@ export interface Attributes {
   readonly title?: string;
   readonly datetime?: string;
   readonly scope?: string;
+  readonly role?: string;
   readonly "aria-label"?: string;
+  readonly "aria-current"?: string;
 }
 
 /** An element: its name, its attributes, and what is in it. A string is text, always. */
