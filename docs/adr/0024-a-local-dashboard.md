@@ -42,7 +42,7 @@ It is Greenwright's first network listener, and its pages show text that strange
 
 ### What it shows
 
-- **A board of every run,** with a column for each part of its way: Plan, Approve, Build, Merge, Done. Approve and Merge wait for a person, and are marked so. A failed or blocked run stays in the column where it stopped, with all of them always shown; Done lists the newest 50.
+- **A board of every run,** with a column for each part of its way: Ready, Plan, Approve, Build, Merge, Done. Ready holds the labelled issues that are not picked up yet, from the newest list of each repository, and those whose turn has not come. While agents work, no poll reads that list; an open page has it read again, at most every 20 seconds. Approve and Merge wait for a person, and are marked so. A failed or blocked run stays in the column where it stopped, with all of them always shown; Done lists the newest 50.
 - **Per run, beside the board:** its seven stages, from reading the issue to the merge, with how long each took, who let it through (a label, a comment command, the dashboard) and its output, live for the one at work; what the stage it is in needs, and what to do about it; tokens and cost; links to the issue and the pull request.
 - **The spec and the plan, at the gate:** read from Greenwright's comment on the issue, and shown only when they hash to the spec that waits. So what a person approves on the page is the text they read there; the buttons wait until it is there. When GitHub does not give it, the page says so and links to the comment. Behind an approval that was given, it can be opened again while the run is built from it.
 - **The same runs as a list,** for one repository or all of them.
@@ -76,7 +76,7 @@ It is Greenwright's first network listener, and its pages show text that strange
 - Greenwright listens on a port for the first time. The threat model gains a trust boundary (B6, browser → dashboard) and three threats: another local user or a web page using the dashboard (T35), strangers' text run as script in it (T36), and an action from the dashboard that does something its operator did not see (T37).
 - The run of an issue ends when its pull request is merged or closed, so `awaiting-pr-approval` no longer stays forever, and the state label goes away on merge as Section 4.1 always said.
 - The store moves to layout 7, with a copy of the store as it was kept as before.
-- F2 has nine parts: this ADR, merge detection, the store, the server, the pages, live output, the actions, the spec on the page, and the docs.
+- F2 had nine parts at first: this ADR, merge detection, the store, the server, the pages, live output, the actions, the spec on the page, and the docs. A tenth followed from the first trial: the Ready column, and an issue on GitHub that follows every step. Merging from the page, the navigation and the Agents tab come next, before 1.4 is released.
 
 ## Alternatives considered
 

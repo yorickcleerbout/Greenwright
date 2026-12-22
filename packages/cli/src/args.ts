@@ -4,6 +4,7 @@ import { isAbsolute, win32 } from "node:path";
 import { parseArgs } from "node:util";
 import { isGitHubLogin, isLabelName, parseRepo, type AppOwner, type RepoRef, type Result } from "@greenwright/github";
 import type { WatchOptions } from "./watch.js";
+import { DEFAULT_LABEL } from "./state-labels.js";
 
 /** What `greenwright init` was asked to do. */
 export interface InitOptions {
@@ -82,7 +83,7 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
       args: [...args],
       options: {
         repo: { type: "string" },
-        label: { type: "string", default: "wright" },
+        label: { type: "string", default: DEFAULT_LABEL },
         interval: { type: "string", default: "60" },
         log: { type: "string" },
       },
@@ -110,7 +111,7 @@ export function parseWatchArgs(args: readonly string[]): Result<WatchCommand> {
  * log, checked and with their defaults.
  */
 function readCommon(values: { label?: string | undefined; interval?: string | undefined; log?: string | undefined }): Result<StartCommand> {
-  const label = values.label ?? "wright";
+  const label = values.label ?? DEFAULT_LABEL;
   if (!isLabelName(label)) {
     return { ok: false, error: `"${label}" cannot be used as a label (at most 50 characters, no commas)` };
   }
@@ -155,7 +156,7 @@ export function parseStartArgs(args: readonly string[]): Result<StartCommand> {
     ({ values } = parseArgs({
       args: [...args],
       options: {
-        label: { type: "string", default: "wright" },
+        label: { type: "string", default: DEFAULT_LABEL },
         interval: { type: "string", default: "60" },
         log: { type: "string" },
       },

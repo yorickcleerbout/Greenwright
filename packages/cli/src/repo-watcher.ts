@@ -81,7 +81,7 @@ import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import type { ProxyHost } from "./proxy-host.js";
 import type { RunSlots } from "./run-slots.js";
-import { GREENWRIGHT_LABELS, STATE_LABELS, actionOfLabel, stateLabel } from "./state-labels.js";
+import { STATE_LABELS, actionOfLabel, greenwrightLabels, stateLabel } from "./state-labels.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
@@ -125,6 +125,9 @@ export interface WatchProcess {
 /** The states in which agents work on an issue: only these need a run slot. */
 const WORKING: ReadonlySet<IssueState["kind"]> = new Set(["intake", "baseline", "spec-and-plan", "build", "review"]);
 
+/** How old the list of labelled issues may get while agents work and someone looks at the dashboard. */
+export const LIST_AGE_MS = 20_000;
+
 /** One repository, watched. */
 export interface RepoWatcher {
   /**
@@ -150,6 +153,12 @@ export interface RepoWatcher {
    * comment and proved by the hash in its state; undefined while it has none.
    */
   readSpec(number: number): Promise<StoreResult<SpecText | undefined>>;
+  /**
+   * The labelled issues that wait to be picked up, oldest first, for the
+   * dashboard. While agents work, no poll reads the list; asking for it here
+   * does, in the background, when the last one is LIST_AGE_MS old.
+   */
+  ready(): readonly { readonly number: number; readonly title: string }[];
   /** Waits `ms` with `sleep`, or until an action makes a poll due. */
   pause(sleep: WatchDeps["sleep"], ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -177,6 +186,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   // through its list for as long as the agents take, which can be hours, and
   // a person acts on the dashboard meanwhile.
   let onList: ReadonlySet<number> | undefined;
+  let newest: readonly LabelledIssue[] = [];
+  let readAtMs = 0;
+  let listing = false;
   let etag: string | undefined;
 
   // What each issue's status comment said when this process last wrote it.
@@ -189,8 +201,10 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   // problem setting one, so it is said once (ADR-0023).
   const labelled = new Map<number, string | undefined>();
   const labelProblems = new Map<number, string>();
-  // Whether the state labels exist in the repository, created at its first update.
+  // Whether the labels exist in the repository, created at its first poll.
   let labelsCreated = false;
+  // The last reason they could not be created, so it is said once.
+  let labelsProblem: string | undefined;
   // What the last action label on each issue did, for its status comment.
   const lastActions = new Map<number, string>();
   // The last problem looking up each issue's pull request, so it is said once.
@@ -203,6 +217,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const atWork = new Map<number, AbortController>();
   // Whether something was asked on the dashboard since the last poll began, and what ends the wait for the next one.
   let acted = false;
+  // The status an action writes right away; settled when there is none.
+  let reporting: Promise<unknown> = Promise.resolve();
   let due = new AbortController();
 
   return {
@@ -225,10 +241,40 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     checkPulls,
     act,
     readSpec,
+    ready() {
+      if (atWork.size > 0 && !listing && Date.now() - readAtMs >= LIST_AGE_MS) {
+        listing = true;
+        void readAhead().finally(() => (listing = false));
+      }
+      return newest.filter(({ number }) => !notes.has(number) && isNew(number)).map(({ number, title }) => ({ number, title }));
+    },
     async pause(sleep, ms, signal) {
       await sleep(ms, AbortSignal.any([signal, due.signal]));
     },
   };
+
+  /** Whether the store knows nothing of the issue yet. */
+  function isNew(number: number): boolean {
+    const stored = store.get({ repo: fullName, number });
+    return stored.ok && stored.value === undefined;
+  }
+
+  /** Keeps the list of labelled issues as it is on GitHub now. */
+  function keepList(issues: readonly LabelledIssue[]): void {
+    onList = new Set(issues.map((issue) => issue.number));
+    newest = issues;
+    readAtMs = Date.now();
+  }
+
+  /** Reads the list while a poll works through its own. One that cannot be read is left to the next poll, which says why. */
+  async function readAhead(): Promise<void> {
+    readAtMs = Date.now();
+    const token = await tokens.get(repo, { issues: "read" });
+    const list = token.ok ? await listLabelledIssues(token.value.token, repo, label, undefined, deps.fetch) : token;
+    if (list.ok && list.value.changed) {
+      keepList(list.value.issues);
+    }
+  }
 
   /** The spec in the issue's state, read back from GitHub; what was read once stands, since its hash names it. */
   async function readSpec(number: number): Promise<StoreResult<SpecText | undefined>> {
@@ -341,6 +387,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       waiting.delete(number);
       // No poll looks at an issue that is off the list, so its end is written apart.
       if (listed !== true) ended.add(number);
+    }
+    // On GitHub now too, unless its own agent is being stopped, which says it
+    // itself. The next poll waits for this, so the two never write at once.
+    if (listed === true && !atWork.has(number)) {
+      const { state: next } = applied.value;
+      if (WORKING.has(next.kind) && slots.inUse() > 0) waiting.add(number);
+      reporting = reporting.then(() => report(key, next)).catch(() => {});
     }
     // Looked at now, though nothing changed on GitHub.
     acted = true;
@@ -656,12 +709,16 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
 
   /** One poll: returns a problem to report, or undefined when all went well. */
   async function poll(): Promise<string | undefined> {
+    await reporting;
     if (acted) {
       acted = false;
       due = new AbortController();
       // The whole list, so that every issue on it is looked at.
       etag = undefined;
       await reportEnded();
+    }
+    if (!labelsCreated) {
+      await createOurLabels();
     }
     const token = await tokens.get(repo, { issues: "read" });
     if (!token.ok) {
@@ -675,7 +732,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return undefined;
     }
 
-    onList = new Set(list.value.issues.map((issue) => issue.number));
+    keepList(list.value.issues);
     const first = current === undefined;
     const changes = compareIssues(current ?? [], list.value.issues);
     if (first) {
@@ -929,19 +986,6 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return true;
     }
     const token = await tokens.get(repo, { issues: "write" });
-    if (token.ok && !labelsCreated) {
-      // At the repository's first update: every state and action label, with its colour
-      // and description. One that exists already is left as it is.
-      const created = await createLabels(token.value.token, repo, GREENWRIGHT_LABELS, deps.fetch);
-      if (created.ok) {
-        labelsCreated = true;
-        if (created.value.created.length > 0) {
-          print(`    created ${created.value.created.length} of Greenwright's labels in ${fullName}`);
-        }
-      } else {
-        sayLabelProblem(key, `! could not create the state labels: ${created.error}`);
-      }
-    }
     const family = STATE_LABELS.map((label) => label.name);
     const set = token.ok ? await setIssueLabel(token.value.token, repo, key.number, { wanted, family }, deps.fetch) : token;
     if (set.ok) {
@@ -951,6 +995,28 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
     sayLabelProblem(key, `! #${key.number}: could not ${wanted === undefined ? "remove its state label" : `set its state label ${wanted}`}: ${set.error}`);
     return false;
+  }
+
+  /**
+   * Creates the repository's labels, with their colours and descriptions,
+   * before anything is read: the one that starts a run has to be there for
+   * someone to add it. One that exists already is left as it is. A refusal
+   * is said once and tried again at the next poll; it holds nothing up.
+   */
+  async function createOurLabels(): Promise<void> {
+    const token = await tokens.get(repo, { issues: "write" });
+    const created = token.ok ? await createLabels(token.value.token, repo, greenwrightLabels(label), deps.fetch) : token;
+    if (!created.ok) {
+      if (labelsProblem !== created.error) {
+        print(`! could not create Greenwright's labels: ${created.error}`);
+        labelsProblem = created.error;
+      }
+      return;
+    }
+    labelsCreated = true;
+    if (created.value.created.length > 0) {
+      print(`Created ${created.value.created.length} of Greenwright's labels in ${fullName}`);
+    }
   }
 
   /** Prints a problem with an issue's state label, unless it is what was said last time for that issue. */
@@ -1051,7 +1117,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     atWork.set(key.number, stop);
     let run;
     try {
-      run = await runUntilIdle(store, key, agents, { ...stepOptions, signal: AbortSignal.any([stop.signal, deps.signal]) });
+      run = await runUntilIdle(store, key, agents, {
+        ...stepOptions,
+        signal: AbortSignal.any([stop.signal, deps.signal]),
+        // GitHub follows every step: one can take an hour. What cannot be
+        // written now is written when the agents are done.
+        onWorking: (state) => report(key, state),
+      });
     } finally {
       atWork.delete(key.number);
     }

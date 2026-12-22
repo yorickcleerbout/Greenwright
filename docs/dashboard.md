@@ -5,7 +5,7 @@ Since 1.4, `greenwright start` serves a dashboard on the machine it runs on. It 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-board-dark.png">
-    <img src="images/dashboard-board-light.png" alt="The board: runs in the columns Plan, Approve, Build, Merge and Done, with the ones that wait for a person outlined">
+    <img src="images/dashboard-board-light.png" alt="The board: runs in the columns Ready, Plan, Approve, Build, Merge and Done, with the ones that wait for a person outlined">
   </picture>
 </p>
 
@@ -34,13 +34,14 @@ Each run is a card, in the column for the part of its way it is in:
 
 | Column | The run |
 |---|---|
+| **Ready** | has not begun: an issue with the `wright` label that Greenwright will pick up, in that order, or one that waits for its turn |
 | **Plan** | reads the issue, runs the existing tests, and writes the spec and plan; an issue with questions for its author waits here |
 | **Approve: you** | waits for someone to approve its spec |
 | **Build** | is built and reviewed |
 | **Merge: you** | has a pull request that is ready for a person to review and merge |
 | **Done** | is over: merged, cancelled or declined; the newest 50 |
 
-A card with an outline waits for a person, and says for what. A failed or blocked run stays in the column where it stopped, in red. A card whose agent is at work shows the last thing it did.
+A card with an outline waits for a person, and says for what. A failed or blocked run stays in the column where it stopped, in red. A card whose agent is at work shows the last thing it did. An issue that is not picked up yet has no run to open: its card opens the issue on GitHub. One labelled while an agent works shows up within half a minute, and one whose label was added by someone who may not start runs does not show at all.
 
 At the top are the agents at work and how many may be at once, what the runs have cost this month, the median time from picked up to merged, and this machine's name. *List* shows the same runs as a table, and the menu beside it narrows both to one repository. A repository that cannot be watched is named above the board, with the reason. The tab's title counts the runs that wait for you.
 
@@ -77,7 +78,7 @@ The output is kept in `~/.greenwright/output`, readable by you alone, so a run t
 - **You approve what you read.** The spec and plan are on the page, above the buttons, read from Greenwright's comment on the issue and checked against the hash of the spec that waits. If the spec changed in the meantime, the approval is refused. After the approval, click *Your approval* to read them again.
 - **It happens at once,** without waiting for the next poll. In one repository, Greenwright still works on one issue at a time: a build you approve while another issue of that repository is at work starts after it.
 - **A cancel stops the agent that is at work,** which a label or a comment cannot: those are read between runs. What the run spent still counts. A pull request that is open already stays open.
-- **The issue's status comment says what was done,** such as "approved from the dashboard on build-box", with this machine's name, and the start of your notes when you asked for changes. In a public repository, everyone can read that.
+- **The issue on GitHub follows at once:** its state label changes, and its status comment says what was done, such as "approved from the dashboard on build-box", with this machine's name, and the start of your notes when you asked for changes. In a public repository, everyone can read that.
 - **An issue that is closed, or has lost its `wright` label, can only be cancelled,** because Greenwright no longer works on it. Open it, or add the label, first.
 
 Answering an issue's questions and merging the pull request stay on GitHub; the page links to both. Greenwright never merges.

@@ -31,7 +31,7 @@ Since 1.4 you follow and steer it all from **a dashboard on your own machine**: 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-board-dark.png">
-    <img src="docs/images/dashboard-board-light.png" alt="Greenwright's dashboard: runs in the columns Plan, Approve, Build, Merge and Done">
+    <img src="docs/images/dashboard-board-light.png" alt="Greenwright's dashboard: runs in the columns Ready, Plan, Approve, Build, Merge and Done">
   </picture>
 </p>
 
@@ -50,17 +50,20 @@ Watching the repositories in ~/.greenwright/config.yml for issues labelled "wrig
 [acme/shop] Watching
 [acme/shop] 1 issue(s) labelled
 [acme/shop] + picked up: #7 Discount codes (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)
+[acme/shop]     status comment posted on #7
+[acme/shop]     status comment updated on #7
 [acme/shop]     #7 baseline: cloned acme/shop at 17d30a9 (npm)
 [acme/shop]     #7 baseline: installing the dependencies
 [acme/shop]     #7 baseline: running the tests: node --test …
 [acme/shop]     #7 baseline: green, 2 test(s)
+[acme/shop]     status comment updated on #7
 [acme/shop]     #7 spec: writing the spec (claude-sonnet-5-5)
 [acme/shop]     #7 spec: 2 acceptance criteria, in 3 turns
 [acme/shop]     #7 spec: planning (claude-sonnet-5-5)
 [acme/shop]     #7 spec: 2 test(s) planned, in 3 turns
 [acme/shop]     #7 spec: spec comment written, spec bace3ca23799
 [acme/shop]     #7: intake → baseline → spec-and-plan → awaiting-spec-approval
-[acme/shop]     status comment posted on #7
+[acme/shop]     status comment updated on #7
 ```
 
 The issue now carries the label `wright:awaiting-spec-approval`, and two comments from Greenwright's App: the spec and plan (acceptance criteria as given-when-then, and one planned test per criterion), and a status comment that says what happens next:
@@ -81,6 +84,7 @@ A maintainer, `wanda`, reads the spec and adds the `wright:approve` label (or re
 
 ```text
 [acme/shop]   #7: wright:approve from wanda carried out [build]
+[acme/shop]     status comment updated on #7
 [acme/shop]     #7 build: cloned acme/shop at 17d30a9, the base of spec bace3ca23799
 [acme/shop]     #7 build: cycle 1 of 2, red: SAVE10 takes 10% off
 [acme/shop]     #7 build: pushed 377da58: test(red): SAVE10 takes 10% off
@@ -94,6 +98,7 @@ A maintainer, `wanda`, reads the spec and adds the `wright:approve` label (or re
 [acme/shop]     #7 build: cycle 2 of 2, refactor: unknown codes are refused
 [acme/shop]     #7 build: pushed 7778a9a: refactor: keep the discounts in one table
 [acme/shop]     #7 build: pull request #31 opened: https://github.com/acme/shop/pull/31
+[acme/shop]     status comment updated on #7
 [acme/shop]     #7 review: correctness: passed
 [acme/shop]     #7 review: tests: passed
 [acme/shop]     #7: build → review → awaiting-pr-approval

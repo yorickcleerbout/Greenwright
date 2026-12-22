@@ -6,7 +6,7 @@ A tiny shop cart with two passing tests, a Greenwright config, and one issue for
 
 1. Create a new repository on GitHub and copy this folder's contents into it, `.greenwright/` included. Commit and push.
 2. Follow the [setup guide](../../docs/setup.md) for that repository. `greenwright repo add` finds the config already there, so no onboarding pull request is needed.
-3. Create the `wright` label, open an issue with the text of [ISSUE.md](ISSUE.md), and add the label.
+3. Open an issue with the text of [ISSUE.md](ISSUE.md), and add the `wright` label to it.
 4. Approve the spec when the status comment asks you to, and review the pull request when it is ready.
 
 ## What is here

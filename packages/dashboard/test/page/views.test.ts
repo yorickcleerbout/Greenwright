@@ -54,6 +54,7 @@ const overview = (more: Partial<Overview> = {}): Overview => ({
   host: "build-box",
   nowMs: NOW,
   repos: [{ name: "acme/shop", watching: true }],
+  ready: [],
   waiting: [],
   running: [],
   stuck: [],
@@ -69,6 +70,10 @@ const columns = (shown: Overview, repo?: string) =>
     .map((column) => ({ heading: text(column.children[0] ?? ""), cards: classed(column, "card").map((card) => text(card)) }));
 
 const FULL = overview({
+  ready: [
+    { repo: "acme/shop", number: 40, title: "Wish <b>list</b>" },
+    { repo: "acme/blog", number: 15, title: "Tags" },
+  ],
   waiting: [
     issue(PULL, { number: 31, title: "Gift cards", pull: 44, sinceMs: NOW - 26 * HOUR }),
     issue(GATE),
@@ -77,6 +82,7 @@ const FULL = overview({
   running: [
     issue(BUILD, { number: 38, title: "Delivery date", working: true, sinceMs: NOW - 16 * MINUTE }),
     issue({ kind: "baseline" }, { number: 14, title: "Dark mode" }),
+    issue({ kind: "intake" }, { number: 39, title: "Refunds" }),
   ],
   stuck: [
     issue({ kind: "blocked", reason: "2 tests fail" }, { number: 9, title: "Links" }),
@@ -92,6 +98,15 @@ const FULL = overview({
 describe("the board", () => {
   it("has a column for each part of the way, the two a person takes marked with the logo's braces, and each run where it is or stopped", () => {
     expect(columns(FULL)).toEqual([
+      {
+        // Picked up, but not begun: #39 waits as the others do.
+        heading: "Ready 3",
+        cards: [
+          "acme/shop #39 2 h Refunds Waits for its turn",
+          "acme/shop #40 Wish <b>list</b> Waits to be picked up",
+          "acme/blog #15 Tags Waits to be picked up",
+        ],
+      },
       {
         heading: "Plan 3",
         cards: [
@@ -116,20 +131,26 @@ describe("the board", () => {
     expect(cards).toContainEqual(["#/acme/shop/25", "card bad"]);
     expect(cards).toContainEqual(["#/acme/shop/22", "card good"]);
     expect(cards).toContainEqual(["#/acme/shop/20", "card off"]);
+    // There is no run to open yet: its issue on GitHub is all there is.
+    expect(cards).toContainEqual(["https://github.com/acme/shop/issues/40", "card"]);
     // Only a run whose agents work now shows that it does.
     expect(classed(board(FULL), "spin")).toHaveLength(1);
   });
 
   it("shows one repository when asked to, and names a run without a title by its number", () => {
-    expect(columns(FULL, "acme/blog").flatMap(({ cards }) => cards)).toEqual(["acme/blog #12 2 h Feeds Answer 2 questions"]);
+    expect(columns(FULL, "acme/blog").flatMap(({ cards }) => cards)).toEqual([
+      "acme/blog #15 Tags Waits to be picked up",
+      "acme/blog #12 2 h Feeds Answer 2 questions",
+    ]);
     const { title: _, ...untitled } = issue(GATE);
-    expect(columns(overview({ waiting: [untitled] }))[1]?.cards).toEqual(["acme/shop #7 2 h Issue #7 Read and approve the spec"]);
+    expect(columns(overview({ waiting: [untitled] }))[2]?.cards).toEqual(["acme/shop #7 2 h Issue #7 Read and approve the spec"]);
   });
 
   it("says what to do when it is empty", () => {
     const said = text(board(overview()));
     expect(said).toContain("Add the wright label to an issue to start a run.");
     expect(said).toContain("Nothing waits for you here.");
+    expect(columns(overview()).map(({ heading }) => heading)[0]).toBe("Ready 0");
   });
 });
 
@@ -146,8 +167,10 @@ describe("the list", () => {
     const rows = all(list(FULL))
       .filter((tree) => tree.tag === "tr")
       .slice(1);
-    expect(rows.map((row) => /#\d+/.exec(text(row))?.[0])).toEqual(["#12", "#9", "#14", "#7", "#25", "#38", "#31", "#22", "#20", "#6"]);
-    expect(links(rows[0] ?? "")).toEqual(["#/acme/blog/12"]);
+    expect(rows.map((row) => /#\d+/.exec(text(row))?.[0])).toEqual(["#39", "#40", "#15", "#12", "#9", "#14", "#7", "#25", "#38", "#31", "#22", "#20", "#6"]);
+    expect(links(rows[1] ?? "")).toEqual(["https://github.com/acme/shop/issues/40"]);
+    expect(text(rows[1] ?? "")).toBe("Wish <b>list</b> acme/shop #40 Waits to be picked up");
+    expect(links(rows[3] ?? "")).toEqual(["#/acme/blog/12"]);
     const way = (number: number) => {
       const line = classed(rows.find((row) => text(row).includes(`#${number} `)) ?? "", "way")[0];
       return [

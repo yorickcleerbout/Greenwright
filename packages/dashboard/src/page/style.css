@@ -191,7 +191,7 @@ header {
 }
 #view.board {
   display: grid;
-  grid-template-columns: repeat(5, minmax(13.75rem, 1fr));
+  grid-template-columns: repeat(6, minmax(12.5rem, 1fr));
   gap: 0.75rem;
 }
 .enter {
@@ -757,7 +757,7 @@ textarea {
     padding: 0.25rem 0.875rem 0.875rem;
   }
   #view.board {
-    grid-template-columns: repeat(5, 84vw);
+    grid-template-columns: repeat(6, 84vw);
     scroll-snap-type: x mandatory;
   }
   .column {

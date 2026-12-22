@@ -25,7 +25,7 @@ Section 4.1 says the opposite of that today: labels mirror the state, they are n
 
 ### State labels
 
-- **Every status update sets the label of the new state and removes the state label set before**, through a token that can write issues, like the status comment. They are created where missing, with fixed colours and descriptions, by `repo add` and at a repository's first update.
+- **Every status update sets the label of the new state and removes the state label set before**, through a token that can write issues, like the status comment. They are created where missing, with fixed colours and descriptions, by `repo add` and at a repository's first poll (from 1.4; before, at its first update). From 1.4 the label that starts a run is created with them, and an update is made before every step, not only once the agents are done.
 - **The states:** `wright:intake`, `wright:needs-info`, `wright:baseline`, `wright:spec`, `wright:awaiting-spec-approval`, `wright:build`, `wright:review`, `wright:awaiting-approval`, `wright:blocked`, `wright:failed`, `wright:declined` and `wright:cancelled`. `wright:baseline` is new to the table in Section 4.1: the baseline check is a state of its own. A merged issue keeps no state label.
 - **State labels are never read as instructions.** A state label added or removed by anyone but Greenwright changes nothing, and the next status update puts the right one back.
 
