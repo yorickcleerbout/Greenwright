@@ -197,6 +197,39 @@ async function takePort(): Promise<{ readonly port: number; readonly release: ()
   return { port: (server.address() as { port: number }).port, release: () => new Promise((resolve) => server.close(() => resolve())) };
 }
 
+/** A model for every agent, so start uses the real ones. */
+const MODELS = `
+models:
+  claude-haiku-5-5:
+    provider: anthropic
+    prices: { input: 0.10, output: 0.50, cache_write: 0.20, cache_read: 0.01 }
+agents:
+  intake: { model: claude-haiku-5-5 }
+  spec_writer: { model: claude-haiku-5-5 }
+  planner: { model: claude-haiku-5-5 }
+  builder: { model: claude-haiku-5-5 }
+  reviewer: { model: claude-haiku-5-5 }
+proxies:
+  image: docker.io/library/node@sha256:${"e".repeat(64)}
+`;
+const env = { ANTHROPIC_API_KEY: "sk-ant-test-only-not-a-real-key-0123456789" };
+
+/** Proxies that run nowhere; `onStop` hears when they are stopped. */
+function fakeProxies(onStop: () => void = () => {}): RunningProxies {
+  const admin: AdminClient = {
+    issue: async () => ({ ok: true, value: "gwr_test-only-token" }),
+    usage: async () => ({ ok: true, value: { tokens: 0, costUsd: 0 } }),
+    revoke: async () => ({ ok: true, value: undefined }),
+  };
+  return {
+    runtime: { command: "podman", platform: process.platform },
+    admin,
+    modelUrl: "http://10.89.0.7:8080",
+    egressEnv: { HTTPS_PROXY: "http://10.89.1.2:3128" },
+    stop: async () => onStop(),
+  };
+}
+
 describe("runStart", () => {
   describe("the dashboard (ADR-0024)", () => {
     it("is served while start runs, to whoever has the token, which is never printed, and ends with start", async () => {
@@ -237,6 +270,40 @@ describe("runStart", () => {
       expect(token).toMatchObject({ ok: true, value: expect.any(String) });
       expect(github.printed.join("\n")).not.toContain(token.ok ? token.value : "");
       await expect(fetch(url)).rejects.toThrow();
+    });
+
+    it("gives what the agents say while they work, which is kept for after a restart", async () => {
+      const { port, release } = await takePort();
+      await release();
+      await writeHostConfig({ repos: ["acme/shop"], port, extra: MODELS });
+      let seen: unknown;
+      const github = fakeGitHub({
+        scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] },
+        onPoll: async (_repo, polls) => {
+          if (polls === 0 || seen !== undefined) return;
+          const token = await readDashboardToken({ home });
+          const answer = await fetch(`http://127.0.0.1:${port}/api/issues/acme/shop/7/output`, {
+            headers: { authorization: `Bearer ${token.ok ? token.value : ""}` },
+          }).catch(() => undefined);
+          seen = (await answer?.json()) ?? "no answer";
+        },
+        until: () => seen !== undefined,
+      });
+      const run = async () => ({ ok: false as const, error: "no container runtime in this test" });
+      expect(await runStart({ ...github.deps, env, run, startProxies: async () => ({ ok: true, value: fakeProxies() }) }, OPTIONS)).toBe(0);
+      expect(seen).toMatchObject({ last: 1, lines: [{ seq: 1, stage: "intake", kind: "note", text: "reading the issue" }] });
+      expect(await readFile(join(home, ".greenwright", "output", "acme_shop_7.jsonl"), "utf8")).toContain("reading the issue");
+    });
+
+    it("goes on without the output when that cannot be kept, and says so", async () => {
+      const { port, release } = await takePort();
+      await release();
+      await writeHostConfig({ repos: ["acme/shop"], port });
+      await writeFile(join(home, ".greenwright", "output"), "in the way");
+      const github = fakeGitHub({ scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] } });
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(github.printed.join("\n")).toMatch(/^! The dashboard shows no output of the runs: cannot keep the output of the runs in .+/m);
+      expect(github.printed).toContain(`✓ The dashboard is on http://127.0.0.1:${port}; greenwright dashboard prints the address to open`);
     });
 
     it("is left out, with the reason, when its port is taken: watching goes on", async () => {
@@ -285,40 +352,12 @@ describe("runStart", () => {
   });
 
   it("runs one pair of proxies for every repository, named for start, and stops them once", async () => {
-    const MODELS = `
-models:
-  claude-haiku-5-5:
-    provider: anthropic
-    prices: { input: 0.10, output: 0.50, cache_write: 0.20, cache_read: 0.01 }
-agents:
-  intake: { model: claude-haiku-5-5 }
-  spec_writer: { model: claude-haiku-5-5 }
-  planner: { model: claude-haiku-5-5 }
-  builder: { model: claude-haiku-5-5 }
-  reviewer: { model: claude-haiku-5-5 }
-proxies:
-  image: docker.io/library/node@sha256:${"e".repeat(64)}
-`;
     await writeHostConfig({ extra: MODELS });
     const requests: ProxiesRequest[] = [];
     let stopped = 0;
-    const admin: AdminClient = {
-      issue: async () => ({ ok: true, value: "gwr_test-only-token" }),
-      usage: async () => ({ ok: true, value: { tokens: 0, costUsd: 0 } }),
-      revoke: async () => ({ ok: true, value: undefined }),
-    };
-    const running: RunningProxies = {
-      runtime: { command: "podman", platform: process.platform },
-      admin,
-      modelUrl: "http://10.89.0.7:8080",
-      egressEnv: { HTTPS_PROXY: "http://10.89.1.2:3128" },
-      stop: async () => {
-        stopped += 1;
-      },
-    };
+    const running = fakeProxies(() => (stopped += 1));
     const github = fakeGitHub({ scripts: { "acme/shop": [{ status: 200, body: [], etag: '"s1"' }], "acme/web": [{ status: 200, body: [], etag: '"w1"' }] } });
 
-    const env = { ANTHROPIC_API_KEY: "sk-ant-test-only-not-a-real-key-0123456789" };
     const startProxies = async (request: ProxiesRequest) => (requests.push(request), { ok: true as const, value: running });
     expect(await runStart({ ...github.deps, env, startProxies }, OPTIONS)).toBe(0);
     expect(requests.map((request) => request.instance)).toEqual(["all"]);
