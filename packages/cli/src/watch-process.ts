@@ -31,6 +31,9 @@ const MAX_BACKOFF_MS = 15 * 60_000;
 /** How often a watcher reads its repository's config again: every this many polls. */
 export const CONFIG_CHECK_POLLS = 5;
 
+/** How often a watcher looks at the pull requests that wait for a maintainer: every this many polls. */
+export const PULL_CHECK_POLLS = 5;
+
 /** The process, opened: what every watcher shares, and how to close it. */
 export interface OpenedProcess {
   readonly shared: Omit<WatchProcess, "deps">;

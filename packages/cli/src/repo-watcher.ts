@@ -122,6 +122,8 @@ export interface RepoWatcher {
   poll(): Promise<string | undefined>;
   /** Reads the repository's config again, and applies it when it changed. */
   reloadConfig(): Promise<void>;
+  /** Ends the runs whose pull request a maintainer merged or closed since the last check. */
+  checkPulls(): Promise<void>;
 }
 
 /** The watcher of `repo`, for issues labelled `label`. Call start before the first poll. */
@@ -177,6 +179,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     },
     poll,
     reloadConfig,
+    checkPulls: async () => {},
   };
 
   /**

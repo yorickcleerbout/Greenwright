@@ -102,6 +102,44 @@ describe("a lost store", () => {
   });
 });
 
+describe("a pull request a maintainer is done with (ADR-0024)", () => {
+  it("ends the run when it is merged, though the merge closed the issue and took it off the list", async () => {
+    const run = await start(goodRun());
+    await approveAndBuild(run);
+    // Nothing happened to it yet: the run goes on waiting.
+    await run.watch(1);
+    expect(run.status()).toMatch(/^### Greenwright: Waiting for pull request approval/);
+
+    run.github.mergePull(31);
+    expect(await run.watch(1)).toBe(0);
+    expect(run.printed).toContain("  #7: pull request #31 was merged [merged]");
+    expect(run.status()).toMatch(/^### Greenwright: Merged/);
+    expect(run.status()).toContain("AI models used for this issue so far:");
+    // The state label is gone; the trigger label is the maintainers' own.
+    expect(run.github.labelsOf(7)).toEqual(["wright"]);
+
+    // Over is over: the next start says and writes nothing more about it.
+    const said = run.printed.length;
+    await run.watch(1);
+    expect(run.printed.slice(said).filter((line) => line.includes("#7"))).toEqual([]);
+    expect(run.github.refused).toEqual([]);
+    expect(run.github.unknown).toEqual([]);
+  });
+
+  it("cancels the run when it is closed without merging, and says which pull request that was", async () => {
+    const run = await start(goodRun());
+    await approveAndBuild(run);
+    run.github.closePull(31);
+    expect(await run.watch(1)).toBe(0);
+
+    expect(run.printed).toContain("  #7: pull request #31 was closed without merging [cancelled]");
+    expect(run.status()).toMatch(/^### Greenwright: Cancelled/);
+    expect(run.status()).toContain("Pull request #31 was closed without merging, so this run was cancelled.");
+    expect(run.github.labelsOf(7)).toEqual(["wright", "wright:cancelled"]);
+    expect(run.github.unknown).toEqual([]);
+  });
+});
+
 /** Polls 1 and 2: picked up and walked to the gate, then approved by a maintainer. */
 async function approveAndBuild(run: Replay): Promise<void> {
   run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);

@@ -10,6 +10,7 @@ import type { AdminClient, Grant } from "@greenwright/proxy";
 import { describeRuntime, hostPathFrom, type ProcessOutcome, type RunProcess } from "@greenwright/sandbox";
 import { proxyInstance, type ProxiesRequest, type RunningProxies } from "../src/proxies.js";
 import { CONFIG_CHECK_POLLS, runWatch, type WatchDeps } from "../src/watch.js";
+import { PULL_CHECK_POLLS } from "../src/watch-process.js";
 
 /** A fresh RSA key for this test run, in memory. */
 const { privateKey: PRIVATE_KEY } = generateKeyPairSync("rsa", {
@@ -84,6 +85,8 @@ type Answer = {
   newComments?: Record<number, { author: string; body: string }[]>;
   /** The repository's .greenwright/config.yml from this poll on, as if a pull request changing it was merged. */
   repoConfig?: string | null;
+  /** The issue's pull request, #31, from this poll on: a merge or a close, or a status GitHub fails with. */
+  pull?: "open" | "merged" | "closed" | number;
   /** What people do on GitHub before this poll, in order: comment, or add a label. After newComments. */
   actions?: ({ number: number; comment: { author: string; body: string } } | { number: number; label: string; by: string })[];
 };
@@ -123,6 +126,9 @@ function fakeWorld(script: Answer[], world: World = {}) {
   const sleeps: number[] = [];
   const ifNoneMatch: (string | null)[] = [];
   const writes: { method: string; url: string; body: string }[] = [];
+  /** How often the pull request was looked up, and how it stands. */
+  const lookups: string[] = [];
+  let pull: NonNullable<Answer["pull"]> = "open";
   const reactions: { commentId: number; content: string }[] = [];
   const comments: Record<number, FakeComment[]> = structuredClone(world.comments ?? {});
   const issueLabels: Record<number, string[]> = structuredClone(world.labels ?? {});
@@ -208,6 +214,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
           return reply(304, null);
         }
         if (answer.repoConfig !== undefined) world.repoConfig = answer.repoConfig;
+        if (answer.pull !== undefined) pull = answer.pull;
         for (const [number, written] of Object.entries(answer.newComments ?? {})) {
           for (const { author, body } of written) {
             addComment(Number(number), author, body);
@@ -218,6 +225,20 @@ function fakeWorld(script: Answer[], world: World = {}) {
           else addLabel(action.number, action.label, action.by);
         }
         return reply(answer.status, answer.body, answer.etag === undefined ? {} : { etag: answer.etag });
+      }
+
+      if (url.startsWith(`${base}/repos/acme/shop/pulls?`) && method === "GET") {
+        if (bearer !== READ_TOKEN) return reply(403, { message: "Resource not accessible by integration" });
+        lookups.push(url);
+        if (typeof pull === "number") return reply(pull, { message: "Server Error" });
+        return reply(200, [
+          {
+            number: 31,
+            html_url: "https://github.com/acme/shop/pull/31",
+            state: pull === "open" ? "open" : "closed",
+            merged_at: pull === "merged" ? "2026-12-22T09:00:00Z" : null,
+          },
+        ]);
       }
 
       const single = /^https:\/\/api\.github\.com\/repos\/acme\/shop\/issues\/(\d+)$/.exec(url);
@@ -309,7 +330,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
       return reply(404, { message: "Not Found" });
     },
   };
-  return { deps, printed, sleeps, ifNoneMatch, writes, reactions, comments, issueLabels, created, labelEvents };
+  return { deps, printed, sleeps, ifNoneMatch, writes, lookups, reactions, comments, issueLabels, created, labelEvents };
 }
 
 describe("runWatch", () => {
@@ -580,6 +601,63 @@ describe("runWatch", () => {
       expect(world.printed.filter((line) => line.startsWith("! The repository's config"))).toEqual([
         expect.stringMatching(/^! The repository's config changed, but cannot be used: .*budgets\.max_tokens_per_issue.*; watch keeps the config it has$/),
       ]);
+    });
+  });
+
+  describe("pull requests that wait for a maintainer (ADR-0024)", () => {
+    const quiet = (count: number): Answer[] => Array.from({ length: count }, () => ({ status: 304, body: null }));
+    /** The first poll takes #7 all the way to its pull request: no spec approval is asked. */
+    const built: Answer = { status: 200, body: [issue(7)], etag: '"e1"' };
+    const NO_GATE = "version: 1\ngates:\n  spec_approval: false\n";
+    const merged = "  #7: pull request #31 was merged [merged]";
+    beforeEach(async () => {
+      await writeHostConfig({ specApproval: false });
+    });
+
+    it("looks at them after the first poll and every fifth one from then on, and asks nothing while none waits", async () => {
+      expect(PULL_CHECK_POLLS).toBe(5);
+      const none = fakeWorld([{ status: 200, body: [], etag: '"e0"' }, ...quiet(6)], { repoConfig: NO_GATE });
+      await runWatch(none.deps, OPTIONS);
+      expect(none.lookups).toEqual([]);
+
+      const early = fakeWorld([built, { ...quiet(1)[0]!, pull: "merged" }, ...quiet(3)], { repoConfig: NO_GATE });
+      await runWatch(early.deps, OPTIONS);
+      expect(early.lookups).toHaveLength(1);
+      expect(early.printed).not.toContain(merged);
+
+      const late = fakeWorld([...quiet(5), { status: 304, body: null, pull: "merged" }], { repoConfig: NO_GATE });
+      await runWatch(late.deps, OPTIONS);
+      expect(late.printed).toContain(merged);
+    });
+
+    it("says once when it cannot look one up, leaves the run waiting, and finds the merge when GitHub answers again", async () => {
+      const world = fakeWorld([{ ...built, pull: 500 }, ...quiet(10), { status: 304, body: null, pull: "merged" }, ...quiet(4)], { repoConfig: NO_GATE });
+      await runWatch(world.deps, OPTIONS);
+      expect(world.printed.filter((line) => line.includes("cannot tell whether its pull request"))).toEqual([
+        "! #7: cannot tell whether its pull request was merged: GitHub answered the pull request lookup with HTTP 500",
+      ]);
+      expect(world.printed.filter((line) => line === merged)).toHaveLength(1);
+    });
+
+    it("writes the end of the run on the issue at the next check when GitHub did not take it at once, though the issue is off the list", async () => {
+      const world = fakeWorld([built, { status: 200, body: [], etag: '"e2"', pull: "merged" }, ...quiet(9)], { repoConfig: NO_GATE });
+      const realFetch = world.deps.fetch;
+      let failures = 0;
+      const deps: WatchDeps = {
+        ...world.deps,
+        fetch: async (input, init) => {
+          if (failures === 0 && init?.method === "PATCH" && world.printed.includes(merged)) {
+            failures += 1;
+            return new Response(JSON.stringify({ message: "Forbidden" }), { status: 403 });
+          }
+          return realFetch(input, init);
+        },
+      };
+      await runWatch(deps, OPTIONS);
+      expect(world.writes.at(-1)?.body).toContain("### Greenwright: Merged");
+      expect(world.writes.filter((write) => write.body.includes("### Greenwright: Merged"))).toHaveLength(1);
+      expect(failures).toBe(1);
+      expect(world.issueLabels[7]).toEqual(["wright"]);
     });
   });
 

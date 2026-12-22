@@ -49,6 +49,8 @@ export interface Pull {
   readonly base: string;
   title: string;
   body: string;
+  state: "open" | "closed";
+  merged_at: string | null;
   readonly reviews: { readonly commit_id: string; readonly body: string; readonly comments: readonly unknown[] }[];
 }
 export interface CheckRun {
@@ -83,6 +85,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   const tokens = new Map<string, Permissions>();
   const issues = new Map<number, FakeIssue>();
   const pulls: Pull[] = [];
+  /** The issues that are closed: GitHub no longer lists them as open. */
+  const closedIssues = new Set<number>();
   const checkRuns: CheckRun[] = [];
   /** The repository's labels, by name, and each issue's labels. */
   const repoLabels = new Map<string, { color: string; description: string }>();
@@ -216,7 +220,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       }
       for (const write of beforePolls[polls] ?? []) write();
       polls += 1;
-      const listed = [...issues.values()].map((issue) => ({
+      const open = [...issues.values()].filter((issue) => !closedIssues.has(issue.number));
+      const listed = open.map((issue) => ({
         number: issue.number,
         title: issue.title,
         html_url: `https://github.com/acme/shop/issues/${issue.number}`,
@@ -406,7 +411,15 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         const head = (url.searchParams.get("head") ?? "").replace(/^acme:/, "");
         return reply(
           200,
-          pulls.filter((pull) => pull.head === head).map((pull) => ({ number: pull.number, html_url: `https://github.com/acme/shop/pull/${pull.number}` })),
+          pulls
+            .filter((pull) => pull.head === head && (url.searchParams.get("state") === "all" || pull.state === "open"))
+            .map((pull) => ({
+              number: pull.number,
+              html_url: `https://github.com/acme/shop/pull/${pull.number}`,
+              state: pull.state,
+              merged_at: pull.merged_at,
+            }))
+            .reverse(),
         );
       }
       if (method === "POST") {
@@ -419,7 +432,16 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         if (at === undefined) return refuse(422, "Validation Failed: head does not exist");
         if (between(refs.get(String(body?.base)) ?? "", at)?.length === 0)
           return refuse(422, `Validation Failed: No commits between ${String(body?.base)} and ${head}`);
-        const pull: Pull = { number: 30 + pulls.length + 1, head, base: String(body?.base), title: String(body?.title), body: String(body?.body), reviews: [] };
+        const pull: Pull = {
+          number: 30 + pulls.length + 1,
+          head,
+          base: String(body?.base),
+          title: String(body?.title),
+          body: String(body?.body),
+          state: "open",
+          merged_at: null,
+          reviews: [],
+        };
         pulls.push(pull);
         return reply(201, { number: pull.number, html_url: `https://github.com/acme/shop/pull/${pull.number}` });
       }
@@ -528,6 +550,20 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         ]);
         issueLabels.set(number, [...(issueLabels.get(number) ?? ["wright"]), name]);
       });
+    },
+    /** A maintainer merges pull request `number`: as on GitHub, that closes the issues its body says it closes. */
+    mergePull(number: number): void {
+      const pull = pulls.find((one) => one.number === number);
+      if (pull === undefined) throw new Error(`there is no pull request #${number}`);
+      pull.state = "closed";
+      pull.merged_at = new Date().toISOString();
+      for (const closes of pull.body.matchAll(/Closes #(\d+)/g)) closedIssues.add(Number(closes[1]));
+    },
+    /** A maintainer closes pull request `number` without merging it: its issue stays open. */
+    closePull(number: number): void {
+      const pull = pulls.find((one) => one.number === number);
+      if (pull === undefined) throw new Error(`there is no pull request #${number}`);
+      pull.state = "closed";
     },
     /** Lets watch poll `count` more times, then stops it: the signal to give it. */
     pollTimes(count: number): AbortSignal {
