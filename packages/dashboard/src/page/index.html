@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Greenwright</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#/">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+          <path class="brace" d="M20 12 C12 12 12 18 12 24 C12 29 8 32 6 32 C8 32 12 35 12 40 C12 46 12 52 20 52" />
+          <path class="brace" d="M44 12 C52 12 52 18 52 24 C52 29 56 32 58 32 C56 32 52 35 52 40 C52 46 52 52 44 52" />
+          <path class="check" d="M23 33 L29.5 39.5 L41 26" />
+        </svg>
+        <span><span class="green">Green</span>wright</span>
+      </a>
+      <div class="views" role="group" aria-label="View">
+        <button id="as-board" type="button" aria-pressed="true">Board</button>
+        <button id="as-list" type="button" aria-pressed="false">List</button>
+      </div>
+      <select id="repo" aria-label="Repository"></select>
+      <div id="facts"></div>
+      <button id="theme" type="button" aria-label="Switch between light and dark" title="Light or dark">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="8" />
+          <path d="M12 4a8 8 0 0 1 0 16z" />
+        </svg>
+      </button>
+    </header>
+    <div id="notice" role="status"></div>
+    <main id="view" class="board"></main>
+    <aside id="run" aria-label="Run" tabindex="-1" data-open="false" inert></aside>
+    <div id="shade"></div>
+    <noscript>The dashboard needs JavaScript, which it loads from this machine only.</noscript>
+  </body>
+</html>
