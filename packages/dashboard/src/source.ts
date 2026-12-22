@@ -71,7 +71,7 @@ export interface DashboardSourceOptions {
 export type IssueDetailsView = IssueView & { readonly history: readonly StateChange[] };
 
 /** Where each state belongs on the overview; the type makes the compiler check none is missing. */
-const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "recent">> = {
+const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "stuck" | "recent">> = {
   "needs-info": "waiting",
   "awaiting-spec-approval": "waiting",
   "awaiting-pr-approval": "waiting",
@@ -80,8 +80,8 @@ const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "recent
   "spec-and-plan": "running",
   build: "running",
   review: "running",
-  blocked: "recent",
-  failed: "recent",
+  blocked: "stuck",
+  failed: "stuck",
   merged: "recent",
   declined: "recent",
   cancelled: "recent",
@@ -122,7 +122,7 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
         return month;
       }
       const names = listed();
-      const at = (place: "waiting" | "running" | "recent") => issues.value.filter((issue) => PLACE[issue.state.kind] === place);
+      const at = (place: "waiting" | "running" | "stuck" | "recent") => issues.value.filter((issue) => PLACE[issue.state.kind] === place);
       // What a person could act on only counts while its repository is
       // served here; what happened, happened.
       const here = (issue: StoredIssue) => names.has(issue.repo);
@@ -146,8 +146,8 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
             .sort((a, b) => oldestFirst(b, a))
             .slice(0, RECENT),
         ),
-        stuck: [],
-        agents: { working: 0, max: 0 },
+        stuck: show(at("stuck").filter(here).sort(oldestFirst)),
+        agents: options.agents(),
         totals: { month: { sinceMs, ...month.value }, merged: times.length, ...(median === undefined ? {} : { medianTimeToMergeMs: median }) },
       };
       return { ok: true, value: overview };
