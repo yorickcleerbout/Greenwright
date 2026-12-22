@@ -25,6 +25,7 @@ import {
   type IssueKey,
   type IssueState,
   type RunAction,
+  type SpecText,
   type StepOptions,
   type Store,
   type StoreResult,
@@ -142,6 +143,11 @@ export interface RepoWatcher {
    * issue's new state, or why nothing was done.
    */
   act(number: number, action: RunAction, host: string): StoreResult<IssueState>;
+  /**
+   * The spec and plan the issue waits on or is built from, read from its spec
+   * comment and proved by the hash in its state; undefined while it has none.
+   */
+  readSpec(number: number): Promise<StoreResult<SpecText | undefined>>;
   /** Waits `ms` with `sleep`, or until an action makes a poll due. */
   pause(sleep: WatchDeps["sleep"], ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -210,6 +216,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     reloadConfig,
     checkPulls,
     act,
+    readSpec: async () => ({ ok: true, value: undefined }),
     async pause(sleep, ms, signal) {
       await sleep(ms, AbortSignal.any([signal, due.signal]));
     },

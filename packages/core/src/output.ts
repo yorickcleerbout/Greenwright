@@ -26,6 +26,14 @@ export interface KeptOutputLine extends OutputLine {
   readonly stage: OutputStage;
 }
 
+/** A spec and its plan as they were posted for approval, proved by their hash (ADR-0005). */
+export interface SpecText {
+  readonly specHash: string;
+  /** SPEC.md and PLAN.md, as Markdown. */
+  readonly spec: string;
+  readonly plan: string;
+}
+
 /** An issue's output from some line on, and the place of its last line (0 when there is none). */
 export interface OutputPart {
   readonly lines: readonly KeptOutputLine[];
