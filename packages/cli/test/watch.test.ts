@@ -529,9 +529,12 @@ describe("runWatch", () => {
       );
 
       expect(await runWatch(world.deps, OPTIONS)).toBe(0);
-      expect(world.printed.filter((line) => line.includes("state label"))).toEqual([
-        "! #7: could not set its state label wright:awaiting-spec-approval: GitHub refused to add the label wright:awaiting-spec-approval to acme/shop#7 (HTTP 403)",
-      ]);
+      expect(world.printed.filter((line) => line.includes("state label"))).toEqual(
+        // Once for each state it went through, not again at the next polls.
+        ["wright:intake", "wright:baseline", "wright:spec", "wright:awaiting-spec-approval"].map(
+          (label) => `! #7: could not set its state label ${label}: GitHub refused to add the label ${label} to acme/shop#7 (HTTP 403)`,
+        ),
+      );
       expect(world.printed).toContain("    status comment posted on #7");
       expect(world.printed.some((line) => line.startsWith("✗"))).toBe(false);
     });
@@ -728,9 +731,10 @@ describe("runWatch", () => {
       const world = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
 
       await runWatch(world.deps, OPTIONS);
-      expect(world.writes).toHaveLength(1);
-      expect(world.writes[0]?.method).toBe("POST");
-      expect(world.writes[0]?.body).toMatch(
+      // Posted when it is picked up, then the same comment follows every step.
+      expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH", "PATCH", "PATCH"]);
+      expect(world.writes[0]?.body).toContain("### Greenwright: Picked up\n");
+      expect(world.writes.at(-1)?.body).toMatch(
         // The record (ADR-0007) sits out of sight, right before the marker.
         /^### Greenwright: Waiting for spec approval\n\n.+\n\n<!-- greenwright:record [A-Za-z0-9_-]+ -->\n<!-- greenwright:v1 run=[0-9a-f]{8} issue=7 step=status -->$/s,
       );
@@ -757,7 +761,7 @@ describe("runWatch", () => {
       const deps: WatchDeps = {
         ...world.deps,
         fetch: async (input, init) => {
-          if (failOnce && (init?.method ?? "GET") === "POST" && String(input).endsWith("/issues/7/comments")) {
+          if (failOnce && String(init?.body).includes("### Greenwright: Waiting for spec approval")) {
             failOnce = false;
             return new Response(JSON.stringify({ message: "Server Error" }), { status: 500 });
           }
@@ -767,7 +771,8 @@ describe("runWatch", () => {
 
       await runWatch(deps, OPTIONS);
       expect(world.ifNoneMatch.slice(0, 2)).toEqual([null, null]);
-      expect(world.writes.map((write) => write.method)).toEqual(["POST"]);
+      expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH", "PATCH", "PATCH"]);
+      expect(world.writes.at(-1)?.body).toContain("### Greenwright: Waiting for spec approval");
     });
   });
 
@@ -899,7 +904,8 @@ describe("runWatch", () => {
 
       await runWatch(world.deps, OPTIONS);
       expect(world.reactions).toEqual([{ commentId: 1002, content: "+1" }]);
-      expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH"]);
+      // The four of its way to the gate, then the refresh.
+      expect(world.writes.map((write) => write.method)).toEqual(["POST", "PATCH", "PATCH", "PATCH", "PATCH"]);
     });
   });
 

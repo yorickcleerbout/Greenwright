@@ -29,6 +29,12 @@ export interface StepOptions {
   readonly runs?: { readonly broker: RunBroker; readonly limits: IssueLimits };
   /** Aborted when the agent must stop: the issue's run is cancelled, or this process is stopping. */
   readonly signal?: AbortSignal;
+  /**
+   * Told each state an agent is about to work in, and awaited before it
+   * does: to show it on GitHub, where a step can take an hour. One that
+   * fails holds nothing up.
+   */
+  readonly onWorking?: (state: IssueState) => Promise<unknown>;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { createStubAgents, openStore, runStep, runUntilIdle, type RunBroker, type RunBudget, type Store, type Usage } from "../src/index.js";
+import { createStubAgents, openStore, runStep, runUntilIdle, type IssueState, type RunBroker, type RunBudget, type Store, type Usage } from "../src/index.js";
 
 const SHOP_7 = { repo: "acme/shop", number: 7 };
 const OPTIONS = { holder: "test-host:1:abcd", specApproval: true };
@@ -250,6 +250,35 @@ describe("a run cancelled while its agent works (ADR-0024)", () => {
       expect(store.history(SHOP_7)).toMatchObject({ ok: true, value: [{ to: "intake" }, { from: "intake", to: "cancelled", source: "dashboard" }] });
       store.close();
     }
+  });
+});
+
+describe("who follows a run", () => {
+  it("is told each state before its agent works in it, once, and holds nothing up by failing", async () => {
+    const store = await storeWith();
+    const order: string[] = [];
+    const { agents } = recordingAgents({
+      intake: async () => (order.push("intake works"), "actionable"),
+      baseline: async () => {
+        const held = store.get(SHOP_7);
+        order.push(`baseline works, held by ${held.ok ? held.value?.lease?.holder : held.error}`);
+        return { green: true };
+      },
+    });
+    const onWorking = async (state: IssueState) => {
+      order.push(state.kind);
+      // As writing the status does: the agent has the issue all the same.
+      store.acquire(SHOP_7, OPTIONS.holder, 60_000);
+      store.release(SHOP_7, OPTIONS.holder);
+      throw new Error("GitHub does not answer");
+    };
+    expect(await runUntilIdle(store, SHOP_7, agents, { ...OPTIONS, onWorking })).toMatchObject({
+      ok: true,
+      value: { state: { kind: "awaiting-spec-approval" } },
+    });
+    // Not told of the gate: no agent works there.
+    expect(order).toEqual(["intake", "intake works", "baseline", `baseline works, held by ${OPTIONS.holder}`, "spec-and-plan"]);
+    store.close();
   });
 });
 

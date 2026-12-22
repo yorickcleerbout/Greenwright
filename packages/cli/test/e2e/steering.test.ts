@@ -29,6 +29,41 @@ const hashOf = async (run: Replay): Promise<string> => {
   return state !== undefined && "specHash" in state ? state.specHash : "";
 };
 
+describe("what GitHub shows while the agents work", () => {
+  it("is where the run is now, at every step: its label and its status comment, not only once the agents are done", async () => {
+    const seen: string[] = [];
+    let other = false;
+    let meanwhile = "";
+    const { run, watcher, act } = await start(goodRun(), (machine) => async (command, args, options) => {
+      const agent = /--name greenwright-(intake|spec-writer|builder|reviewer)-/.exec(args.join(" "))?.[1];
+      const now = `${agent}: ${run.github
+        .labelsOf(7)
+        .filter((name) => name !== "wright")
+        .join(" ")}, ${/^### Greenwright: (.*)$/m.exec(run.status() ?? "")?.[1]}`;
+      if (agent !== undefined && !other && seen.at(-1) !== now) seen.push(now);
+      if (agent === undefined || !other) return machine(command, args, options);
+      // The other issue's agent is at work for as long as it takes to see the approval on GitHub.
+      act({ kind: "approve", specHash: await hashOf(run) });
+      await expect.poll(() => run.github.labelsOf(7), { timeout: 3_000 }).toEqual(["wright", "wright:build"]);
+      meanwhile = run.status() ?? "";
+      return { ok: false, error: "no containers today" };
+    });
+    await watcher.poll();
+    expect(seen).toEqual(["intake: wright:intake, Picked up", "spec-writer: wright:spec, Writing the spec"]);
+
+    run.github.openIssue({ number: 8, title: "Other", body: "", author: "dana", labelledBy: "tara" });
+    other = true;
+    await watcher.poll();
+    expect(meanwhile).toContain("Waiting for its turn");
+    expect(meanwhile).toContain("Last action: approved from the dashboard on build-box.");
+
+    other = false;
+    await watcher.poll();
+    expect(seen.slice(2)).toEqual(["builder: wright:build, Building", "reviewer: wright:review, Reviewing"]);
+    expect(run.github.labelsOf(7)).toEqual(["wright", "wright:awaiting-approval"]);
+  });
+});
+
 describe("Ctrl+C while an agent works", () => {
   it("stops the agent, starts no other, and leaves the run where it is, so that the next start goes on from there", async () => {
     const run = await replay({ ...goodRun(), "spec-writer": [answers(SPEC), answers(SPEC)] });
