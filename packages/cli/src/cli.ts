@@ -8,6 +8,7 @@ import { runCheck } from "./check.js";
 import { findOnPath, runService } from "./service.js";
 import { runStart } from "./start.js";
 import { runWatch, type WatchDeps } from "./watch.js";
+import { runDashboard } from "./dashboard.js";
 import { runDoctor } from "./doctor.js";
 import { runRepoAdd } from "./repo-add.js";
 import { runRepoRemove } from "./repo-remove.js";
@@ -50,6 +51,7 @@ const USAGE = [
   "        [--log <file>]                          also append every line, with its time, to a file",
   "  greenwright watch --repo <owner/name>         the same, for one repository",
   "        [--label <name>] [--interval <seconds>] [--log <file>]",
+  "  greenwright dashboard                         print the address of the dashboard start serves",
   "  greenwright doctor                            check the whole setup on this machine",
   "  greenwright service install [--dry-run]       run greenwright start as a service of this system",
   "        [--label <name>] [--interval <seconds>]   (passed on to start)",
@@ -113,6 +115,15 @@ export async function runCli(args: readonly string[], given: CliDeps): Promise<n
       return 2;
     }
     return runDoctor(deps);
+  }
+
+  if (command === "dashboard") {
+    if (rest.length > 0) {
+      deps.print("✗ greenwright dashboard takes no arguments");
+      deps.print(USAGE);
+      return 2;
+    }
+    return runDashboard({ home: deps.home, print: deps.print });
   }
 
   if (command === "repo") {
