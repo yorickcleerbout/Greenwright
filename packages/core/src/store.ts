@@ -191,7 +191,21 @@ const MIGRATIONS: readonly string[] = [
    ALTER TABLE issues ADD COLUMN picked_up_at INTEGER;
    ALTER TABLE issues ADD COLUMN finished_at INTEGER;
    UPDATE issues SET finished_at = updated_at
-     WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IN ('merged', 'declined', 'cancelled');`,
+     WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IN ('merged', 'declined', 'cancelled');
+   CREATE TABLE changes (
+     id         INTEGER PRIMARY KEY,
+     repo       TEXT    NOT NULL,
+     number     INTEGER NOT NULL,
+     from_state TEXT,
+     to_state   TEXT    NOT NULL,
+     at         INTEGER NOT NULL,
+     source     TEXT    NOT NULL,
+     actor      TEXT
+   ) STRICT;
+   CREATE INDEX changes_of_issue ON changes (repo, number);
+   INSERT INTO changes (repo, number, to_state, at, source)
+     SELECT repo, number, json_extract(state, '$.kind'), updated_at, 'restored' FROM issues
+     WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IS NOT NULL;`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -215,6 +229,33 @@ const IssueRow = z.object({
   pull: z.number().nullable(),
   picked_up_at: z.number().nullable(),
   finished_at: z.number().nullable(),
+});
+
+/** Every kind of state, for reading a change back; the type makes the compiler check none is missing. */
+const KINDS: Readonly<Record<IssueState["kind"], true>> = {
+  intake: true,
+  "needs-info": true,
+  declined: true,
+  baseline: true,
+  blocked: true,
+  "spec-and-plan": true,
+  "awaiting-spec-approval": true,
+  build: true,
+  review: true,
+  "awaiting-pr-approval": true,
+  merged: true,
+  failed: true,
+  cancelled: true,
+};
+const Kind = z.enum(Object.keys(KINDS) as [IssueState["kind"], ...IssueState["kind"][]]);
+
+/** One row of the changes table. */
+const ChangeRow = z.object({
+  from_state: Kind.nullable(),
+  to_state: Kind,
+  at: z.number(),
+  source: z.enum(["greenwright", "label", "comment", "pull-request", "restored"]),
+  actor: z.string().nullable(),
 });
 
 /** A record from GitHub, checked before it becomes a row. */
@@ -353,6 +394,8 @@ function createStore(db: DatabaseSync, now: () => number): Store {
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLabelCursor = db.prepare("UPDATE issues SET labels_after_id = ?, labels_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
+  const insertChange = db.prepare("INSERT INTO changes (repo, number, from_state, to_state, at, source, actor) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const selectChanges = db.prepare("SELECT from_state, to_state, at, source, actor FROM changes WHERE repo = ? AND number = ? ORDER BY id");
   // COALESCE: what is not given (null) stays as it was.
   const setShown = db.prepare("UPDATE issues SET title = COALESCE(?, title), pull = COALESCE(?, pull) WHERE repo = ? AND number = ?");
   const setUsage = db.prepare("UPDATE issues SET used_tokens = ?, used_micro_usd = ? WHERE repo = ? AND number = ?");
@@ -392,6 +435,11 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     };
   };
 
+  /** Adds a change to the issue's history, in the transaction that makes it. */
+  const saveChange = (key: Key, from: IssueState | undefined, to: IssueState, atMs: number, cause: ChangeCause): void => {
+    insertChange.run(key.repo, key.number, from?.kind ?? null, to.kind, atMs, cause.source, cause.actor ?? null);
+  };
+
   /** Gives `holder` the issue until `ttlMs` from now. */
   const saveLease = (key: Key, holder: string, ttlMs: number): StoreResult<Lease> => {
     const expiresAtMs = now() + ttlMs;
@@ -429,18 +477,21 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    track(raw) {
+    track(raw, cause = { source: "greenwright" }) {
       const key = normaliseKey(raw);
       if (!key.ok) {
         return key;
       }
-      return guarded(() => {
+      return transaction(db, () => {
         const trackedAt = now();
         const since = new Date(trackedAt).toISOString();
-        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since, trackedAt);
+        const added = insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since, trackedAt);
         const stored = read(key.value);
         if (!stored.ok) {
           return stored;
+        }
+        if (added.changes > 0 && stored.value !== undefined) {
+          saveChange(key.value, undefined, stored.value.state, trackedAt, cause);
         }
         return stored.value === undefined ? fail("lost the issue it had just tracked") : { ok: true, value: stored.value };
       });
@@ -457,14 +508,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         return fail(`the record of ${key.value.repo}#${key.value.number} is not one Greenwright wrote`);
       }
       const { state, commentCursor, usage } = checked.data;
-      return guarded(() => {
+      return transaction(db, () => {
         // Rounded, not up: the record holds the total as the store counted it.
         const micro = Math.round(usage.costUsd * MICRO);
         const restoredAt = now();
         // A record written before 1.3 has no label cursor: label events start
         // at the restore, so no label added before is taken as an action.
         const labels = checked.data.labelCursor ?? { afterId: 0, since: new Date(restoredAt).toISOString() };
-        restoreRow.run(
+        const added = restoreRow.run(
           key.value.repo,
           key.value.number,
           JSON.stringify(state),
@@ -480,11 +531,14 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         if (!stored.ok) {
           return stored;
         }
+        if (added.changes > 0) {
+          saveChange(key.value, undefined, state, restoredAt, { source: "restored" });
+        }
         return stored.value === undefined ? fail("lost the issue it had just restored") : { ok: true, value: stored.value };
       });
     },
 
-    apply(raw, event) {
+    apply(raw, event, cause = { source: "greenwright" }) {
       const key = normaliseKey(raw);
       if (!key.ok) {
         return key;
@@ -498,9 +552,13 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         if (!next.ok) {
           return fail(next.error);
         }
-        const updatedAtMs = now();
+        // When it happened, if that is known: GitHub's clock can disagree with
+        // this one, so never before the last change, and never after now.
+        const seenAt = now();
+        const updatedAtMs = Math.min(Math.max(cause.atMs ?? seenAt, stored.value.updatedAtMs), seenAt);
         const over = isFinished(next.state);
         update.run(JSON.stringify(next.state), updatedAtMs, over ? updatedAtMs : null, key.value.repo, key.value.number);
+        saveChange(key.value, stored.value.state, next.state, updatedAtMs, cause);
         return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs, ...(over ? { finishedAtMs: updatedAtMs } : {}) } };
       });
     },
@@ -623,8 +681,27 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    history() {
-      return fail("not implemented");
+    history(raw) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      return guarded(() => {
+        const rows = z.array(ChangeRow).safeParse(selectChanges.all(key.value.repo, key.value.number));
+        if (!rows.success) {
+          return fail(`the stored history of ${key.value.repo}#${key.value.number} is damaged; delete the store to rebuild it from GitHub`);
+        }
+        return {
+          ok: true,
+          value: rows.data.map((row) => ({
+            ...(row.from_state === null ? {} : { from: row.from_state }),
+            to: row.to_state,
+            atMs: row.at,
+            source: row.source,
+            ...(row.actor === null ? {} : { actor: row.actor }),
+          })),
+        };
+      });
     },
 
     setDetails(raw, { title, pull }) {
