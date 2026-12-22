@@ -91,7 +91,7 @@ A maintainer, `wanda`, reads the spec and adds the `wright:approve` label. It ap
 [acme/shop]     status comment updated on #7
 ```
 
-Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge, and the issue's label is `wright:awaiting-approval`.
+Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge, and the issue's label is `wright:awaiting-approval`. Within a few polls of the merge, Greenwright marks the run as finished and takes its state label off; closing the pull request without merging it cancels the run.
 
 If anything goes wrong on the way (the existing tests fail, the budget runs out, a reviewer keeps finding problems), the issue stops with the reason in its status comment and the label `wright:blocked` or `wright:failed`, and the `wright:retry` label resumes it where it stopped.
 
