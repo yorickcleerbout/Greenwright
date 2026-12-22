@@ -125,6 +125,42 @@ describe("the dashboard's overview (ADR-0024)", () => {
   });
 });
 
+describe("what the runs say, on the dashboard", () => {
+  const part = (last: number) => ({ last, lines: [{ seq: last, atMs: START, stage: "build" as const, kind: "note" as const, text: "at work" }] });
+  const given = (output?: Parameters<typeof createDashboardSource>[0]["output"]) =>
+    createDashboardSource({
+      store,
+      host: "build-box",
+      repos: () => LISTED,
+      agents: () => ({ working: 1, max: 2 }),
+      now: () => time,
+      ...(output === undefined ? {} : { output }),
+    });
+
+  it("is the last line of an issue whose agents work, and every line of any issue that is tracked", () => {
+    issue("acme/shop", 4, [{ type: "intake.actionable" }]);
+    issue("acme/shop", 5, []);
+    issue("acme/shop", 6, TO_GATE);
+    store.acquire({ repo: "acme/shop", number: 4 }, "build-box:1:abcd", MINUTE);
+    const shown = given({ read: (repo, number, after) => part(after + number), latest: (repo, number) => `${repo}#${number}` });
+    const everything = shown.overview();
+    const { running, waiting } = (everything.ok ? everything.value : {}) as Overview;
+    expect([...running, ...waiting].map(({ number, latest }) => ({ number, latest }))).toEqual([
+      { number: 4, latest: "acme/shop#4" },
+      // Its turn has not come: what it said before is no news.
+      { number: 5, latest: undefined },
+      { number: 6, latest: undefined },
+    ]);
+    expect(shown.output("Acme/Shop", 6, 10)).toEqual({ ok: true, value: part(16) });
+    expect(shown.output("acme/shop", 99, 0)).toEqual({ ok: true, value: undefined });
+  });
+
+  it("is nothing when it is not kept", () => {
+    issue("acme/shop", 6, TO_GATE);
+    expect(given().output("acme/shop", 6, 0)).toEqual({ ok: true, value: { lines: [], last: 0 } });
+  });
+});
+
 describe("one issue on the dashboard", () => {
   it("is what the overview says of it, with its history; an issue never tracked is not there", () => {
     issue("acme/shop", 7, [{ type: "intake.actionable" }]);

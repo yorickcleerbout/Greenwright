@@ -3,7 +3,7 @@
 // lately, and the totals. Numbers and names only; the page builds its links
 // from them. Titles and reasons in it are other people's text, which the page
 // only ever shows as text.
-import type { IssueState, StateChange, Store, StoredIssue, Usage } from "@greenwright/core";
+import type { IssueState, OutputPart, StateChange, Store, StoredIssue, Usage } from "@greenwright/core";
 import type { DashboardSource } from "./server.js";
 
 /** The most finished runs the overview lists, newest first. */
@@ -32,6 +32,8 @@ export interface IssueView {
   readonly pickedUpAtMs?: number;
   readonly finishedAtMs?: number;
   readonly usage: Usage;
+  /** The last thing its agent said or did, while its agents work. */
+  readonly latest?: string;
 }
 
 export interface Overview {
@@ -63,6 +65,11 @@ export interface DashboardSourceOptions {
   readonly host: string;
   readonly repos: () => readonly RepoView[];
   readonly agents: () => Overview["agents"];
+  /** What the runs say while they work; none unless given. */
+  readonly output?: {
+    read(repo: string, number: number, after: number): OutputPart;
+    latest(repo: string, number: number): string | undefined;
+  };
   /** The clock; the real one unless given. */
   readonly now?: () => number;
 }
@@ -152,6 +159,8 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       };
       return { ok: true, value: overview };
     },
+
+    output: () => ({ ok: true, value: undefined }),
 
     issue(repo, number) {
       const stored = store.get({ repo, number });

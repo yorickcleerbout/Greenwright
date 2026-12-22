@@ -18,6 +18,8 @@ export interface DashboardSource {
   overview(): StoreResult<unknown>;
   /** One issue, or undefined when it is not tracked. */
   issue(repo: string, number: number): StoreResult<unknown>;
+  /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */
+  output(repo: string, number: number, after: number): StoreResult<unknown>;
 }
 
 export interface DashboardServerOptions {
