@@ -1,10 +1,12 @@
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_REPO_CONFIG,
   addRepoToHostConfig,
+  readDashboardToken,
   removeRepoFromHostConfig,
   renderHostConfig,
   writeNewHostConfig,
@@ -58,12 +60,19 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** Writes the host config with `extra` sections added, listing `repos`, with `runs` as limits.max_concurrent_runs when given. */
-async function writeHostConfig({ repos = ["acme/shop", "acme/web"], extra = "", runs = undefined as number | undefined } = {}): Promise<void> {
+/** Writes the host config with `extra` sections added, listing `repos`, with `runs` as limits.max_concurrent_runs when given. No dashboard, unless it is given a port. */
+async function writeHostConfig({
+  repos = ["acme/shop", "acme/web"],
+  extra = "",
+  runs = undefined as number | undefined,
+  port = undefined as number | undefined,
+} = {}): Promise<void> {
   await rm(join(home, ".greenwright", "config.yml"), { force: true });
   const text = renderHostConfig({ appId: 123456, privateKeyPath: "~/.greenwright/app.pem" });
   const limited = runs === undefined ? text : text.replace("  max_runtime_minutes: 90", `  max_runtime_minutes: 90\n  max_concurrent_runs: ${runs}`);
-  await writeNewHostConfig(CONFIG, limited + extra, { home });
+  // Tests run side by side, and perhaps next to a real start: none takes the default port.
+  const dashboard = port === undefined ? "dashboard:\n  enabled: false\n" : `dashboard:\n  port: ${port}\n`;
+  await writeNewHostConfig(CONFIG, `${limited}${extra}\n${dashboard}`, { home });
   for (const repo of repos) {
     await addRepoToHostConfig(CONFIG, repo, ["anthropic"], { home });
   }
@@ -181,7 +190,69 @@ function fakeGitHub(repos: Repos) {
   return { deps, printed, configs, comments, stop: () => controller.abort() };
 }
 
+/** Listens on a free port of this machine: the port, and how to give it back. */
+async function takePort(): Promise<{ readonly port: number; readonly release: () => Promise<void> }> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { port: (server.address() as { port: number }).port, release: () => new Promise((resolve) => server.close(() => resolve())) };
+}
+
 describe("runStart", () => {
+  describe("the dashboard (ADR-0024)", () => {
+    it("is served while start runs, to whoever has the token, which is never printed, and ends with start", async () => {
+      const { port, release } = await takePort();
+      await release();
+      await writeHostConfig({ repos: ["acme/shop", "acme/web"], port });
+      const url = `http://127.0.0.1:${port}/api/overview`;
+      let seen: { readonly status: number; readonly body: unknown } | undefined;
+      const github = fakeGitHub({
+        scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] },
+        // acme/web has no config of its own: not watched yet, which the dashboard says too.
+        configs: { "acme/web": null },
+        onPoll: async (_repo, polls) => {
+          // Once #7 was handled and acme/web was tried: the two loops run side by side.
+          if (polls === 0 || seen !== undefined || !github.printed.some((line) => line.startsWith("[acme/web] ! Not watched yet"))) return;
+          const token = await readDashboardToken({ home });
+          const answer = await fetch(url, { headers: { authorization: `Bearer ${token.ok ? token.value : ""}` } }).catch(() => undefined);
+          seen = answer === undefined ? { status: 0, body: undefined } : { status: answer.status, body: await answer.json() };
+        },
+        until: () => seen !== undefined,
+      });
+
+      expect(await runStart(github.deps, OPTIONS)).toBe(0);
+      expect(github.printed).toContain(`✓ The dashboard is on http://127.0.0.1:${port}; greenwright dashboard prints the address to open`);
+      expect(seen).toMatchObject({
+        status: 200,
+        body: {
+          repos: [
+            { name: "acme/shop", watching: true },
+            { name: "acme/web", watching: false, problem: expect.stringContaining(".greenwright/config.yml") },
+          ],
+          waiting: [{ repo: "acme/shop", number: 7, title: "Issue 7", state: { kind: "awaiting-spec-approval" } }],
+        },
+      });
+      const token = await readDashboardToken({ home });
+      expect(token).toMatchObject({ ok: true, value: expect.any(String) });
+      expect(github.printed.join("\n")).not.toContain(token.ok ? token.value : "");
+      await expect(fetch(url)).rejects.toThrow();
+    });
+
+    it("is left out, with the reason, when its port is taken: watching goes on", async () => {
+      const { port, release } = await takePort();
+      try {
+        await writeHostConfig({ repos: ["acme/shop"], port });
+        const github = fakeGitHub({ scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] } });
+        expect(await runStart(github.deps, OPTIONS)).toBe(0);
+        expect(github.printed).toContain(
+          `! No dashboard: port ${port} of this machine is in use by another program; watching goes on without it (dashboard.port in ~/.greenwright/config.yml changes the port)`,
+        );
+        expect(github.printed).toContain("[acme/shop] Watching");
+      } finally {
+        await release();
+      }
+    });
+  });
+
   it("watches every repository the host config lists, in one process, and each line names its repository", async () => {
     const github = fakeGitHub({
       scripts: {

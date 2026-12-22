@@ -1,0 +1,154 @@
+// The dashboard's server (ADR-0024): Greenwright's only network listener. It
+// listens on this machine alone, and still trusts no one there: other users'
+// programs can reach 127.0.0.1, and so can every page open in the browser.
+// Each request is therefore checked in this order, and the first check that
+// fails ends it: the host name it was sent to (DNS rebinding), the site it
+// comes from, the method, and the token.
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { StoreResult } from "@greenwright/core";
+import { NONCE, proofFor, sameSecret } from "./proof.js";
+
+/** The only address the dashboard ever listens on: this machine. */
+export const DASHBOARD_ADDRESS = "127.0.0.1";
+
+/** Where the data comes from: read anew for every request. */
+export interface DashboardSource {
+  overview(): StoreResult<unknown>;
+  /** One issue, or undefined when it is not tracked. */
+  issue(repo: string, number: number): StoreResult<unknown>;
+}
+
+export interface DashboardServerOptions {
+  /** The port to listen on; 0 for any free one. */
+  readonly port: number;
+  readonly token: string;
+  readonly source: DashboardSource;
+}
+
+export interface DashboardServer {
+  readonly port: number;
+  /** The dashboard's address, without the token. */
+  readonly url: string;
+  /** Stops listening and ends every open connection. */
+  close(): Promise<void>;
+}
+
+/** Sent with every answer, refusals included. No answer ever allows another site to read it. */
+const HEADERS = {
+  // Everything the page uses comes from here, and nothing in it is inline:
+  // text that got into the page as markup still could not run.
+  "content-security-policy": "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+  "cross-origin-resource-policy": "same-origin",
+  "cross-origin-opener-policy": "same-origin",
+} as const;
+
+/** /api/issues/<owner>/<name>/<number>, in the characters GitHub allows. */
+const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})$/;
+
+/** An answer before it is written. */
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+const refusal = (status: number, error: string, headers: Readonly<Record<string, string>> = {}): Answer => ({ status, body: { error }, headers });
+
+/** Starts the server. Never throws: a port that is taken is an error result. */
+export async function startDashboardServer(options: DashboardServerOptions): Promise<StoreResult<DashboardServer>> {
+  const { token, source } = options;
+  // Known once it listens: with port 0, the system picks one.
+  let port = options.port;
+
+  const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, (request, response) => {
+    let given: Answer;
+    try {
+      given = answer(request);
+    } catch (error) {
+      given = refusal(500, `the dashboard failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    write(response, given);
+  });
+
+  const problem = await new Promise<NodeJS.ErrnoException | undefined>((resolve) => {
+    server.once("error", resolve);
+    server.listen({ host: DASHBOARD_ADDRESS, port, exclusive: true }, () => resolve(undefined));
+  });
+  if (problem !== undefined) {
+    return {
+      ok: false,
+      error: problem.code === "EADDRINUSE" ? `port ${port} of this machine is in use by another program` : `cannot listen on port ${port}: ${problem.message}`,
+    };
+  }
+  // From here on, a failing connection must not take the process with it.
+  server.on("error", () => {});
+  port = (server.address() as AddressInfo).port;
+
+  return {
+    ok: true,
+    value: {
+      port,
+      url: `http://${DASHBOARD_ADDRESS}:${port}`,
+      close: () =>
+        new Promise((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        }),
+    },
+  };
+
+  /** Checks a request, and answers it. */
+  function answer(request: IncomingMessage): Answer {
+    const hosts = [`${DASHBOARD_ADDRESS}:${port}`, `localhost:${port}`];
+    if (!hosts.includes(request.headers.host ?? "")) {
+      return refusal(403, `this is Greenwright's dashboard, which only answers to http://${hosts[0]}`);
+    }
+    // Browsers name the page's site on every request it makes to another one.
+    const { origin } = request.headers;
+    if (origin !== undefined && !hosts.some((host) => origin === `http://${host}`)) {
+      return refusal(403, "requests from other sites are refused");
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return refusal(405, "the dashboard only reads", { allow: "GET, HEAD" });
+    }
+    const url = URL.parse(request.url ?? "/", `http://${hosts[0]}`);
+    if (url === null) {
+      return refusal(400, "the address cannot be read");
+    }
+    // Before the token: this is how `greenwright dashboard` knows, before it
+    // gives the token to a browser, that no other program took this port.
+    const nonce = url.searchParams.get("nonce") ?? "";
+    if (url.pathname === "/api/proof" && NONCE.test(nonce)) {
+      return { status: 200, body: { proof: proofFor(token, nonce) } };
+    }
+    if (!url.pathname.startsWith("/api/")) {
+      return refusal(404, "there is nothing here");
+    }
+    const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+    if (bearer === undefined || !sameSecret(bearer, token)) {
+      return refusal(401, "the token is missing or wrong", { "www-authenticate": "Bearer" });
+    }
+    if (url.pathname === "/api/overview") {
+      return found(source.overview());
+    }
+    const issue = ISSUE_PATH.exec(url.pathname);
+    return issue === null ? refusal(404, "there is nothing here") : found(source.issue(issue[1] ?? "", Number(issue[2])));
+  }
+}
+
+/** What the source gave, as an answer. */
+function found(result: StoreResult<unknown>): Answer {
+  if (!result.ok) {
+    return refusal(500, result.error);
+  }
+  return result.value === undefined ? refusal(404, "Greenwright does not know this issue") : { status: 200, body: result.value };
+}
+
+function write(response: ServerResponse, { status, body, headers }: Answer): void {
+  response.writeHead(status, { ...HEADERS, "content-type": "application/json; charset=utf-8", ...headers });
+  response.end(JSON.stringify(body));
+}

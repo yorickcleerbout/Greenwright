@@ -9,7 +9,13 @@
 // (every CONFIG_CHECK_POLLS polls): a repository listed since (`repo add`)
 // is watched from then on, one taken off (`repo remove`) is no longer. Any
 // other change to the host config needs a restart, which start says once.
-import { DEFAULT_HOST_CONFIG_PATH, readHostConfig, type HostConfig } from "@greenwright/config";
+//
+// While it runs, start serves the dashboard on this machine (ADR-0024): it
+// holds the store and knows which repositories it watches. Watching matters
+// more, so a dashboard that cannot start is reported and left out.
+import { hostname } from "node:os";
+import { DEFAULT_HOST_CONFIG_PATH, dashboardSettings, ensureDashboardToken, readHostConfig, type HostConfig } from "@greenwright/config";
+import { createDashboardSource, startDashboardServer, type DashboardServer } from "@greenwright/dashboard";
 import { parseRepo } from "@greenwright/github";
 import { createRepoWatcher, type RepoWatcher } from "./repo-watcher.js";
 import { printable } from "./terminal.js";
@@ -54,9 +60,11 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
   let changeSaid = false;
   let unreadable: string | undefined;
   let noneSaid = false;
+  let dashboard: DashboardServer | undefined;
 
   try {
     print(`Watching the repositories in ${DEFAULT_HOST_CONFIG_PATH} for issues labelled "${printable(options.label)}" (Ctrl+C to stop)`);
+    dashboard = await serveDashboard();
     for (let checks = 0; !signal.aborted; checks += 1) {
       if (checks > 0) {
         await readRepos();
@@ -88,7 +96,47 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
     print("Stopped watching.");
     return 0;
   } finally {
+    // Before the store it reads from.
+    await dashboard?.close();
     await opened.close();
+  }
+
+  /** Starts the dashboard, unless the host config turns it off; undefined after printing why there is none. */
+  async function serveDashboard(): Promise<DashboardServer | undefined> {
+    const settings = dashboardSettings(shared.hostConfig);
+    if (!settings.enabled) {
+      return undefined;
+    }
+    const without = (reason: string, hint = "") => {
+      print(`! No dashboard: ${reason}; watching goes on without it${hint}`);
+      return undefined;
+    };
+    const token = await ensureDashboardToken({ home: deps.home });
+    if (!token.ok) {
+      return without(token.errors.map((error) => error.message).join("; "));
+    }
+    const source = createDashboardSource({
+      store: shared.store,
+      host: hostname(),
+      repos: () =>
+        Object.keys(repos).map((name) => {
+          const problem = watching.has(name)
+            ? undefined
+            : notYet
+                .get(name)
+                ?.split("\n")
+                .find((line) => line.startsWith("✗ "))
+                ?.slice(2);
+          return { name, watching: watching.has(name), ...(problem === undefined ? {} : { problem }) };
+        }),
+    });
+    const server = await startDashboardServer({ port: settings.port, token: token.value, source });
+    if (!server.ok) {
+      return without(server.error, ` (dashboard.port in ${DEFAULT_HOST_CONFIG_PATH} changes the port)`);
+    }
+    // Never the token: this line goes to the log too.
+    print(`✓ The dashboard is on ${server.value.url}; greenwright dashboard prints the address to open`);
+    return server.value;
   }
 
   /**

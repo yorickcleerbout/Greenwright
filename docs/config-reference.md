@@ -79,5 +79,8 @@ Written by `greenwright init`, readable by its owner only. Every section is requ
 | `agents.builder.model` | text | **Required.** The model the builder agent uses: one listed under `models`. |
 | `agents.reviewer` | section | The reviewer agent. |
 | `agents.reviewer.model` | text | **Required.** The model the reviewer agent uses: one listed under `models`. |
+| `dashboard` | section | The dashboard `greenwright start` serves in the browser, on this machine only (`127.0.0.1`), behind a token. `greenwright dashboard` prints its address. |
+| `dashboard.enabled` | true or false | Whether `start` serves the dashboard. Default true. |
+| `dashboard.port` | whole number from 1024 to 65535 | The port it listens on. Default 7333. |
 | `repos` | map | **Required.** The repositories this machine serves: the machine's half of the opt-in. The other half is a merged `.greenwright/config.yml` in the repository. `greenwright repo add` adds an entry. |
 | `repos.<owner/name>.allowed_providers` | list of `anthropic`, `openai`, `gemini` or `openai-compatible` | **Required.** The model providers this repository's issues may be sent to. An agent whose model is served by another provider does not run. |

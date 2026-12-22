@@ -91,6 +91,10 @@ export const HOST_NOTES: Readonly<Record<string, string>> = {
     'A Node.js 24 image pinned by digest, such as `docker.io/library/node@sha256:<64 hexadecimal digits>`. Needed once every agent has a model. Find the digest with `podman image inspect --format "{{.Digest}}" docker.io/library/node:24-alpine`.',
   agents: "Which model each agent uses. Once every agent has one, `watch` runs the real agents behind the model proxy.",
   ...agentNotes,
+  dashboard:
+    "The dashboard `greenwright start` serves in the browser, on this machine only (`127.0.0.1`), behind a token. `greenwright dashboard` prints its address.",
+  "dashboard.enabled": "Whether `start` serves the dashboard. Default true.",
+  "dashboard.port": "The port it listens on. Default 7333.",
   repos:
     "The repositories this machine serves: the machine's half of the opt-in. The other half is a merged `.greenwright/config.yml` in the repository. `greenwright repo add` adds an entry.",
   "repos.<owner/name>.allowed_providers":

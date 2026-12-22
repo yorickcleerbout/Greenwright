@@ -142,12 +142,12 @@ describe("openStore", () => {
       expect(await isPrivate(path, "file")).toBe(true);
     });
 
-    it("creates a new store with the current layout, version 6", async () => {
+    it("creates a new store with the current layout, version 7", async () => {
       const path = join(dir, "state.db");
       (await mustOpen(path)).close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 7 });
       inspector.close();
     });
 
@@ -174,7 +174,7 @@ describe("openStore", () => {
       store.close();
 
       const inspector = new DatabaseSync(path);
-      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 6 });
+      expect(inspector.prepare("PRAGMA user_version").get()).toEqual({ user_version: 7 });
       inspector.close();
     });
 
@@ -373,6 +373,8 @@ describe("openStore", () => {
           { repo: "acme/shop", number: 12, state: { kind: "intake" } },
         ],
       });
+      const everywhere = store.list();
+      expect(everywhere.ok && everywhere.value.map(({ repo, number }) => `${repo}#${number}`)).toEqual(["acme/blog#3", "acme/shop#7", "acme/shop#12"]);
       expect(store.list("acme/other")).toEqual({ ok: true, value: [] });
       expect(store.list("shop")).toMatchObject({ ok: false, error: expect.stringContaining("shop") });
       store.close();
@@ -629,6 +631,23 @@ describe("openStore", () => {
 
       expect(store.addUsage(SHOP_7, usage)).toMatchObject({ ok: false });
       expect(store.get(SHOP_7)).toMatchObject({ ok: true, value: { usage: { tokens: 10, costUsd: 0.01 } } });
+      store.close();
+    });
+
+    it("says what every run since a moment used, in every repository (ADR-0024)", async () => {
+      const clock = fakeClock();
+      const store = await mustOpen(":memory:", clock.now);
+      const blog = { repo: "acme/blog", number: 3 };
+      store.track(SHOP_7);
+      store.track(blog);
+      expect(store.spentSince(0)).toEqual({ ok: true, value: { tokens: 0, costUsd: 0 } });
+      store.addUsage(SHOP_7, { tokens: 1_000, costUsd: 0.5 });
+      clock.advance(1_000);
+      const later = clock.now();
+      store.addUsage(SHOP_7, { tokens: 20, costUsd: 0.02 });
+      store.addUsage(blog, { tokens: 3, costUsd: 0.003 });
+      expect(store.spentSince(later)).toEqual({ ok: true, value: { tokens: 23, costUsd: 0.023 } });
+      expect(store.spentSince(0)).toEqual({ ok: true, value: { tokens: 1_023, costUsd: 0.523 } });
       store.close();
     });
 

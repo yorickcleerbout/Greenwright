@@ -121,6 +121,11 @@ export const HostConfigSchema = z
     agents: z
       .strictObject(Object.fromEntries(AGENTS.map((agent) => [agent, AgentSettings.optional()])) as Record<AgentName, z.ZodOptional<typeof AgentSettings>>)
       .optional(),
+    /**
+     * The dashboard `start` serves, on this machine only (ADR-0024): there is
+     * no key for another address, on purpose. Ports below 1024 need root.
+     */
+    dashboard: z.strictObject({ enabled: z.boolean().optional(), port: z.number().int().min(1024).max(65_535).optional() }).optional(),
     // Emptying the list by hand leaves "repos:" with nothing under it, which
     // YAML reads as null: that is no repositories, as {} is.
     repos: z
@@ -251,6 +256,20 @@ export function modelPricesFrom(config: HostConfig): Record<string, ModelPriceTa
 export interface AgentModel {
   readonly model: string;
   readonly provider: (typeof PROVIDERS)[number];
+}
+
+/** The port the dashboard listens on when the host config does not say. */
+export const DEFAULT_DASHBOARD_PORT = 7333;
+
+/** Whether `greenwright start` serves the dashboard, and on which port of this machine. */
+export interface DashboardSettings {
+  readonly enabled: boolean;
+  readonly port: number;
+}
+
+/** The dashboard's settings in `config`: on, at the default port, unless it says otherwise. */
+export function dashboardSettings(config: HostConfig): DashboardSettings {
+  return { enabled: config.dashboard?.enabled ?? true, port: config.dashboard?.port ?? DEFAULT_DASHBOARD_PORT };
 }
 
 /** How many issues' agents may run at once on this machine when the host config does not say. */

@@ -110,10 +110,13 @@ export interface Store {
   /** The issue as stored, or undefined if Greenwright has never seen it. */
   get(key: IssueKey): StoreResult<StoredIssue | undefined>;
   /**
-   * Every issue tracked in `repo`, by number, whether GitHub still lists it
-   * or not. One whose row is damaged is left out: get says so for it.
+   * Every issue tracked in `repo`, by number, or in every repository without
+   * one, whether GitHub still lists it or not. One whose row is damaged is
+   * left out: get says so for it.
    */
-  list(repo: string): StoreResult<readonly StoredIssue[]>;
+  list(repo?: string): StoreResult<readonly StoredIssue[]>;
+  /** What every agent run since `atMs` used, in every repository; runs before 1.4 were not dated, and are left out. */
+  spentSince(atMs: number): StoreResult<Usage>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
   track(key: IssueKey, cause?: ChangeCause): StoreResult<StoredIssue>;
   /**
@@ -206,6 +209,17 @@ const MIGRATIONS: readonly string[] = [
    INSERT INTO changes (repo, number, to_state, at, source)
      SELECT repo, number, json_extract(state, '$.kind'), updated_at, 'restored' FROM issues
      WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IS NOT NULL;`,
+  // 6 → 7: what each agent run used, and when, for the dashboard's spend this
+  // month (ADR-0024). The issues keep their totals: budgets count with those.
+  `CREATE TABLE spending (
+     id        INTEGER PRIMARY KEY,
+     repo      TEXT    NOT NULL,
+     number    INTEGER NOT NULL,
+     at        INTEGER NOT NULL,
+     tokens    INTEGER NOT NULL,
+     micro_usd INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX spending_by_time ON spending (at);`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -382,7 +396,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(
     `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd, title, pull, picked_up_at, finished_at FROM issues WHERE repo = ? AND number = ?`,
   );
-  const selectNumbers = db.prepare("SELECT number FROM issues WHERE repo = ? ORDER BY number");
+  // Without a repository (null), every one.
+  const selectKeys = db.prepare("SELECT repo, number FROM issues WHERE repo = COALESCE(?, repo) ORDER BY repo, number");
+  const insertSpending = db.prepare("INSERT INTO spending (repo, number, at, tokens, micro_usd) VALUES (?, ?, ?, ?, ?)");
+  const sumSpending = db.prepare("SELECT COALESCE(SUM(tokens), 0) AS tokens, COALESCE(SUM(micro_usd), 0) AS micro_usd FROM spending WHERE at >= ?");
   const insert = db.prepare(
     "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since, picked_up_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
@@ -462,15 +479,15 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     },
 
     list(raw) {
-      const repo = raw.toLowerCase();
-      if (!REPO.test(repo)) {
+      const repo = raw?.toLowerCase();
+      if (repo !== undefined && !REPO.test(repo)) {
         return fail(`"${raw}" is not a repository as owner/name`);
       }
       return guarded(() => {
-        const numbers = z.array(z.object({ number: z.number() })).parse(selectNumbers.all(repo));
+        const keys = z.array(z.object({ repo: z.string(), number: z.number() })).parse(selectKeys.all(repo ?? null));
         // A damaged row stops only its own issue, not the ones after it.
-        const issues = numbers.flatMap(({ number }) => {
-          const stored = read({ repo, number });
+        const issues = keys.flatMap((key) => {
+          const stored = read(key);
           return stored.ok && stored.value !== undefined ? [stored.value] : [];
         });
         return { ok: true, value: issues };
@@ -681,6 +698,13 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
+    spentSince(atMs) {
+      return guarded(() => {
+        const spent = z.object({ tokens: z.number(), micro_usd: z.number() }).parse(sumSpending.get(atMs));
+        return { ok: true, value: { tokens: spent.tokens, costUsd: spent.micro_usd / MICRO } };
+      });
+    },
+
     history(raw) {
       const key = normaliseKey(raw);
       if (!key.ok) {
@@ -739,7 +763,9 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         // Each run's cost is rounded up to a whole millionth of a dollar, so
         // the total is never below what was actually spent.
         const tokens = stored.value.usage.tokens + usage.tokens;
-        const microUsd = Math.round(stored.value.usage.costUsd * MICRO) + Math.ceil(usage.costUsd * MICRO - 1e-6);
+        const spent = Math.ceil(usage.costUsd * MICRO - 1e-6);
+        const microUsd = Math.round(stored.value.usage.costUsd * MICRO) + spent;
+        insertSpending.run(key.value.repo, key.value.number, now(), usage.tokens, spent);
         setUsage.run(tokens, microUsd, key.value.repo, key.value.number);
         return { ok: true, value: { tokens, costUsd: microUsd / MICRO } };
       });
