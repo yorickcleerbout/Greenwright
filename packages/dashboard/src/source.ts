@@ -36,11 +36,20 @@ export interface IssueView {
   readonly latest?: string;
 }
 
+/** An issue that carries the label and that no run was started for yet. */
+export interface ReadyIssue {
+  readonly repo: string;
+  readonly number: number;
+  readonly title: string;
+}
+
 export interface Overview {
   /** This machine's name. */
   readonly host: string;
   readonly nowMs: number;
   readonly repos: readonly RepoView[];
+  /** Labelled issues Greenwright has not picked up yet, in the order it will. */
+  readonly ready: readonly ReadyIssue[];
   /** What waits for a person: a spec to approve, a pull request to merge, questions to answer. Longest first. */
   readonly waiting: readonly IssueView[];
   /** What the agents work on, or will once they have a free slot. */
@@ -65,6 +74,8 @@ export interface DashboardSourceOptions {
   readonly host: string;
   readonly repos: () => readonly RepoView[];
   readonly agents: () => Overview["agents"];
+  /** The labelled issues that wait to be picked up; none unless given. */
+  readonly ready?: () => readonly ReadyIssue[];
   /** What the runs say while they work; none unless given. */
   readonly output?: {
     read(repo: string, number: number, after: number): OutputPart;
@@ -158,6 +169,7 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
         host,
         nowMs,
         repos: options.repos(),
+        ready: [],
         waiting: show(at("waiting").filter(here).sort(oldestFirst)),
         running: show(at("running").filter(here).sort(oldestFirst)),
         recent: show(

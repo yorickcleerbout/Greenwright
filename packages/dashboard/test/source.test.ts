@@ -68,6 +68,16 @@ describe("the dashboard's overview (ADR-0024)", () => {
     expect(shown).toMatchObject({ host: "build-box", nowMs: time, repos: LISTED, agents: { working: 1, max: 2 } });
   });
 
+  it("lists the labelled issues that no run was started for, in the order they will be picked up", () => {
+    const ready = [
+      { repo: "acme/blog", number: 3, title: "Tags" },
+      { repo: "Acme/Shop", number: 9, title: "Wish list" },
+    ];
+    const given = createDashboardSource({ store, host: "build-box", repos: () => LISTED, agents: () => ({ working: 0, max: 2 }), ready: () => ready });
+    expect(given.overview()).toMatchObject({ ok: true, value: { ready } });
+    expect(overview().ready).toEqual([]);
+  });
+
   it("gives what is known of an issue, and leaves out what is not", () => {
     issue("acme/shop", 7, TO_GATE);
     store.setDetails({ repo: "acme/shop", number: 7 }, { title: "Discount <codes>", pull: 31 });

@@ -125,6 +125,9 @@ export interface WatchProcess {
 /** The states in which agents work on an issue: only these need a run slot. */
 const WORKING: ReadonlySet<IssueState["kind"]> = new Set(["intake", "baseline", "spec-and-plan", "build", "review"]);
 
+/** How old the list of labelled issues may get while agents work and someone looks at the dashboard. */
+export const LIST_AGE_MS = 20_000;
+
 /** One repository, watched. */
 export interface RepoWatcher {
   /**
@@ -150,6 +153,12 @@ export interface RepoWatcher {
    * comment and proved by the hash in its state; undefined while it has none.
    */
   readSpec(number: number): Promise<StoreResult<SpecText | undefined>>;
+  /**
+   * The labelled issues that wait to be picked up, oldest first, for the
+   * dashboard. While agents work, no poll reads the list; asking for it here
+   * does, in the background, when the last one is LIST_AGE_MS old.
+   */
+  ready(): readonly { readonly number: number; readonly title: string }[];
   /** Waits `ms` with `sleep`, or until an action makes a poll due. */
   pause(sleep: WatchDeps["sleep"], ms: number, signal: AbortSignal): Promise<void>;
 }
@@ -229,6 +238,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     checkPulls,
     act,
     readSpec,
+    ready: () => [],
     async pause(sleep, ms, signal) {
       await sleep(ms, AbortSignal.any([signal, due.signal]));
     },

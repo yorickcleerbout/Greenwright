@@ -272,25 +272,34 @@ describe("runStart", () => {
       await expect(fetch(url)).rejects.toThrow();
     });
 
-    it("gives what the agents say while they work, which is kept for after a restart", async () => {
+    it("gives the labelled issues that wait while another is worked on, and what the agents say while they work, which is kept for after a restart", async () => {
       const { port, release } = await takePort();
       await release();
       await writeHostConfig({ repos: ["acme/shop"], port, extra: MODELS });
+      const ask = async (path: string): Promise<unknown> => {
+        const token = await readDashboardToken({ home });
+        const headers = { authorization: `Bearer ${token.ok ? token.value : ""}` };
+        const answer = await fetch(`http://127.0.0.1:${port}/api/${path}`, { headers }).catch(() => undefined);
+        return (await answer?.json()) ?? "no answer";
+      };
       let seen: unknown;
+      let ready: unknown;
       const github = fakeGitHub({
-        scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] },
+        scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7), issue("acme/shop", 8)], etag: '"s1"' }] },
         onPoll: async (_repo, polls) => {
           if (polls === 0 || seen !== undefined) return;
-          const token = await readDashboardToken({ home });
-          const answer = await fetch(`http://127.0.0.1:${port}/api/issues/acme/shop/7/output`, {
-            headers: { authorization: `Bearer ${token.ok ? token.value : ""}` },
-          }).catch(() => undefined);
-          seen = (await answer?.json()) ?? "no answer";
+          seen = await ask("issues/acme/shop/7/output");
         },
         until: () => seen !== undefined,
       });
       const run = async () => ({ ok: false as const, error: "no container runtime in this test" });
-      expect(await runStart({ ...github.deps, env, run, startProxies: async () => ({ ok: true, value: fakeProxies() }) }, OPTIONS)).toBe(0);
+      const fetchImpl: typeof fetch = async (input, init) => {
+        // The first agent at work reads #7.
+        if (String(input).endsWith("/issues/7")) ready ??= ((await ask("overview")) as { ready?: unknown }).ready;
+        return github.deps.fetch(input, init);
+      };
+      expect(await runStart({ ...github.deps, fetch: fetchImpl, env, run, startProxies: async () => ({ ok: true, value: fakeProxies() }) }, OPTIONS)).toBe(0);
+      expect(ready).toEqual([{ repo: "acme/shop", number: 8, title: "Issue 8" }]);
       expect(seen).toMatchObject({ last: 1, lines: [{ seq: 1, stage: "intake", kind: "note", text: "reading the issue" }] });
       expect(await readFile(join(home, ".greenwright", "output", "acme_shop_7.jsonl"), "utf8")).toContain("reading the issue");
     });

@@ -3,13 +3,15 @@
 import { createHash } from "node:crypto";
 import type { IssueState, RunAction } from "@greenwright/core";
 import type { RunProcess } from "@greenwright/sandbox";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LIST_AGE_MS } from "../../src/repo-watcher.js";
 import { answers } from "./fake-machine.js";
 import { PLAN, SPEC, goodRun } from "./scripts.js";
 import { replay, type Replay } from "./replay.js";
 
 const closing: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of closing.splice(0).reverse()) await close();
 });
 
@@ -61,6 +63,37 @@ describe("what GitHub shows while the agents work", () => {
     await watcher.poll();
     expect(seen.slice(2)).toEqual(["builder: wright:build, Building", "reviewer: wright:review, Reviewing"]);
     expect(run.github.labelsOf(7)).toEqual(["wright", "wright:awaiting-approval"]);
+  });
+});
+
+describe("the issues that wait to be picked up", () => {
+  it("are those labelled and not begun, also when labelled while an agent works, but not one whose label counts for nothing", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const seen: unknown[] = [];
+    const { run, watcher } = await start(goodRun(), (machine) => async (command, args, options) => {
+      if (args.join(" ").includes("--name greenwright-intake-") && seen.length === 0) {
+        seen.push(watcher.ready());
+        run.github.openIssue({ number: 9, title: "Wish list", body: "", author: "dana", labelledBy: "tara" });
+        // Read a moment ago: not again for each look at the page.
+        seen.push(watcher.ready());
+        now += LIST_AGE_MS;
+        watcher.ready();
+        await expect.poll(() => watcher.ready().length, { timeout: 3_000 }).toBe(2);
+        seen.push(watcher.ready());
+      }
+      return machine(command, args, options);
+    });
+    expect(watcher.ready()).toEqual([]);
+    run.github.openIssue({ number: 8, title: "Refunds", body: "", author: "dana", labelledBy: "tara" });
+    await watcher.poll();
+    const refunds = { number: 8, title: "Refunds" };
+    expect(seen).toEqual([[refunds], [refunds], [refunds, { number: 9, title: "Wish list" }]]);
+
+    // Only someone who may start runs can queue an issue.
+    run.github.openIssue({ number: 10, title: "Mine first", body: "", author: "eve", labelledBy: "eve" });
+    await watcher.poll();
+    expect(watcher.ready()).toEqual([]);
   });
 });
 

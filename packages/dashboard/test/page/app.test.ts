@@ -21,6 +21,7 @@ const OVERVIEW: Overview = {
     { name: "acme/shop", watching: true },
     { name: "acme/blog", watching: true },
   ],
+  ready: [],
   waiting: [RUN, { ...RUN, repo: "acme/blog", number: 12, title: "Feeds" }],
   running: [],
   stuck: [],
@@ -453,7 +454,7 @@ describe("the page's app (ADR-0024)", () => {
   it("switches between board and list, one repository and all, light and dark, and remembers the view and the theme", async () => {
     const page = tab("#/", { token: TOKEN });
     await page.start();
-    expect(page.view.querySelectorAll("section")).toHaveLength(5);
+    expect(page.view.querySelectorAll("section")).toHaveLength(6);
     page["as-list"].fire("click");
     expect(page.view.querySelectorAll("table")).toHaveLength(1);
     expect(page["as-list"].getAttribute("aria-pressed")).toBe("true");
