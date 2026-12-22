@@ -110,10 +110,13 @@ export interface Store {
   /** The issue as stored, or undefined if Greenwright has never seen it. */
   get(key: IssueKey): StoreResult<StoredIssue | undefined>;
   /**
-   * Every issue tracked in `repo`, by number, whether GitHub still lists it
-   * or not. One whose row is damaged is left out: get says so for it.
+   * Every issue tracked in `repo`, by number, or in every repository without
+   * one, whether GitHub still lists it or not. One whose row is damaged is
+   * left out: get says so for it.
    */
-  list(repo: string): StoreResult<readonly StoredIssue[]>;
+  list(repo?: string): StoreResult<readonly StoredIssue[]>;
+  /** What every agent run since `atMs` used, in every repository; runs before 1.4 were not dated, and are left out. */
+  spentSince(atMs: number): StoreResult<Usage>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
   track(key: IssueKey, cause?: ChangeCause): StoreResult<StoredIssue>;
   /**
@@ -461,7 +464,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       return key.ok ? guarded(() => read(key.value)) : key;
     },
 
-    list(raw) {
+    list(raw = "") {
       const repo = raw.toLowerCase();
       if (!REPO.test(repo)) {
         return fail(`"${raw}" is not a repository as owner/name`);
@@ -679,6 +682,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         setLabelCursor.run(cursor.afterId, cursor.since, key.value.repo, key.value.number);
         return { ok: true, value: cursor };
       });
+    },
+
+    spentSince() {
+      return fail("not implemented");
     },
 
     history(raw) {
