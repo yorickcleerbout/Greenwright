@@ -81,6 +81,7 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
       repo: stored.value.repo,
       number: stored.value.number,
       ...(from.kind === "spec-and-plan" && from.revision !== undefined ? { revision: from.revision } : {}),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
     const modelAgents = MODEL_AGENTS[from.kind];
 
@@ -91,8 +92,7 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
       if (event === undefined) {
         return { ok: true, value: { kind: "idle", state: from } };
       }
-      const applied = store.apply(key, event);
-      return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
+      return record(store, key, from, event);
     }
 
     // A run: its budget is what is left of the issue's limits, all runs
@@ -130,12 +130,24 @@ export async function runStep(store: Store, key: IssueKey, agents: Agents, optio
     if (event === undefined) {
       return { ok: true, value: { kind: "idle", state: from } };
     }
-    const applied = store.apply(key, event);
-    return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
+    return record(store, key, from, event);
   } finally {
     clearInterval(heartbeat);
     store.release(key, options.holder);
   }
+}
+
+/**
+ * Records what an agent's work came to. A run cancelled meanwhile stays so:
+ * what the agent made of it counts for nothing any more.
+ */
+function record(store: Store, key: IssueKey, from: IssueState, event: IssueEvent): StoreResult<StepOutcome> {
+  const now = store.get(key);
+  if (now.ok && now.value?.state.kind === "cancelled") {
+    return { ok: true, value: { kind: "idle", state: now.value.state } };
+  }
+  const applied = store.apply(key, event);
+  return applied.ok ? { ok: true, value: { kind: "moved", from, to: applied.value.state } } : applied;
 }
 
 /**
