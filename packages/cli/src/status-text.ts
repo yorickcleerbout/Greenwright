@@ -138,7 +138,15 @@ function statusOfState(state: IssueState): Status {
         detail: `${plainMarkdown(state.reason)}\n\nAdd the \`wright:retry\` label to resume where it stopped, or \`wright:cancel\` to stop; the comments \`/wright retry\` and \`/wright cancel\` do the same.`,
       };
     case "cancelled":
-      return { headline: "Cancelled", detail: "This run was cancelled. Remove and re-add the label to start a new one." };
+      // Final: adding the label again changes nothing, so it is not suggested.
+      return {
+        headline: "Cancelled",
+        detail: `${
+          state.closedPull === undefined
+            ? "This run was cancelled."
+            : `Pull request #${state.closedPull} was closed without merging, so this run was cancelled.`
+        } This issue's run is over: to have Greenwright try again, open a new issue.`,
+      };
     default:
       return assertNever(state);
   }

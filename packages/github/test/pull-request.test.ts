@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, findIssuePull, openPullRequest } from "../src/index.js";
+import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, findIssuePull, openPullRequest, readPullOutcome } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const API = "https://api.github.com/repos/acme/shop";
 const OPEN = `GET ${API}/pulls?head=acme%3Agreenwright%2Fissue-12&state=open`;
+const ALL = `GET ${API}/pulls?head=acme%3Agreenwright%2Fissue-12&state=all&sort=created&direction=desc`;
 const TEXT = { issue: 12, run: "7f3a2c", base: "main", title: "Discount codes", body: "Closes #12.\n\n- SAVE10 takes 10% off" };
 const BODY = "Closes #12.\n\n- SAVE10 takes 10% off\n\n<!-- greenwright:v1 run=7f3a2c issue=12 step=pr -->";
 
@@ -112,5 +113,40 @@ describe("findIssuePull", () => {
     expect(await findIssuePull("token", SHOP, 12, open.fetchImpl)).toEqual({ ok: true, value: { number: 31, url: "https://github.com/acme/shop/pull/31" } });
     const none = fakeGitHub({ [OPEN]: { status: 200, body: [] } });
     expect(await findIssuePull("token", SHOP, 12, none.fetchImpl)).toEqual({ ok: true, value: undefined });
+  });
+});
+
+describe("readPullOutcome", () => {
+  const pull = (number: number, state: "open" | "closed", merged_at: string | null = null) => ({
+    number,
+    html_url: `https://github.com/acme/shop/pull/${number}`,
+    state,
+    merged_at,
+  });
+
+  it.each([
+    ["one still open", [pull(31, "open")], { number: 31, outcome: "open" }],
+    ["one that was merged", [pull(31, "closed", "2026-12-22T09:00:00Z")], { number: 31, outcome: "merged" }],
+    ["one that was closed without merging", [pull(31, "closed")], { number: 31, outcome: "closed" }],
+    ["the newest, when an earlier build left another", [pull(35, "closed", "2026-12-22T09:00:00Z"), pull(31, "closed")], { number: 35, outcome: "merged" }],
+    ["the open one, whatever was closed after it", [pull(35, "closed"), pull(31, "open")], { number: 31, outcome: "open" }],
+    ["none at all", [], undefined],
+  ])("tells how the issue's pull request stands: %s", async (_description, body, expected) => {
+    const github = fakeGitHub({ [ALL]: { status: 200, body } });
+    expect(await readPullOutcome("token", SHOP, 12, github.fetchImpl)).toEqual({ ok: true, value: expected });
+  });
+
+  it.each([
+    ["GitHub refuses", { status: 403, body: { message: "Forbidden" } }, "GitHub answered the pull request lookup with HTTP 403"],
+    [
+      "the answer does not say whether it was merged",
+      { status: 200, body: [{ number: 31, state: "closed" }] },
+      "GitHub answered the pull request lookup with HTTP 200",
+    ],
+  ])("says so, rather than guess, when %s", async (_description, answer, error) => {
+    expect(await readPullOutcome("token", SHOP, 12, fakeGitHub({ [ALL]: answer }).fetchImpl)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining(error),
+    });
   });
 });

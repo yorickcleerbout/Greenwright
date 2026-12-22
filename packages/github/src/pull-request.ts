@@ -40,6 +40,9 @@ export interface IssuePull {
 
 const Pull = z.object({ number: z.number().int().positive(), html_url: z.url() });
 
+/** What GitHub's list says of a pull request that may be over. */
+const EndedPull = z.object({ number: z.number().int().positive(), state: z.enum(["open", "closed"]), merged_at: z.string().nullable() });
+
 /**
  * Opens the pull request from the issue's branch to `text.base`, or updates
  * the title and body of the one already open from it. The token needs
@@ -159,20 +162,59 @@ export async function findIssuePull(
   return found.ok ? { ok: true, value: found.value === undefined ? undefined : { number: found.value.number, url: found.value.html_url } } : found;
 }
 
+/** How the issue's pull request stands: still open, merged, or closed without merging. */
+export interface PullOutcome {
+  readonly number: number;
+  readonly outcome: "open" | "merged" | "closed";
+}
+
+/**
+ * How the pull request from the issue's branch stands, or undefined when
+ * there never was one. An open one counts before any other; otherwise the
+ * newest does, since a build that starts over leaves its old pull request
+ * closed. The token needs pull_requests: read. Never throws.
+ */
+export async function readPullOutcome(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch = fetch): Promise<Result<PullOutcome | undefined>> {
+  const listed = await pullsFrom(token, repo, issue, { state: "all", sort: "created", direction: "desc" }, z.array(EndedPull), fetchImpl);
+  if (!listed.ok) {
+    return listed;
+  }
+  const pull = listed.value.find((one) => one.state === "open") ?? listed.value[0];
+  if (pull === undefined) {
+    return { ok: true, value: undefined };
+  }
+  // GitHub calls a merged pull request closed too: merged_at tells the two apart.
+  const outcome = pull.state === "open" ? "open" : pull.merged_at === null ? "closed" : "merged";
+  return { ok: true, value: { number: pull.number, outcome } };
+}
+
 /** The open pull request from the issue's branch, as GitHub lists it. */
 async function openPullFrom(token: string, repo: RepoRef, issue: number, fetchImpl: typeof fetch): Promise<Result<z.infer<typeof Pull> | undefined>> {
-  const open = await callGitHub(fetchImpl, {
+  const open = await pullsFrom(token, repo, issue, { state: "open" }, z.array(Pull), fetchImpl);
+  return open.ok ? { ok: true, value: open.value[0] } : open;
+}
+
+/** The pull requests from the issue's branch that match `query`, read as `schema`. */
+async function pullsFrom<T>(
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  query: Readonly<Record<string, string>>,
+  schema: z.ZodType<T>,
+  fetchImpl: typeof fetch,
+): Promise<Result<T>> {
+  const answer = await callGitHub(fetchImpl, {
     method: "GET",
     path: `/repos/${repo.owner}/${repo.name}/pulls`,
     token,
-    query: { head: `${repo.owner}:${branchFor(issue)}`, state: "open" },
+    query: { head: `${repo.owner}:${branchFor(issue)}`, ...query },
   });
-  if (!open.ok) {
-    return open;
+  if (!answer.ok) {
+    return answer;
   }
-  const found = open.value.status === 200 ? z.array(Pull).safeParse(open.value.body) : undefined;
+  const found = answer.value.status === 200 ? schema.safeParse(answer.value.body) : undefined;
   if (found === undefined || !found.success) {
-    return { ok: false, error: `GitHub answered the pull request lookup with HTTP ${open.value.status}` };
+    return { ok: false, error: `GitHub answered the pull request lookup with HTTP ${answer.value.status}` };
   }
-  return { ok: true, value: found.data[0] };
+  return { ok: true, value: found.data };
 }

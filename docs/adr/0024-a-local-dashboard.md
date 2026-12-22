@@ -53,7 +53,7 @@ It is Greenwright's first network listener, and its pages show text that strange
 
 ### What it needs first
 
-- **Merge detection:** every few polls, `start` looks at the pull request of each issue at `awaiting-pr-approval`. Merged sends `pr.merged`: the run is over, the state label is removed, and the status comment says so. Closed without merging cancels the run, with that as the reason: closing the pull request is a maintainer's no.
+- **Merge detection:** every few polls, `start` (and `watch`, which shares its repository watcher) looks at the pull request of each issue at `awaiting-pr-approval`. Merged sends `pr.merged`: the run is over, the state label is removed, and the status comment says so. Closed without merging cancels the run, with that as the reason: closing the pull request is a maintainer's no.
 - **Store layout 6:** each issue's title, its pull request number, when it was picked up and when it was finished; and a `transitions` table of every state change, with its time and its source. The store stays a cache of GitHub: an issue rebuilt from its status comment starts its history at the rebuild.
 - **Live output in memory:** the last 500 lines of each issue, kept by `start` from what it prints, streamed to the page as server-sent events. The log file already keeps everything; the dashboard adds no second record of it.
 

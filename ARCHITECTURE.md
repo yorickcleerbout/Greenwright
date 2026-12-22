@@ -149,11 +149,13 @@ stateDiagram-v2
     Review --> AwaitingPRApproval: all review checks pass and CI green
     AwaitingPRApproval --> Build: base drift with conflicts
     AwaitingPRApproval --> Merged: human approves and merges
+    AwaitingPRApproval --> Cancelled: human closes the PR without merging
     Build --> Failed: budget exhausted or unrecoverable error
     Review --> Failed: max_fix_rounds exceeded
     Merged --> [*]
     Failed --> [*]
     Declined --> [*]
+    Cancelled --> [*]
 ```
 
 `/wright cancel` moves any non-terminal state to `Cancelled`. `/wright retry` resumes `Failed` and `Blocked` runs from the last checkpoint. Dependency installation (Section 8.7) is a sub-step of `Build`, not a separate state.
@@ -167,7 +169,9 @@ The implementation (`@greenwright/core`, `transition`) refines the diagram in th
 - **`/wright revise` carries its notes** (Step 22). The `command.revise` event holds the maintainer's notes (at most 4,000 characters, the parser's limit), and the issue goes back to spec writing with them and the hash of the spec they are about; the orchestrator hands both to the spec agent. This completes what ADR-0013 left open.
 - **A spec agent can force the gate on.** Besides its text, a real spec agent says whether a maintainer must approve the spec whatever the limits say: when the plan bootstraps a test framework, or when the issue's author has no write access (ADR-0005, Section 8.5). The spec hash is taken over exactly the text it returns: `SPEC.md` followed by `PLAN.md`.
 
-Merged, declined and cancelled runs are final: no event changes them, not even a cancel or a retry. Re-labelling the issue starts a new run.
+Merged, declined and cancelled runs are final: no event changes them, not even a cancel or a retry. Re-labelling the issue does not start a new run: a new issue does.
+
+As built (1.4, [ADR-0024](docs/adr/0024-a-local-dashboard.md)): `start` and `watch` look at the pull request of every issue in `awaiting-pr-approval` after their first poll and after every fifth one. The issues come from the store, not from the issue list, because merging a pull request that says `Closes #7` closes the issue and takes it off the list. The pull request is the one from the issue's own branch, `greenwright/issue-<n>`: an open one if there is one, otherwise the newest, read with a token that has only `pull_requests: read`. Merged moves the issue to `merged`; closed without merging moves it to `cancelled`, with the pull request's number in the state. The status comment and the state label follow at once; when GitHub does not take them, they are written at the next check, for as long as the process runs. A lookup that fails is reported once and leaves the issue waiting.
 
 ### 4.1 Labels
 

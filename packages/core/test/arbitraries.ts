@@ -42,6 +42,7 @@ export const state: fc.Arbitrary<IssueState> = fc.oneof(
   fc.constant<IssueState>({ kind: "merged" }),
   fc.tuple(working, reason).map(([from, r]): IssueState => ({ kind: "failed", from, reason: r })),
   fc.constant<IssueState>({ kind: "cancelled" }),
+  fc.integer({ min: 1 }).map((closedPull): IssueState => ({ kind: "cancelled", closedPull })),
 );
 
 /** Every type of event, with random data where an event carries data. */
@@ -62,5 +63,6 @@ export const event: fc.Arbitrary<IssueEvent> = fc.oneof(
   fc.constant<IssueEvent>({ type: "review.changes-requested" }),
   fc.constant<IssueEvent>({ type: "base.conflicted" }),
   fc.constant<IssueEvent>({ type: "pr.merged" }),
+  fc.integer({ min: 1 }).map((pull): IssueEvent => ({ type: "pr.closed", pull })),
   reason.map((r): IssueEvent => ({ type: "run.failed", reason: r })),
 );

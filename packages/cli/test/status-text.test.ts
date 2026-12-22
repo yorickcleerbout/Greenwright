@@ -83,8 +83,21 @@ describe("statusFor", () => {
     { kind: "merged" },
     { kind: "failed", from: { kind: "build", specHash: HASH }, reason: "budget exhausted" },
     { kind: "cancelled" },
+    { kind: "cancelled", closedPull: 31 },
   ] as const)("gives $kind a status that can be written as a status comment", (state) => {
     expect(renderStatusComment(statusFor(state), "7f3a9c", 7)).toMatchObject({ ok: true });
+  });
+});
+
+describe("statusFor once a run is cancelled", () => {
+  it("says which pull request was closed, when that is what ended it, and how to have the issue worked on again", () => {
+    // A finished issue stays finished, whatever its labels: only a new issue starts a new run.
+    const again = "This issue's run is over: to have Greenwright try again, open a new issue.";
+    expect(statusFor({ kind: "cancelled", closedPull: 31 })).toEqual({
+      headline: "Cancelled",
+      detail: `Pull request #31 was closed without merging, so this run was cancelled. ${again}`,
+    });
+    expect(statusFor({ kind: "cancelled" })).toEqual({ headline: "Cancelled", detail: `This run was cancelled. ${again}` });
   });
 });
 

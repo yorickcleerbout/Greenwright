@@ -50,6 +50,7 @@ import {
   pushCommit,
   reactToComment,
   setIssueLabel,
+  readPullOutcome,
   readRepoFile,
   upsertMarkedComment,
   upsertStatusComment,
@@ -122,6 +123,8 @@ export interface RepoWatcher {
   poll(): Promise<string | undefined>;
   /** Reads the repository's config again, and applies it when it changed. */
   reloadConfig(): Promise<void>;
+  /** Ends the runs whose pull request a maintainer merged or closed since the last check. */
+  checkPulls(): Promise<void>;
 }
 
 /** The watcher of `repo`, for issues labelled `label`. Call start before the first poll. */
@@ -159,6 +162,10 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   let labelsCreated = false;
   // What the last action label on each issue did, for its status comment.
   const lastActions = new Map<number, string>();
+  // The last problem looking up each issue's pull request, so it is said once.
+  const pullProblems = new Map<number, string>();
+  // The issues whose pull request ended their run, until GitHub shows it.
+  const ended = new Set<number>();
 
   return {
     async start() {
@@ -177,6 +184,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     },
     poll,
     reloadConfig,
+    checkPulls,
   };
 
   /**
@@ -507,11 +515,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
     for (const issue of changes.removed) {
       print(`- no longer labelled: #${issue.number}`);
-      written.delete(issue.number);
-      notes.delete(issue.number);
-      waiting.delete(issue.number);
-      labelled.delete(issue.number);
-      labelProblems.delete(issue.number);
+      forget(issue.number);
     }
     current = list.value.issues;
 
@@ -600,6 +604,24 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       }
     }
 
+    return (await report(key, state, commands.statusRequested)).status;
+  }
+
+  /** Forgets what this process said about an issue that is not on the list any more. */
+  function forget(number: number): void {
+    written.delete(number);
+    notes.delete(number);
+    waiting.delete(number);
+    labelled.delete(number);
+    labelProblems.delete(number);
+  }
+
+  /**
+   * Shows the issue's state on GitHub: its status comment, when what it says
+   * changed since this process last wrote it (or `always`), and its state
+   * label. Returns whether each is as it should be.
+   */
+  async function report(key: IssueKey, state: IssueState, always = false): Promise<{ readonly status: boolean; readonly label: boolean }> {
     // With the proxies, the status shows the cost so far, which only grows
     // when agents run; it is compared too, so a new cost is never left out.
     const usage = runs === undefined ? undefined : store.get(key);
@@ -610,30 +632,92 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     const now = store.get(key);
     const cursor = now.ok ? now.value?.commentCursor : undefined;
     const labelCursor = now.ok ? now.value?.labelCursor : undefined;
-    const turn = waiting.has(issue.number);
-    const lastAction = lastActions.get(issue.number);
+    const turn = waiting.has(key.number);
+    const lastAction = lastActions.get(key.number);
     const status = JSON.stringify({ state, usage: shown, cursor, labelCursor, turn, lastAction });
     let ok = true;
-    if (commands.statusRequested || written.get(issue.number) !== status) {
+    if (always || written.get(key.number) !== status) {
       ok = await writeStatus(key, state, shown, turn);
       if (ok) {
-        written.set(issue.number, status);
+        written.set(key.number, status);
       }
     }
-    await setStateLabel(key, state);
-    return ok;
+    return { status: ok, label: await setStateLabel(key, state) };
+  }
+
+  /**
+   * Looks at the pull request of every issue that waits for a maintainer to
+   * merge it, and ends the runs of those that were merged, or closed without
+   * merging (ADR-0024). The issues come from the store, not from the last
+   * poll: merging the pull request closes its issue, which takes it off the
+   * list. A lookup that fails is said once, and done again at the next check.
+   */
+  async function checkPulls(): Promise<void> {
+    const tracked = store.list(fullName);
+    if (!tracked.ok) {
+      print(`✗ ${tracked.error}`);
+      return;
+    }
+    for (const { number, state } of tracked.value) {
+      if (state.kind === "awaiting-pr-approval") {
+        await checkPull({ repo: fullName, number });
+      }
+    }
+    // Also those from an earlier check that GitHub did not take: no poll
+    // looks at a closed issue, so nothing else would write its status again.
+    for (const number of ended) {
+      const key = { repo: fullName, number };
+      const stored = store.get(key);
+      if (!stored.ok || stored.value === undefined) {
+        ended.delete(number);
+        continue;
+      }
+      const shown = await report(key, stored.value.state);
+      if (shown.status && shown.label) {
+        ended.delete(number);
+        if (current?.some((issue) => issue.number === number) !== true) {
+          forget(number);
+        }
+      }
+    }
+  }
+
+  /** Ends the issue's run when its pull request was merged or closed; leaves it waiting otherwise. */
+  async function checkPull(key: IssueKey): Promise<void> {
+    const token = await tokens.get(repo, { pull_requests: "read" });
+    const pull = token.ok ? await readPullOutcome(token.value.token, repo, key.number, deps.fetch) : token;
+    if (!pull.ok) {
+      if (pullProblems.get(key.number) !== pull.error) {
+        print(`! #${key.number}: cannot tell whether its pull request was merged: ${pull.error}`);
+        pullProblems.set(key.number, pull.error);
+      }
+      return;
+    }
+    pullProblems.delete(key.number);
+    if (pull.value === undefined || pull.value.outcome === "open") {
+      return;
+    }
+    const merged = pull.value.outcome === "merged";
+    const applied = store.apply(key, merged ? { type: "pr.merged" } : { type: "pr.closed", pull: pull.value.number });
+    if (!applied.ok) {
+      print(`✗ #${key.number}: ${applied.error}`);
+      return;
+    }
+    print(`  #${key.number}: pull request #${pull.value.number} was ${merged ? "merged" : "closed without merging"} [${applied.value.state.kind}]`);
+    ended.add(key.number);
   }
 
   /**
    * Gives the issue the label of its state and removes any other state
    * label, unless this process gave it that label already. A label that
    * cannot be set is said once and tried again at the next poll that looks
-   * at the issue; it never holds up the issue itself.
+   * at the issue; it never holds up the issue itself. Returns whether the
+   * issue has the label it should.
    */
-  async function setStateLabel(key: IssueKey, state: IssueState): Promise<void> {
+  async function setStateLabel(key: IssueKey, state: IssueState): Promise<boolean> {
     const wanted = stateLabel(state);
     if (labelled.has(key.number) && labelled.get(key.number) === wanted) {
-      return;
+      return true;
     }
     const token = await tokens.get(repo, { issues: "write" });
     if (token.ok && !labelsCreated) {
@@ -654,9 +738,10 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     if (set.ok) {
       labelled.set(key.number, wanted);
       labelProblems.delete(key.number);
-      return;
+      return true;
     }
     sayLabelProblem(key, `! #${key.number}: could not ${wanted === undefined ? "remove its state label" : `set its state label ${wanted}`}: ${set.error}`);
+    return false;
   }
 
   /** Prints a problem with an issue's state label, unless it is what was said last time for that issue. */

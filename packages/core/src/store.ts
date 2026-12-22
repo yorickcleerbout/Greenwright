@@ -68,6 +68,11 @@ export type StoreResult<T> = { readonly ok: true; readonly value: T } | { readon
 export interface Store {
   /** The issue as stored, or undefined if Greenwright has never seen it. */
   get(key: IssueKey): StoreResult<StoredIssue | undefined>;
+  /**
+   * Every issue tracked in `repo`, by number, whether GitHub still lists it
+   * or not. One whose row is damaged is left out: get says so for it.
+   */
+  list(repo: string): StoreResult<readonly StoredIssue[]>;
   /** Starts tracking an issue in intake. An issue that is already tracked is left as it is. */
   track(key: IssueKey): StoreResult<StoredIssue>;
   /**
@@ -274,6 +279,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(
     `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,
   );
+  const selectNumbers = db.prepare("SELECT number FROM issues WHERE repo = ? ORDER BY number");
   const insert = db.prepare(
     "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
@@ -337,6 +343,22 @@ function createStore(db: DatabaseSync, now: () => number): Store {
     get(raw) {
       const key = normaliseKey(raw);
       return key.ok ? guarded(() => read(key.value)) : key;
+    },
+
+    list(raw) {
+      const repo = raw.toLowerCase();
+      if (!REPO.test(repo)) {
+        return fail(`"${raw}" is not a repository as owner/name`);
+      }
+      return guarded(() => {
+        const numbers = z.array(z.object({ number: z.number() })).parse(selectNumbers.all(repo));
+        // A damaged row stops only its own issue, not the ones after it.
+        const issues = numbers.flatMap(({ number }) => {
+          const stored = read({ repo, number });
+          return stored.ok && stored.value !== undefined ? [stored.value] : [];
+        });
+        return { ok: true, value: issues };
+      });
     },
 
     track(raw) {

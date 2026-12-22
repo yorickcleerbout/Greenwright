@@ -31,6 +31,9 @@ const MAX_BACKOFF_MS = 15 * 60_000;
 /** How often a watcher reads its repository's config again: every this many polls. */
 export const CONFIG_CHECK_POLLS = 5;
 
+/** How often a watcher looks at the pull requests that wait for a maintainer: every this many polls. */
+export const PULL_CHECK_POLLS = 5;
+
 /** The process, opened: what every watcher shares, and how to close it. */
 export interface OpenedProcess {
   readonly shared: Omit<WatchProcess, "deps">;
@@ -116,19 +119,28 @@ export interface PollDeps {
 
 /**
  * Polls `watcher` every `intervalMs` until `signal` is aborted, reading its
- * repository's config again every CONFIG_CHECK_POLLS polls, and backing off
- * after a failed poll.
+ * repository's config again every CONFIG_CHECK_POLLS polls, looking at its
+ * waiting pull requests every PULL_CHECK_POLLS, and backing off after a
+ * failed poll.
  */
 export async function pollRepo(watcher: RepoWatcher, deps: PollDeps, signal: AbortSignal, intervalMs: number): Promise<void> {
   let failures = 0;
+  // From the first poll on: a pull request may have been merged while nothing ran.
+  let pullsDue = true;
   for (let polls = 0; !signal.aborted; polls += 1) {
     // Between polls no agent is working, so the limits can change here.
     if (polls > 0 && polls % CONFIG_CHECK_POLLS === 0) {
       await watcher.reloadConfig();
     }
     const problem = await watcher.poll();
+    pullsDue ||= polls % PULL_CHECK_POLLS === 0;
     if (problem === undefined) {
       failures = 0;
+      // Not after a failed poll: GitHub is not answering, or asks to wait.
+      if (pullsDue && !signal.aborted) {
+        await watcher.checkPulls();
+        pullsDue = false;
+      }
     } else {
       failures += 1;
     }

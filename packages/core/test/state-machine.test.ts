@@ -113,6 +113,12 @@ describe("transition", () => {
         { type: "base.conflicted" },
         { kind: "build", specHash: HASH },
       ],
+      [
+        "is cancelled when a maintainer closes the pull request without merging it, and remembers which",
+        { kind: "awaiting-pr-approval", specHash: HASH },
+        { type: "pr.closed", pull: 31 },
+        { kind: "cancelled", closedPull: 31 },
+      ],
     ])("%s", (_description, state, event, next) => {
       expect(transition(state, event)).toEqual({ ok: true, state: next });
     });
