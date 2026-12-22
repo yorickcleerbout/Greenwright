@@ -24,6 +24,12 @@ export interface ApprovedSpec {
   readonly base: string;
 }
 
+/** The spec hash: SHA-256 over SPEC.md followed by PLAN.md (ADR-0005). */
+export const hashOfSpec = ({ spec, plan }: ApprovedSpec["files"]): string =>
+  createHash("sha256")
+    .update(spec + plan, "utf8")
+    .digest("hex");
+
 /**
  * The approved spec, read back from the issue's spec comment, and only if it
  * hashes to `specHash`: never the issue thread, never an edited comment.
@@ -32,12 +38,7 @@ export interface ApprovedSpec {
 export async function readApprovedSpec(read: (number: number) => Promise<Result<string | undefined>>, number: number, specHash: string): Promise<ApprovedSpec> {
   const body = valueOf(await read(number));
   const files = body === undefined ? undefined : readSpecComment(body);
-  if (
-    files === undefined ||
-    createHash("sha256")
-      .update(files.spec + files.plan, "utf8")
-      .digest("hex") !== specHash
-  ) {
+  if (files === undefined || hashOfSpec(files) !== specHash) {
     throw new Error(`the approved spec ${specHash.slice(0, 12)} is not in the spec comment any more; ask for a new one with /wright retry`);
   }
   const plan = readPlan(files.plan);
