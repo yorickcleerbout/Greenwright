@@ -16,6 +16,7 @@ import {
   budgetWarning,
   decodeIssueRecord,
   encodeIssueRecord,
+  isFinished,
   isLeftBehind,
   runUntilIdle,
   type Agents,
@@ -66,7 +67,7 @@ import {
 } from "@greenwright/github";
 import type { Limits, MergeResult } from "@greenwright/policy";
 import { runProcess } from "@greenwright/sandbox";
-import type { IntakeIssue } from "@greenwright/agents";
+import { plainMarkdown, type IntakeIssue } from "@greenwright/agents";
 import { compareIssues } from "./changes.js";
 import { createBaselineAgent } from "./baseline-agent.js";
 import { createBuildAgent } from "./build-agent.js";
@@ -84,6 +85,12 @@ import type { WatchDeps } from "./watch.js";
 
 /** The longest notes wright:revise takes, as /wright revise does. */
 const MAX_REVISE_NOTES = 4_000;
+
+/** How much of the notes for a revision the status comment shows. */
+const MAX_SHOWN_NOTES = 300;
+
+/** What an action from the dashboard did, for the terminal. */
+const DONE: Readonly<Record<RunAction["kind"], string>> = { approve: "approved", revise: "changes asked for", retry: "retried", cancel: "cancelled" };
 
 /** How long this process holds an issue while it writes the issue's status. */
 const LEASE_MS = 5 * 60_000;
@@ -178,6 +185,11 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const pullProblems = new Map<number, string>();
   // The issues whose pull request ended their run, until GitHub shows it.
   const ended = new Set<number>();
+  // The issues whose agents work now, and how to stop them.
+  const atWork = new Map<number, AbortController>();
+  // Whether something was asked on the dashboard since the last poll began, and what ends the wait for the next one.
+  let acted = false;
+  let due = new AbortController();
 
   return {
     async start() {
@@ -197,9 +209,97 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     poll,
     reloadConfig,
     checkPulls,
-    act: () => ({ ok: false, error: "nothing can be done from the dashboard yet" }),
-    pause: (sleep, ms, signal) => sleep(ms, signal),
+    act,
+    async pause(sleep, ms, signal) {
+      await sleep(ms, AbortSignal.any([signal, due.signal]));
+    },
   };
+
+  /**
+   * An action from the dashboard. Whoever can use that holds this machine's
+   * App key (ADR-0024), so there is no permission to look up; what is checked
+   * is that the action is about what the person saw.
+   */
+  function act(number: number, action: RunAction, host: string): StoreResult<IssueState> {
+    const refuse = (error: string) => ({ ok: false as const, error });
+    const key = { repo: fullName, number };
+    const stored = store.get(key);
+    if (!stored.ok) {
+      return stored;
+    }
+    if (stored.value === undefined) {
+      return refuse("Greenwright does not know this issue");
+    }
+    const { state } = stored.value;
+    const listed = current?.some((issue) => issue.number === number);
+    // A cancel leaves nothing to work on; anything else would wait for a poll that never looks at the issue.
+    if (action.kind !== "cancel" && listed !== true) {
+      return refuse(
+        listed === undefined
+          ? "Greenwright has not read this repository's issues yet: try again in a moment"
+          : `the issue is closed, or has no ${printable(label)} label any more, so Greenwright does not work on it: open it, or add the label, first`,
+      );
+    }
+    let event: IssueEvent;
+    let said: string;
+    switch (action.kind) {
+      case "approve":
+      case "revise": {
+        if (state.kind !== "awaiting-spec-approval") {
+          return refuse("no spec waits for approval any more");
+        }
+        if (state.specHash !== action.specHash) {
+          return refuse("the spec has changed since this page showed it: read it again first");
+        }
+        if (action.kind === "approve") {
+          event = { type: "command.approve", specHash: action.specHash };
+          said = `approved from the dashboard on ${host}`;
+          break;
+        }
+        const notes = action.notes.trim();
+        if (notes === "") {
+          return refuse("write what should change");
+        }
+        if (notes.length > MAX_REVISE_NOTES) {
+          return refuse(`the notes are longer than ${MAX_REVISE_NOTES.toLocaleString("en-US")} characters`);
+        }
+        event = { type: "command.revise", notes };
+        // Others who follow the issue see why its spec changes; the spec writer gets all of it.
+        said = `changes asked for from the dashboard on ${host}: “${plainMarkdown(printable(notes.replace(/\s+/g, " "), MAX_SHOWN_NOTES))}”`;
+        break;
+      }
+      case "retry":
+        if (state.kind !== "failed" && state.kind !== "blocked") {
+          return refuse("there is nothing to retry");
+        }
+        event = { type: "command.retry" };
+        said = `retried from the dashboard on ${host}`;
+        break;
+      case "cancel":
+        if (isFinished(state)) {
+          return refuse("the run is over already");
+        }
+        event = { type: "command.cancel" };
+        said = `cancelled from the dashboard on ${host}`;
+        break;
+    }
+    const applied = store.apply(key, event, { source: "dashboard" });
+    if (!applied.ok) {
+      return applied;
+    }
+    print(`  #${number}: ${DONE[action.kind]} from the dashboard [${applied.value.state.kind}]`);
+    lastActions.set(number, said);
+    if (action.kind === "cancel") {
+      atWork.get(number)?.abort(new Error("the run was cancelled"));
+      waiting.delete(number);
+      // No poll looks at an issue that is off the list, so its end is written apart.
+      if (listed !== true) ended.add(number);
+    }
+    // Looked at now, though nothing changed on GitHub.
+    acted = true;
+    due.abort();
+    return { ok: true, value: applied.value.state };
+  }
 
   /**
    * Once every agent has a model, starts both proxies and returns how agent
@@ -509,6 +609,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
 
   /** One poll: returns a problem to report, or undefined when all went well. */
   async function poll(): Promise<string | undefined> {
+    if (acted) {
+      acted = false;
+      due = new AbortController();
+      // The whole list, so that every issue on it is looked at.
+      etag = undefined;
+      await reportEnded();
+    }
     const token = await tokens.get(repo, { issues: "read" });
     if (!token.ok) {
       return token.error;
@@ -697,8 +804,14 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
         await checkPull({ repo: fullName, number: issue.number }, issue.pull);
       }
     }
-    // Also those from an earlier check that GitHub did not take: no poll
-    // looks at a closed issue, so nothing else would write its status again.
+    await reportEnded();
+  }
+
+  /**
+   * Writes the end of the runs in `ended` on their issues, until GitHub has
+   * taken it: no poll looks at a closed issue, so nothing else would.
+   */
+  async function reportEnded(): Promise<void> {
     for (const number of ended) {
       const key = { repo: fullName, number };
       const stored = store.get(key);
@@ -884,7 +997,14 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   /** Runs the agents on the issue until it waits; returns where it ended, or undefined after printing why not. */
   async function work(key: IssueKey): Promise<IssueState | undefined> {
     const before = usageOf(key);
-    const run = await runUntilIdle(store, key, agents, stepOptions);
+    const stop = new AbortController();
+    atWork.set(key.number, stop);
+    let run;
+    try {
+      run = await runUntilIdle(store, key, agents, { ...stepOptions, signal: stop.signal });
+    } finally {
+      atWork.delete(key.number);
+    }
     // Whatever the run did, the runs it opened counted; the one that took
     // the issue across 80% of its budget says so, once.
     const after = usageOf(key);
