@@ -27,6 +27,8 @@ export interface StepOptions {
    * model access (the stand-ins need none).
    */
   readonly runs?: { readonly broker: RunBroker; readonly limits: IssueLimits };
+  /** Aborted when the issue's run is cancelled while its agent works. */
+  readonly signal?: AbortSignal;
 }
 
 /**

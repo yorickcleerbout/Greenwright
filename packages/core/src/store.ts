@@ -47,7 +47,7 @@ export interface StoredIssue {
  * issue whose earlier changes are not known: rebuilt from its status
  * comment, or tracked before 1.4.
  */
-export type ChangeSource = "greenwright" | "label" | "comment" | "pull-request" | "restored";
+export type ChangeSource = "greenwright" | "label" | "comment" | "dashboard" | "pull-request" | "restored";
 
 /** Why an issue moves, for its history. */
 export interface ChangeCause {
