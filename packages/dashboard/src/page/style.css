@@ -14,6 +14,7 @@
   --on-green: light-dark(#ffffff, #0c1a14);
   --good: light-dark(#137a4b, #2fd07a);
   --bad: light-dark(#c8322b, #ff7a72);
+  --danger: light-dark(#b42a23, #b8352e);
   --yours: light-dark(#8a5a00, #f2b33d);
   --yours-fill: light-dark(#fdf1d8, #2a2413);
   --yours-rule: light-dark(#e3c480, #5d4a1c);
@@ -536,9 +537,6 @@ button.bar:hover .stage-name {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ask + .log {
-  margin-top: 0.75rem;
-}
 .line {
   display: block;
   /* What does not fit goes on under the text, not under the time. */
@@ -600,6 +598,77 @@ button.bar:hover .stage-name {
   color: var(--on-green);
   font-weight: 600;
   text-decoration: none;
+}
+button.button {
+  border: 0;
+  cursor: pointer;
+}
+.button:hover {
+  filter: brightness(1.08);
+}
+.button.other {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--yours-rule);
+}
+.button.danger {
+  background: var(--danger);
+  color: #ffffff;
+}
+.quiet {
+  border: 0;
+  padding: 0.4375rem 0.25rem;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.quiet:hover {
+  color: var(--ink);
+}
+:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.625rem;
+}
+.actions span {
+  color: var(--muted);
+}
+:is(.actions, .ask) + .log {
+  margin-top: 0.75rem;
+}
+textarea {
+  display: block;
+  width: 100%;
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--yours-rule);
+  border-radius: 0.4375rem;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.problem {
+  margin: 0 0 1rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.5625rem;
+  background: var(--column);
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+.end {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--rule);
+}
+.end p {
+  margin: 0.25rem 0 0.75rem;
 }
 .reason {
   padding: 0.75rem 0.875rem;
