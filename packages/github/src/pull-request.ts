@@ -166,6 +166,8 @@ export async function findIssuePull(
 export interface PullOutcome {
   readonly number: number;
   readonly outcome: "open" | "merged" | "closed";
+  /** When it was merged or closed, by GitHub's clock, in milliseconds since 1970; absent while it is open. */
+  readonly endedAtMs?: number;
 }
 
 /**

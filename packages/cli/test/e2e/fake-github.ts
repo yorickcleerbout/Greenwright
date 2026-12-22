@@ -51,6 +51,7 @@ export interface Pull {
   body: string;
   state: "open" | "closed";
   merged_at: string | null;
+  closed_at: string | null;
   readonly reviews: { readonly commit_id: string; readonly body: string; readonly comments: readonly unknown[] }[];
 }
 export interface CheckRun {
@@ -418,6 +419,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
               html_url: `https://github.com/acme/shop/pull/${pull.number}`,
               state: pull.state,
               merged_at: pull.merged_at,
+              closed_at: pull.closed_at,
             }))
             .reverse(),
         );
@@ -440,6 +442,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
           body: String(body?.body),
           state: "open",
           merged_at: null,
+          closed_at: null,
           reviews: [],
         };
         pulls.push(pull);
@@ -557,6 +560,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       if (pull === undefined) throw new Error(`there is no pull request #${number}`);
       pull.state = "closed";
       pull.merged_at = new Date().toISOString();
+      pull.closed_at = pull.merged_at;
       for (const closes of pull.body.matchAll(/Closes #(\d+)/g)) closedIssues.add(Number(closes[1]));
     },
     /** A maintainer closes pull request `number` without merging it: its issue stays open. */
@@ -564,6 +568,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       const pull = pulls.find((one) => one.number === number);
       if (pull === undefined) throw new Error(`there is no pull request #${number}`);
       pull.state = "closed";
+      pull.closed_at = new Date().toISOString();
     },
     /** Lets watch poll `count` more times, then stops it: the signal to give it. */
     pollTimes(count: number): AbortSignal {

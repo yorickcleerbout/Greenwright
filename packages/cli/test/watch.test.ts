@@ -237,6 +237,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
             html_url: "https://github.com/acme/shop/pull/31",
             state: pull === "open" ? "open" : "closed",
             merged_at: pull === "merged" ? "2026-12-22T09:00:00Z" : null,
+            closed_at: pull === "open" ? null : "2026-12-22T09:00:00Z",
           },
         ]);
       }
