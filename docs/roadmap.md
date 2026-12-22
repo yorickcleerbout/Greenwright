@@ -7,8 +7,11 @@ What Greenwright intends to do over the next year (2027), and what it does not i
 - **Supply chain and assurance.** The OpenSSF Best Practices badge at silver and then gold, and a higher OpenSSF Scorecard score.
 - **Toolchain upgrades,** one at a time, with the test suite as the judge: TypeScript 7 is the last one left, after Vitest 5 and the Ubuntu 26.04 CI runners. Node.js 24 stays the minimum, as the [compatibility promise](compatibility.md) says.
 
-F1 is done: 1.3 serves every listed repository from one `greenwright start`, sets it up as a service with `greenwright service install`, shows each issue's state as a label, and lets a maintainer steer a run with four action labels ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)).
 - **Fixes and small improvements** from issues and the trials, in minor and patch releases.
+
+F1 is done: 1.3 serves every listed repository from one `greenwright start`, sets it up as a service with `greenwright service install`, shows each issue's state as a label, and lets a maintainer steer a run with four action labels ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)).
+
+F2 is done: 1.4 adds [a dashboard](dashboard.md) on your own machine, with every run on a board, the agents' and the tests' output live, and the spec to read and approve there. It also finishes a run when its pull request is merged or closed ([ADR-0024](adr/0024-a-local-dashboard.md)). F3 is next.
 
 ## Next: from one repository to a software factory
 
@@ -17,7 +20,7 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 | Phase | What | Release |
 |---|---|---|
 | **F1** (done) | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands, and action labels (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) to steer a run without typing commands ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)). | 1.3 |
-| **F2** | **A dashboard** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can approve, revise, retry or cancel from there ([ADR-0024](adr/0024-a-local-dashboard.md)). | 1.4 |
+| **F2** (done) | **[A dashboard](dashboard.md)** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can read, approve, revise, retry or cancel from there ([ADR-0024](adr/0024-a-local-dashboard.md)). | 1.4 |
 | **F3** | **Pipelines as code** in `.greenwright/pipelines/`: agent steps, check steps in the sandbox, and gates. Config presets (`extends`), and scheduled and chained jobs. | 1.5 |
 | **F4** | **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with fallback models, and the two reviewers on different providers to reduce shared blind spots. | 1.6 |
 | **F5** | **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI) beside the built-in agent loop, in the same sandbox, reaching models only through the proxy. | 1.7 |
@@ -26,7 +29,7 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 | **F8** | **A merge gate and an `auto` merge mode:** a risk rating for each pull request against a merge policy. `auto` is off by default and merges only low-risk pull requests whose checks all pass, decided by code, not by a model. | 1.10 |
 | **F9** | **Scale:** remote runners, signed sandbox images, gVisor, Postgres and several workers. | 2.0 |
 
-Also wanted, for the dashboard, after F2:
+Also wanted, for the dashboard, in one of the phases after F2:
 
 - **A navigation bar at the side, with a tab for each part:** the runs, the agents, and what later phases add, such as pipelines.
 - **An Agents tab:** each agent's Markdown definition, which you can read, edit, and give a name of your own. The security model says today that agents are Greenwright's own files, read from its package only ([ADR-0019](adr/0019-agents-defined-in-markdown-files.md), T29 in the [threat model](threat-model.md)), so editing them needs a decision of its own first: where an edited agent is kept, which parts of it can never be changed, and what happens to it at an upgrade. Reading them and naming them need no such decision.
