@@ -81,7 +81,7 @@ import { describeLimitChanges, repoLimits } from "./limits.js";
 import { statusFor } from "./status-text.js";
 import type { ProxyHost } from "./proxy-host.js";
 import type { RunSlots } from "./run-slots.js";
-import { GREENWRIGHT_LABELS, STATE_LABELS, actionOfLabel, stateLabel } from "./state-labels.js";
+import { STATE_LABELS, actionOfLabel, greenwrightLabels, stateLabel } from "./state-labels.js";
 import { createProxyBroker } from "./run-broker.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
@@ -189,8 +189,10 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   // problem setting one, so it is said once (ADR-0023).
   const labelled = new Map<number, string | undefined>();
   const labelProblems = new Map<number, string>();
-  // Whether the state labels exist in the repository, created at its first update.
+  // Whether the labels exist in the repository, created at its first poll.
   let labelsCreated = false;
+  // The last reason they could not be created, so it is said once.
+  let labelsProblem: string | undefined;
   // What the last action label on each issue did, for its status comment.
   const lastActions = new Map<number, string>();
   // The last problem looking up each issue's pull request, so it is said once.
@@ -673,6 +675,9 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       etag = undefined;
       await reportEnded();
     }
+    if (!labelsCreated) {
+      await createOurLabels();
+    }
     const token = await tokens.get(repo, { issues: "read" });
     if (!token.ok) {
       return token.error;
@@ -939,19 +944,6 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return true;
     }
     const token = await tokens.get(repo, { issues: "write" });
-    if (token.ok && !labelsCreated) {
-      // At the repository's first update: every state and action label, with its colour
-      // and description. One that exists already is left as it is.
-      const created = await createLabels(token.value.token, repo, GREENWRIGHT_LABELS, deps.fetch);
-      if (created.ok) {
-        labelsCreated = true;
-        if (created.value.created.length > 0) {
-          print(`    created ${created.value.created.length} of Greenwright's labels in ${fullName}`);
-        }
-      } else {
-        sayLabelProblem(key, `! could not create the state labels: ${created.error}`);
-      }
-    }
     const family = STATE_LABELS.map((label) => label.name);
     const set = token.ok ? await setIssueLabel(token.value.token, repo, key.number, { wanted, family }, deps.fetch) : token;
     if (set.ok) {
@@ -961,6 +953,28 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     }
     sayLabelProblem(key, `! #${key.number}: could not ${wanted === undefined ? "remove its state label" : `set its state label ${wanted}`}: ${set.error}`);
     return false;
+  }
+
+  /**
+   * Creates the repository's labels, with their colours and descriptions,
+   * before anything is read: the one that starts a run has to be there for
+   * someone to add it. One that exists already is left as it is. A refusal
+   * is said once and tried again at the next poll; it holds nothing up.
+   */
+  async function createOurLabels(): Promise<void> {
+    const token = await tokens.get(repo, { issues: "write" });
+    const created = token.ok ? await createLabels(token.value.token, repo, greenwrightLabels(label), deps.fetch) : token;
+    if (!created.ok) {
+      if (labelsProblem !== created.error) {
+        print(`! could not create Greenwright's labels: ${created.error}`);
+        labelsProblem = created.error;
+      }
+      return;
+    }
+    labelsCreated = true;
+    if (created.value.created.length > 0) {
+      print(`Created ${created.value.created.length} of Greenwright's labels in ${fullName}`);
+    }
   }
 
   /** Prints a problem with an issue's state label, unless it is what was said last time for that issue. */

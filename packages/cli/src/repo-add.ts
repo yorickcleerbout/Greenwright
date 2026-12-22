@@ -15,7 +15,7 @@ import {
 } from "@greenwright/config";
 import { createAppMinter, createLabels, createTokenStore, getDefaultBranch, proposeFile, readRepoFile, type RepoRef } from "@greenwright/github";
 import type { CheckDeps } from "./check.js";
-import { GREENWRIGHT_LABELS } from "./state-labels.js";
+import { greenwrightLabels } from "./state-labels.js";
 
 /** Where a repository keeps its Greenwright settings (Section 9.2). */
 const CONFIG_PATH = ".greenwright/config.yml";
@@ -126,15 +126,15 @@ export async function runRepoAdd(deps: CheckDeps, repo: RepoRef): Promise<number
   return listOnThisHost();
 
   /**
-   * Creates the state labels (ADR-0023), with a token that may only write
-   * issues. A refusal does not stop the opt-in: start and watch create
-   * them too, at the repository's first status update.
+   * Creates Greenwright's labels (ADR-0023), the one that starts a run
+   * among them, with a token that may only write issues. A refusal does not
+   * stop the opt-in: start and watch create them too, before their first poll.
    */
   async function createOurLabels(): Promise<void> {
     const token = await tokens.get(repo, { issues: "write" });
-    const created = token.ok ? await createLabels(token.value.token, repo, GREENWRIGHT_LABELS, deps.fetch) : token;
+    const created = token.ok ? await createLabels(token.value.token, repo, greenwrightLabels(), deps.fetch) : token;
     if (!created.ok) {
-      print(`! Could not create Greenwright's labels in ${fullName}: ${created.error}; start and watch try again at the first status update`);
+      print(`! Could not create Greenwright's labels in ${fullName}: ${created.error}; start and watch try again`);
       return;
     }
     print(

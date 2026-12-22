@@ -52,8 +52,16 @@ export const ACTION_LABELS: readonly LabelSpec[] = [
   { name: "wright:cancel", color: "e4e669", description: "Stop Greenwright on this issue" },
 ];
 
-/** Every label Greenwright creates in a repository: the state labels, then the action labels. */
+/** The label that starts a run, unless `start` or `watch` is told another. */
+export const DEFAULT_LABEL = "wright";
+
+/** The labels that are Greenwright's own: the state labels, then the action labels. */
 export const GREENWRIGHT_LABELS: readonly LabelSpec[] = [...STATE_LABELS, ...ACTION_LABELS];
+
+/** Every label Greenwright creates in a repository: the one that starts a run, called `trigger`, then the state labels and the action labels. */
+export function greenwrightLabels(trigger: string = DEFAULT_LABEL): readonly LabelSpec[] {
+  return [{ name: trigger, color: "2ea44f", description: "Greenwright turns this issue into a reviewed pull request" }, ...GREENWRIGHT_LABELS];
+}
 
 /** The actions, by their label's name. */
 const ACTIONS: ReadonlyMap<string, "approve" | "revise" | "retry" | "cancel"> = new Map([
