@@ -146,6 +146,8 @@ describe("runRepoAdd", () => {
       expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
       const created = github.calls.filter((call) => call.call === `POST ${API}/labels`);
       expect(created.map((call) => (call.body as { name: string }).name)).toEqual([
+        // The one that starts a run, so nobody has to create it by hand.
+        "wright",
         "wright:intake",
         "wright:needs-info",
         "wright:baseline",
@@ -164,7 +166,7 @@ describe("runRepoAdd", () => {
         "wright:cancel",
       ]);
       expect(new Set(created.map((call) => call.token))).toEqual(new Set(["test-token:issues=write"]));
-      expect(github.printed).toContain("✓ Created 16 of Greenwright's labels in acme/shop");
+      expect(github.printed).toContain("✓ Created 17 of Greenwright's labels in acme/shop");
     });
 
     it("says when they are there already", async () => {
@@ -179,7 +181,7 @@ describe("runRepoAdd", () => {
 
       expect(await runRepoAdd(github.deps, SHOP)).toBe(0);
       expect(github.printed).toContain(
-        "! Could not create Greenwright's labels in acme/shop: GitHub refused to create the label wright:intake in acme/shop (HTTP 403); start and watch try again at the first status update",
+        "! Could not create Greenwright's labels in acme/shop: GitHub refused to create the label wright in acme/shop (HTTP 403); start and watch try again",
       );
       expect(github.printed.at(-1)).toBe("✓ Listed acme/shop in ~/.greenwright/config.yml (allowed providers: anthropic)");
     });

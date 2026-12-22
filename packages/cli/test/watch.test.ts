@@ -108,7 +108,7 @@ interface World {
   bodies?: Record<number, string>;
   /** Each issue's labels; the trigger label alone unless set. */
   labels?: Record<number, string[]>;
-  /** Whether GitHub refuses to add a label to an issue (as without issues: write). */
+  /** Whether GitHub refuses to create a label, or to add one to an issue (as without issues: write). */
   refuseLabels?: boolean;
   /** Whether GitHub refuses to remove a label from an issue. */
   refuseUnlabel?: boolean;
@@ -254,7 +254,7 @@ function fakeWorld(script: Answer[], world: World = {}) {
       }
 
       if (url === `${base}/repos/acme/shop/labels` && method === "POST") {
-        if (bearer !== WRITE_TOKEN) return reply(403, { message: "Resource not accessible by integration" });
+        if (bearer !== WRITE_TOKEN || world.refuseLabels === true) return reply(403, { message: "Resource not accessible by integration" });
         const name = (JSON.parse(String(init?.body)) as { name: string }).name;
         if (created.includes(name)) return reply(422, { message: "Validation Failed", errors: [{ code: "already_exists" }] });
         created.push(name);
@@ -346,6 +346,7 @@ describe("runWatch", () => {
     expect(await runWatch(world.deps, OPTIONS)).toBe(0);
     expect(world.printed.filter((line) => !line.startsWith("    "))).toEqual([
       'Watching acme/shop for issues labelled "wright" (Ctrl+C to stop)',
+      "Created 17 of Greenwright's labels in acme/shop",
       "1 issue(s) labelled",
       "+ picked up: #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
       "+ picked up: #9 Issue 9 (by dana) https://github.com/acme/shop/issues/9 [intake]; label added by tara (triage)",
@@ -489,6 +490,7 @@ describe("runWatch", () => {
 
       expect(await runWatch(world.deps, OPTIONS)).toBe(0);
       expect(world.created).toEqual([
+        "wright",
         "wright:intake",
         "wright:needs-info",
         "wright:baseline",
@@ -508,6 +510,34 @@ describe("runWatch", () => {
       ]);
       expect(world.issueLabels[7]).toEqual(["wright", "bug", "wright:awaiting-spec-approval"]);
       expect(world.issueLabels[9]).toEqual(["wright", "wright:awaiting-spec-approval"]);
+    });
+
+    it("creates the labels before there is any issue to work on, the one that starts a run among them, by the name it has here", async () => {
+      const world = fakeWorld([
+        { status: 200, body: [], etag: '"e1"' },
+        { status: 200, body: [], etag: '"e2"' },
+      ]);
+
+      expect(await runWatch(world.deps, { ...OPTIONS, label: "ship it" })).toBe(0);
+      expect(world.created).toHaveLength(17);
+      expect(world.created[0]).toBe("ship it");
+      expect(world.printed.filter((line) => line.includes("labels in"))).toEqual(["Created 17 of Greenwright's labels in acme/shop"]);
+    });
+
+    it("says once when it cannot create the labels, and works on the issues all the same", async () => {
+      const world = fakeWorld(
+        [
+          { status: 200, body: [issue(7)], etag: '"e1"' },
+          { status: 200, body: [issue(7)], etag: '"e2"' },
+        ],
+        { refuseLabels: true },
+      );
+
+      expect(await runWatch(world.deps, OPTIONS)).toBe(0);
+      expect(world.printed.filter((line) => line.includes("could not create"))).toEqual([
+        "! could not create Greenwright's labels: GitHub refused to create the label wright in acme/shop (HTTP 403)",
+      ]);
+      expect(world.printed).toContain("    #7: intake → baseline → spec-and-plan → awaiting-spec-approval");
     });
 
     it("never takes a state label as an instruction: one set by someone else is replaced by the issue's own, and nothing is built", async () => {
@@ -695,7 +725,7 @@ describe("runWatch", () => {
     const world = fakeWorld([{ status: 200, body: [issue(7, "Fix\u001b[2J\u001b]52;c;ZXZpbA==\u0007 me")], etag: '"e1"' }]);
 
     await runWatch(world.deps, OPTIONS);
-    expect(world.printed[2]).toBe(
+    expect(world.printed[3]).toBe(
       "+ picked up: #7 Fix\uFFFD[2J\uFFFD]52;c;ZXZpbA==\uFFFD me (by dana) https://github.com/acme/shop/issues/7 [intake]; label added by tara (triage)",
     );
   });
@@ -705,7 +735,7 @@ describe("runWatch", () => {
 
     const second = fakeWorld([{ status: 200, body: [issue(7)], etag: '"e1"' }]);
     await runWatch(second.deps, OPTIONS);
-    expect(second.printed[2]).toBe("  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [awaiting-spec-approval]");
+    expect(second.printed[3]).toBe("  #7 Issue 7 (by dana) https://github.com/acme/shop/issues/7 [awaiting-spec-approval]");
   });
 
   it("stops at once, without calling GitHub, when the setup is incomplete", async () => {
