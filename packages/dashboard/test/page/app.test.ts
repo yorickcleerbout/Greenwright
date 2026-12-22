@@ -220,6 +220,72 @@ describe("what an open run says (ADR-0024)", () => {
   });
 });
 
+describe("the spec in a run's panel (ADR-0024)", () => {
+  const hashes = ["a", "b"].map((letter) => letter.repeat(64)) as [string, string];
+  const at = (kind: "awaiting-spec-approval" | "build", specHash: string): { status: number; body: IssueDetailsView } => ({
+    status: 200,
+    body: { ...DETAILS, state: { kind, specHash } },
+  });
+  const spec = (specHash: string, title: string) => ({ status: 200, body: { specHash, spec: `# ${title}\n`, plan: "# Plan\n" } });
+  const RUN_7 = "/api/issues/acme/shop/7";
+  const reads = (page: ReturnType<typeof tab>) => page.asked.filter(({ path }) => path === `${RUN_7}/spec`).length;
+  const button = (page: ReturnType<typeof tab>, key: string) => page.run.querySelectorAll("button").find((one) => one.getAttribute("data-key") === key);
+  const click = async (page: ReturnType<typeof tab>, key: string) => (
+    button(page, key)?.fire("click"),
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  );
+
+  it("is read once at the gate, and again when it was revised; until it is there it cannot be approved", async () => {
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    page.answers[RUN_7] = at("awaiting-spec-approval", hashes[0]);
+    page.answers[`${RUN_7}/spec`] = spec(hashes[0], "First spec");
+    await page.start();
+    await page.refresh();
+    expect(page.run.textContent).toContain("First spec");
+    expect(reads(page)).toBe(1);
+
+    page.answers[RUN_7] = at("awaiting-spec-approval", hashes[1]);
+    // The first one still, as if this answer was on its way already.
+    await page.refresh();
+    expect(page.run.textContent).not.toContain("First spec");
+    expect(button(page, "act-approve")?.getAttribute("disabled")).toBe("");
+    await page.go("#/");
+    page.answers[`${RUN_7}/spec`] = spec(hashes[1], "Second spec");
+    await page.go("#/acme/shop/7");
+    expect(page.run.textContent).toContain("Second spec");
+    expect(button(page, "act-approve")?.getAttribute("disabled")).toBeNull();
+  });
+
+  it("is read for a run that is past the gate only when a person opens it", async () => {
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    page.answers[RUN_7] = at("build", hashes[0]);
+    page.answers[`${RUN_7}/spec`] = spec(hashes[0], "First spec");
+    await page.start();
+    expect(reads(page)).toBe(0);
+    await click(page, "stage-3");
+    expect(page.run.textContent).toContain("First spec");
+    await click(page, "stage-3");
+    await click(page, "stage-3");
+    expect(reads(page)).toBe(1);
+  });
+
+  it("says why it cannot be shown, without asking over and over, and tries again when asked to", async () => {
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    page.answers[RUN_7] = at("awaiting-spec-approval", hashes[0]);
+    page.answers[`${RUN_7}/spec`] = { status: 500, body: { error: "GitHub does not answer" } };
+    await page.start();
+    await page.refresh();
+    expect(page.run.textContent).toContain("GitHub does not answer");
+    expect(reads(page)).toBe(1);
+    page.answers[`${RUN_7}/spec`] = "down";
+    await click(page, "again-spec");
+    expect(page.run.textContent).toContain("Greenwright did not answer");
+    page.answers[`${RUN_7}/spec`] = spec(hashes[0], "First spec");
+    await click(page, "again-spec");
+    expect(page.run.textContent).toContain("First spec");
+  });
+});
+
 describe("steering a run from its panel (ADR-0024)", () => {
   const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
   const GATE: IssueDetailsView = { ...DETAILS, state: { kind: "awaiting-spec-approval", specHash: HASH } };
@@ -353,7 +419,12 @@ describe("the page's app (ADR-0024)", () => {
     await page.start();
     expect(open(page)).toBe("false");
     await page.go("#/acme/shop/7");
-    expect(page.asked.slice(1).map(({ path }) => path)).toEqual(["/api/overview", "/api/issues/acme/shop/7", "/api/issues/acme/shop/7/output?after=0"]);
+    expect(page.asked.slice(1).map(({ path }) => path)).toEqual([
+      "/api/overview",
+      "/api/issues/acme/shop/7",
+      "/api/issues/acme/shop/7/output?after=0",
+      "/api/issues/acme/shop/7/spec",
+    ]);
     expect(page.run.querySelectorAll("h1").map((heading) => heading.textContent)).toEqual(["Discount codes"]);
     expect(open(page)).toBe("true");
     expect(page.document.title).toBe("Discount codes | Greenwright");
