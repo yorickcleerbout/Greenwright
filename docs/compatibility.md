@@ -37,7 +37,7 @@ Configs are strict: a key Greenwright does not know is an error, never ignored. 
 
 `~/.greenwright/state.db` is upgraded automatically when a newer Greenwright first opens it. Before an upgrade, Greenwright keeps a private copy of the store as it was, next to it as `state.db.layout-<n>.backup`, so you can go back to the version you had with the store it used. An older Greenwright refuses a store that a newer one has upgraded, rather than misread it.
 
-The store holds nothing that GitHub does not: deleting it is always safe. Each issue's status comment keeps a record of where the issue is, its comment cursor and what it has spent, and Greenwright restores the issue from it, without running any agent again.
+The store holds nothing a run depends on that GitHub does not: deleting it is always safe. Each issue's status comment keeps a record of where the issue is, its comment cursor and what it has spent, and Greenwright restores the issue from it, without running any agent again. What is lost is history, which the dashboard shows (since 1.4): when an issue was picked up, and the changes of its state until then.
 
 ## Not covered
 
