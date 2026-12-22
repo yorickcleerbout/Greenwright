@@ -10,9 +10,9 @@
 import { randomBytes } from "node:crypto";
 import { describeModelFailure } from "./model-failure.js";
 import { AGENT_LOOP_BOOT, agentLoopInput, type MessagesRequest } from "@greenwright/agents";
-import type { RunAccess } from "@greenwright/core";
+import type { OutputLine, RunAccess } from "@greenwright/core";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
-import { agentStep, type OutputLine } from "./stage-output.js";
+import { agentStep } from "./stage-output.js";
 
 /** What an agent's run needs: the runtime, and the pinned Node.js image the sandbox runs on. */
 export interface AgentRunDeps {

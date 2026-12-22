@@ -2,23 +2,8 @@
 // Greenwright's own progress, what an agent does with its tools, and what the
 // tests and the install print. The dashboard shows it next to the stage. Only
 // the progress goes to the terminal and the log: the rest is too much there.
+import type { OutputKind, OutputLine, OutputStage } from "@greenwright/core";
 import { printable } from "./terminal.js";
-
-/** The stages that have output, by the word their progress lines start with. */
-export type OutputStage = "intake" | "baseline" | "spec" | "build" | "review";
-
-/**
- * What a line is: Greenwright's progress ("note"), something the model said,
- * a file or search it read, a file it wrote, a tool call that was refused, or
- * something a program in the sandbox printed.
- */
-export type OutputKind = "note" | "say" | "read" | "write" | "refused" | "print";
-
-/** One line, clean enough to show: no control characters, and not long. */
-export interface OutputLine {
-  readonly kind: OutputKind;
-  readonly text: string;
-}
 
 /** Takes the lines of an issue's stages. */
 export type OutputSink = (issue: number, stage: OutputStage, line: OutputLine) => void;

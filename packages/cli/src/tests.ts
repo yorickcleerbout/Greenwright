@@ -13,7 +13,8 @@ import { readRegularFile } from "@greenwright/platform";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import { MAX_JUNIT_LENGTH, parseJUnit, type JUnitTest } from "./junit.js";
 import type { NodeProject } from "./node-project.js";
-import { lineTeller, type OutputLine } from "./stage-output.js";
+import type { OutputLine } from "@greenwright/core";
+import { lineTeller } from "./stage-output.js";
 
 /** What a test run needs: the runtime and the image. */
 export interface TestRunDeps {
