@@ -7,6 +7,7 @@ import type { RunProcess } from "@greenwright/sandbox";
 import type { CheckDeps } from "./check.js";
 import { proxyInstance, type ProxiesOutcome, type ProxiesRequest } from "./proxies.js";
 import { createRepoWatcher } from "./repo-watcher.js";
+import type { OutputSink } from "./stage-output.js";
 import { printable } from "./terminal.js";
 import { openWatchProcess, pollRepo } from "./watch-process.js";
 
@@ -24,6 +25,8 @@ export type WatchDeps = CheckDeps & {
   readonly isRunning?: (pid: number) => boolean;
   /** The agents that work on issues; the stand-ins unless given (tests give others). */
   readonly agents?: Agents;
+  /** Told what each stage says while it works; nobody listens unless given. */
+  readonly output?: OutputSink | undefined;
   /** Runs the container runtime's command line; runProcess unless given. */
   readonly run?: RunProcess;
   /** Starts both proxies; startProxies unless given (tests give a fake). */

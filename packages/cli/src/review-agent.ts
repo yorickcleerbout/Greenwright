@@ -17,12 +17,13 @@ import { readConfig } from "./baseline-agent.js";
 import { lastPushedStep } from "./resume.js";
 import { combinedReview, reviewCheckRun, type LensReview } from "./review-publication.js";
 import { reviewWithLens } from "./reviewer.js";
+import { stageOutput, type StageDeps } from "./stage-output.js";
 import { prepareWorkspace, type WorkspaceDeps } from "./workspace.js";
 
 type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
 /** What the review agent needs: the sandboxes, the reviewer's model, and what it reads and writes on GitHub. */
-export interface ReviewAgentDeps {
+export interface ReviewAgentDeps extends StageDeps {
   readonly run: RunProcess;
   readonly runtime: Runtime;
   readonly home: string;
@@ -36,14 +37,13 @@ export interface ReviewAgentDeps {
   readonly findPull: (number: number) => Promise<Result<{ readonly number: number; readonly url: string } | undefined>>;
   readonly publishCheck: (check: CheckRunText) => Promise<Result<unknown>>;
   readonly postReview: (review: PullReviewText) => Promise<Result<unknown>>;
-  readonly print?: (line: string) => void;
   readonly workspace?: Pick<WorkspaceDeps, "remoteUrl" | "protocols" | "randomId">;
 }
 
 /** The review agent. */
 export function createReviewAgent(deps: ReviewAgentDeps): Agents["review"] {
   return async (issue: AgentIssue, specHash: string): Promise<ReviewVerdict> => {
-    const say = (line: string) => deps.print?.(`    #${issue.number} review: ${line}`);
+    const { say, onOutput } = stageOutput(deps, issue.number, "review");
     const access = issue.run;
     if (access === undefined) {
       throw new Error("the review agent needs a model run, and none was opened");
@@ -75,7 +75,7 @@ export function createReviewAgent(deps: ReviewAgentDeps): Agents["review"] {
       // The reviewers the repository names, from its config at the base (a protected path, so the build cannot change it).
       const config = valueOf(await readConfig(workspace.workspace));
       const lenses = config?.review?.reviewers ?? DEFAULT_REVIEWERS;
-      const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image };
+      const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput };
 
       const reviews: LensReview[] = [];
       for (const lens of lenses) {

@@ -1,7 +1,7 @@
 // What each part of the page says (ADR-0024), as descriptions for render.
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
-import type { IssueState, StateChange } from "@greenwright/core";
+import type { IssueState, KeptOutputLine, OutputStage, StateChange } from "@greenwright/core";
 import type { IssueDetailsView, IssueView, Overview } from "../source.js";
 import { h, type Content, type Tree } from "./tree.js";
 
@@ -96,8 +96,33 @@ export function list(overview: Overview, repo?: string): Content[] {
   ];
 }
 
-/** One run, stage by stage. */
-export function runPanel(run: IssueDetailsView, nowMs: number): Content[] {
+/** Which stages have output to show, and which of them a person opened or closed; the others follow the run. */
+export interface PanelOutput {
+  readonly stages: ReadonlySet<number>;
+  readonly chosen: ReadonlyMap<number, boolean>;
+}
+
+/** The place on the panel of a stage that has output. */
+export function stageOfOutput(stage: OutputStage): number {
+  return OUTPUT_AT[stage];
+}
+const OUTPUT_AT: Readonly<Record<OutputStage, number>> = { intake: 0, baseline: 1, spec: 2, build: 4, review: 5 };
+
+/** How test runners mark a test that passed, and one that did not. */
+const PASSED = /^\s*(?:[✓✔√]|(?:PASS|ok)\b)/;
+const FAILED = /^\s*(?:[✗✘✖×]|(?:FAIL|not ok)\b)/;
+
+/** A line of a stage's output. */
+export function outputLine({ kind, text, atMs }: KeptOutputLine): Tree {
+  const result = kind !== "print" ? "" : PASSED.test(text) ? " pass" : FAILED.test(text) ? " fail" : "";
+  const at = new Date(atMs);
+  return h("span", { class: `line ${kind}${result}` }, h("time", { datetime: at.toISOString() }, at.toLocaleTimeString("en-GB")), " ", text);
+}
+
+const NO_OUTPUT: PanelOutput = { stages: new Set(), chosen: new Map() };
+
+/** One run, stage by stage. A stage's output is an empty `pre` here, which the page fills as it comes. */
+export function runPanel(run: IssueDetailsView, nowMs: number, output: PanelOutput = NO_OUTPUT): Content[] {
   const { usage, history } = run;
   return [
     h(
@@ -107,7 +132,7 @@ export function runPanel(run: IssueDetailsView, nowMs: number): Content[] {
       h("a", { class: "close", href: "#/", "aria-label": "Close" }, "✕"),
     ),
     history[0]?.source === "restored" ? h("p", { class: "empty" }, "What happened before is not known: Greenwright found this run again partway.") : undefined,
-    h("ol", { class: "stages" }, ...stagesOf(run, nowMs)),
+    h("ol", { class: "stages" }, ...stagesOf(run, nowMs, output)),
   ].filter((part) => part !== undefined);
 }
 
@@ -200,7 +225,8 @@ function columnsOf({ waiting, stuck, running, recent }: Overview, repo: string |
   return COLUMNS.map((column, index) => ({ ...column, runs: runs.filter((run) => columnOf(run) === index) }));
 }
 
-const stageOf = (state: IssueState): number | undefined => STAGE_OF[state.kind === "failed" ? state.from.kind : state.kind];
+/** The place on the panel of the stage a run is in, or failed in; undefined when its state does not say. */
+export const stageOf = (state: IssueState): number | undefined => STAGE_OF[state.kind === "failed" ? state.from.kind : state.kind];
 
 function toneOf(state: IssueState): Tone {
   switch (state.kind) {
@@ -254,6 +280,7 @@ function card(run: IssueView, nowMs: number): Tree {
     h("span", { class: "top" }, h("span", {}, nameOf(run)), since(run, nowMs)),
     h("span", { class: "title" }, titleOf(run)),
     h("span", { class: `status ${tone}` }, run.working ? h("span", { class: "spin" }) : undefined, statusOf(run)),
+    run.latest === undefined ? undefined : h("span", { class: "latest" }, run.latest),
   );
 }
 
@@ -273,7 +300,7 @@ function wayOf(run: IssueView): Tree | undefined {
 }
 
 /** The seven stages of a run: what is done, where it is, and what is to come. */
-function stagesOf(run: IssueDetailsView, nowMs: number): Tree[] {
+function stagesOf(run: IssueDetailsView, nowMs: number, output: PanelOutput): Tree[] {
   const { state, history } = run;
   const ended = history.at(-1);
   // Cancelled or declined: it stopped where the last change left from.
@@ -284,20 +311,38 @@ function stagesOf(run: IssueDetailsView, nowMs: number): Tree[] {
     const here = index === at;
     const took = index > at ? undefined : timeIn(history, index, nowMs);
     const note = here ? hereNote(run) : index < at ? doneNote(history, index) : undefined;
-    const body = here ? bodyOf(run) : [];
+    const said = output.stages.has(index);
+    // Not where a person is asked something: that is what they should see there.
+    const open = said && (output.chosen.get(index) ?? (here && (toneOf(state) === "" || toneOf(state) === "bad")));
+    const body = [...(here ? bodyOf(run) : []), ...(open ? logOf(index, here && run.working) : [])];
+    const bar = [
+      h("span", { class: "mark" }, here && run.working ? h("span", { class: "spin" }) : markOf(place, gate)),
+      h("span", { class: "label" }, h("span", { class: "stage-name" }, name), note === undefined ? undefined : h("span", { class: "note" }, note)),
+      took === undefined ? undefined : h("span", { class: "took" }, duration(took)),
+    ];
     return h(
       "li",
       { class: `stage ${place}${gate ? " gate" : ""}` },
-      h(
-        "div",
-        { class: "bar" },
-        h("span", { class: "mark" }, here && run.working ? h("span", { class: "spin" }) : markOf(place, gate)),
-        h("span", { class: "label" }, h("span", { class: "stage-name" }, name), note === undefined ? undefined : h("span", { class: "note" }, note)),
-        took === undefined ? undefined : h("span", { class: "took" }, duration(took)),
-      ),
+      said
+        ? h("button", { class: "bar", type: "button", "aria-expanded": String(open), "data-key": `stage-${index}` }, ...bar, h("span", { class: "chevron" }))
+        : h("div", { class: "bar" }, ...bar),
       body.length === 0 ? undefined : h("div", { class: "body" }, ...body),
     );
   });
+}
+
+/** Where a stage's output goes, and what is under it while more is coming. */
+function logOf(stage: number, live: boolean): Tree[] {
+  // It scrolls, so the keyboard must be able to get there.
+  const log = h("pre", { class: "log", role: "region", "aria-label": `Output: ${STAGES[stage]?.name ?? ""}`, tabindex: "0", "data-key": `log-${stage}` });
+  if (!live) return [log];
+  const foot = h(
+    "div",
+    { class: "live" },
+    h("span", {}, "Live from the agent"),
+    h("button", { class: "again", type: "button", "data-key": `follow-${stage}` }, "Follow again"),
+  );
+  return [log, foot];
 }
 
 function markOf(place: string, gate: boolean): string {

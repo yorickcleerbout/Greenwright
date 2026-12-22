@@ -18,6 +18,8 @@ export interface DashboardSource {
   overview(): StoreResult<unknown>;
   /** One issue, or undefined when it is not tracked. */
   issue(repo: string, number: number): StoreResult<unknown>;
+  /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */
+  output(repo: string, number: number, after: number): StoreResult<unknown>;
 }
 
 export interface DashboardServerOptions {
@@ -48,7 +50,9 @@ const HEADERS = {
 } as const;
 
 /** /api/issues/<owner>/<name>/<number>, in the characters GitHub allows. */
-const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})$/;
+const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output)?$/;
+/** A line's place in a run's output. */
+const PLACE = /^[0-9]{1,15}$/;
 
 /** An answer before it is written. */
 interface Answer {
@@ -151,7 +155,15 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       return found(source.overview());
     }
     const issue = ISSUE_PATH.exec(url.pathname);
-    return issue === null ? refusal(404, "there is nothing here") : found(source.issue(issue[1] ?? "", Number(issue[2])));
+    if (issue === null) {
+      return refusal(404, "there is nothing here");
+    }
+    const [, repo = "", number, output] = issue;
+    if (output === undefined) {
+      return found(source.issue(repo, Number(number)));
+    }
+    const after = url.searchParams.get("after") ?? "0";
+    return PLACE.test(after) ? found(source.output(repo, Number(number), Number(after))) : refusal(400, "after must be the number of a line");
   }
 }
 

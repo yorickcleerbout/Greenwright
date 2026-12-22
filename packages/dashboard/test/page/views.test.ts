@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
 import type { Content, Tree } from "../../src/page/tree.js";
-import { board, duration, facts, list, money, notices, problemPanel, runPanel, staleNote, tokenPage } from "../../src/page/views.js";
+import { board, duration, facts, list, money, notices, outputLine, problemPanel, runPanel, stageOfOutput, staleNote, tokenPage } from "../../src/page/views.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -119,6 +119,14 @@ describe("the board", () => {
   });
 });
 
+describe("a run at work, on the board", () => {
+  it("shows the last thing its agent did, as text; one without news shows nothing of the kind", () => {
+    const working = issue(BUILD, { working: true, latest: "read <b>src/cart.js</b>" });
+    const cards = classed(board(overview({ running: [working, issue(BUILD, { number: 8 })] })), "card");
+    expect(cards.map((card) => classed(card, "latest").map((latest) => text(latest)))).toEqual([["read <b>src/cart.js</b>"], []]);
+  });
+});
+
 describe("the list", () => {
   it("has the same runs in the board's order, each with its way from label to merge drawn and said in words", () => {
     const rows = all(list(FULL))
@@ -217,6 +225,51 @@ describe("the panel of one run", () => {
     expect(open({ kind: "needs-info", questions: ["Which page?", "Which <b>browser</b>?"] }).said).toMatch(/Which page\? Which <b>browser<\/b>\?/);
     expect(open({ kind: "failed", from: BUILD, reason: "the budget is spent" }).said).toMatch(/the budget is spent.*wright:retry.*wright:cancel/);
     expect(open({ kind: "blocked", reason: "2 tests fail" }).said).toMatch(/2 tests fail.*default branch.*wright:retry/);
+  });
+
+  it("has a stage's output behind its bar: open where the agents are or stopped, closed where they are done, and as a person chose", () => {
+    const shown = (run: IssueDetailsView, chosen: ReadonlyMap<number, boolean> = new Map(), stages: ReadonlySet<number> = new Set([0, 2, 4])) =>
+      classed(runPanel(run, NOW, { stages, chosen }), "stage").map((stage) => ({
+        expanded: all(stage).find((tree) => tree.tag === "button")?.attributes["aria-expanded"],
+        logs: all(stage)
+          .filter((tree) => tree.tag === "pre")
+          .map((log) => log.attributes["data-key"]),
+      }));
+    const none = { expanded: undefined, logs: [] };
+    const closed = { expanded: "false", logs: [] };
+    const working = details(BUILD, TO_BUILD, { working: true });
+    expect(shown(working)).toEqual([closed, none, closed, none, { expanded: "true", logs: ["log-4"] }, none, none]);
+    expect(shown(details({ kind: "failed", from: BUILD, reason: "x" }, TO_BUILD))[4]).toEqual({ expanded: "true", logs: ["log-4"] });
+    // At the gate, what the agents said is done and closed: the question for a person is what is open.
+    expect(shown(details(GATE, TO_BUILD.slice(0, 4)))[2]).toEqual(closed);
+    expect(
+      shown(
+        working,
+        new Map([
+          [2, true],
+          [4, false],
+        ]),
+      ),
+    ).toEqual([closed, none, { expanded: "true", logs: ["log-2"] }, none, closed, none, none]);
+    // Only what is still going on is live, and can be followed.
+    const live = (run: IssueDetailsView) => classed(runPanel(run, NOW, { stages: new Set([4]), chosen: new Map() }), "live").map((foot) => text(foot));
+    expect(live(working)).toEqual(["Live from the agent Follow again"]);
+    expect(live(details({ kind: "failed", from: BUILD, reason: "x" }, TO_BUILD))).toEqual([]);
+  });
+
+  it("gives each line of output its time and its kind, tells a passing test from a failing one, and never reads it as markup", () => {
+    const line = (kind: "note" | "say" | "print" | "refused", said: string) => {
+      const tree = outputLine({ seq: 1, atMs: new Date(2026, 11, 22, 9, 5, 7).getTime(), stage: "build", kind, text: said });
+      return [tree.attributes.class, text(tree)];
+    };
+    expect(line("note", "cloned <b>acme/shop</b>")).toEqual(["line note", "09:05:07 cloned <b>acme/shop</b>"]);
+    expect(line("print", " ✓ adds up")).toEqual(["line print pass", "09:05:07 ✓ adds up"]);
+    expect(line("print", " × adds up")).toEqual(["line print fail", "09:05:07 × adds up"]);
+    expect(line("print", "not ok 3 - adds up")[0]).toBe("line print fail");
+    expect(line("print", "ok 3 - adds up")[0]).toBe("line print pass");
+    expect(line("print", "okay then")[0]).toBe("line print");
+    expect(line("say", "✓ I am done")[0]).toBe("line say");
+    expect((["intake", "baseline", "spec", "build", "review"] as const).map(stageOfOutput)).toEqual([0, 1, 2, 4, 5]);
   });
 
   it("says where a cancelled or declined run stopped", () => {

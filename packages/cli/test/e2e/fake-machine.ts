@@ -90,12 +90,16 @@ export function createFakeMachine(github: FakeGitHub, script: Partial<Record<Scr
       return source === undefined ? undefined : hostPathFrom(source, process.platform);
     };
 
-    if (profile === "install") return reply(0);
+    if (profile === "install") {
+      options.onLine?.("added 214 packages in 3s", "stdout");
+      return reply(0);
+    }
     if (profile === "baseline" || profile === "verifier") {
       const [workspace, outputs] = [mount("/workspace"), mount("/outputs")];
       if (workspace === undefined || outputs === undefined) throw new Error(`the ${profile} sandbox has no workspace or outputs mount: ${args.join(" ")}`);
       const report = await runChecks(workspace);
       await writeFile(join(outputs, "junit.xml"), report.xml);
+      for (const line of report.lines) options.onLine?.(line, "stdout");
       return reply(report.failed ? 1 : 0);
     }
     if (["intake", "spec-writer", "planner", "builder", "reviewer"].includes(profile)) {
@@ -110,6 +114,8 @@ export function createFakeMachine(github: FakeGitHub, script: Partial<Record<Scr
         unscripted.push(agent);
         return reply(0, JSON.stringify({ error: "turns" }));
       }
+      // The loop reports its steps while it works; the intake program has none.
+      if (agent !== "intake") options.onLine?.(JSON.stringify({ tool: "read_file", text: `src/cart.js for the ${agent}` }), "stderr");
       return reply(0, JSON.stringify(next({ data, messages })));
     }
     return reply(0);
@@ -118,9 +124,10 @@ export function createFakeMachine(github: FakeGitHub, script: Partial<Record<Scr
   return { run, sandboxes, asked, unscripted, inputs };
 }
 
-/** Runs every `check(...)` line of the workspace's *.test.js files; a JUnit report, and whether any failed. */
-async function runChecks(workspace: string): Promise<{ xml: string; failed: boolean }> {
+/** Runs every `check(...)` line of the workspace's *.test.js files; a JUnit report, what the runner prints, and whether any failed. */
+async function runChecks(workspace: string): Promise<{ xml: string; lines: string[]; failed: boolean }> {
   const cases: string[] = [];
+  const lines: string[] = [];
   let failed = false;
   for (const file of await testFiles(workspace)) {
     const text = await readFile(join(workspace, file), "utf8");
@@ -132,7 +139,9 @@ async function runChecks(workspace: string): Promise<{ xml: string; failed: bool
         content = "";
       }
       const classname = file.split(sep).join("/");
-      if (content.includes(needle ?? "")) {
+      const passes = content.includes(needle ?? "");
+      lines.push(`\u001b[2m${passes ? "✓" : "✗"}\u001b[22m ${name}`);
+      if (passes) {
         cases.push(`<testcase classname="${classname}" name="${name}"/>`);
       } else {
         failed = true;
@@ -142,7 +151,7 @@ async function runChecks(workspace: string): Promise<{ xml: string; failed: bool
       }
     }
   }
-  return { xml: `<testsuites><testsuite name="all">${cases.join("")}</testsuite></testsuites>`, failed };
+  return { xml: `<testsuites><testsuite name="all">${cases.join("")}</testsuite></testsuites>`, lines, failed };
 }
 
 async function testFiles(root: string, folder = root): Promise<string[]> {

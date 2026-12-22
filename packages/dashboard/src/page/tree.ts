@@ -14,6 +14,11 @@ export interface Attributes {
   readonly role?: string;
   readonly "aria-label"?: string;
   readonly "aria-current"?: string;
+  readonly "aria-expanded"?: string;
+  readonly type?: string;
+  readonly tabindex?: string;
+  /** Names an element for the page's own code, so it is found again after a redraw. */
+  readonly "data-key"?: string;
 }
 
 /** An element: its name, its attributes, and what is in it. A string is text, always. */

@@ -18,6 +18,7 @@ import { DEFAULT_HOST_CONFIG_PATH, dashboardSettings, ensureDashboardToken, read
 import { createDashboardSource, startDashboardServer, type DashboardServer } from "@greenwright/dashboard";
 import { parseRepo } from "@greenwright/github";
 import { createRepoWatcher, type RepoWatcher } from "./repo-watcher.js";
+import { openRunOutput, type RunOutput } from "./run-output.js";
 import { printable } from "./terminal.js";
 import type { WatchDeps } from "./watch.js";
 import { CONFIG_CHECK_POLLS, openWatchProcess, pollRepo } from "./watch-process.js";
@@ -61,6 +62,8 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
   let unreadable: string | undefined;
   let noneSaid = false;
   let dashboard: DashboardServer | undefined;
+  // What the runs say while they work, kept only for the dashboard.
+  let output: RunOutput | undefined;
 
   try {
     print(`Watching the repositories in ${DEFAULT_HOST_CONFIG_PATH} for issues labelled "${printable(options.label)}" (Ctrl+C to stop)`);
@@ -98,6 +101,7 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
   } finally {
     // Before the store it reads from.
     await dashboard?.close();
+    output?.close();
     await opened.close();
   }
 
@@ -115,8 +119,13 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
     if (!token.ok) {
       return without(token.errors.map((error) => error.message).join("; "));
     }
+    const kept = await openRunOutput({ home: deps.home });
+    if (!kept.ok) {
+      print(`! The dashboard shows no output of the runs: ${kept.error}`);
+    }
     const source = createDashboardSource({
       store: shared.store,
+      ...(kept.ok ? { output: kept.value } : {}),
       host: hostname(),
       agents: () => ({ working: shared.slots.inUse(), max: shared.slots.max }),
       repos: () =>
@@ -135,6 +144,7 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
     if (!server.ok) {
       return without(server.error, ` (dashboard.port in ${DEFAULT_HOST_CONFIG_PATH} changes the port)`);
     }
+    output = kept.ok ? kept.value : undefined;
     // Never the token: this line goes to the log too.
     print(`✓ The dashboard is on ${server.value.url}; greenwright dashboard prints the address to open`);
     return server.value;
@@ -210,7 +220,11 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
     // The repositories as last read: a repository listed after start
     // started finds its own settings, such as its allowed providers.
     const watcher = createRepoWatcher(
-      { ...shared, hostConfig: { ...shared.hostConfig, repos }, deps: { ...deps, print: repoPrint } },
+      {
+        ...shared,
+        hostConfig: { ...shared.hostConfig, repos },
+        deps: { ...deps, print: repoPrint, output: (number, stage, line) => output?.add(name, number, stage, line) },
+      },
       repo.value,
       options.label,
     );

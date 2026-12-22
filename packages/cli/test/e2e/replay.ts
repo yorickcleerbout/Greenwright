@@ -59,6 +59,8 @@ export interface Replay {
   readonly machine: ReturnType<typeof createFakeMachine>;
   /** Every line watch printed. */
   readonly printed: string[];
+  /** What each stage said while it worked: "#7 build print: ✓ adds an item". */
+  readonly output: string[];
   /** The issue's status comment, as it stands. */
   status(): string;
   /** The spec hash, as short as /wright approve takes it, from the status comment. */
@@ -87,6 +89,7 @@ export async function replay(
   github.openIssue(issue);
   const machine = createFakeMachine(github, script);
   const printed: string[] = [];
+  const output: string[] = [];
   const admin: AdminClient = {
     issue: async () => ({ ok: true, value: "gwr_test-only-run-token" }),
     usage: async () => ({ ok: true, value: { tokens: 1000, costUsd: 0.01 } }),
@@ -105,6 +108,7 @@ export async function replay(
     github,
     machine,
     printed,
+    output,
     status,
     shownHash: () => /\/wright approve ([0-9a-f]{12})/.exec(status())?.[1] ?? "",
     watch: (polls) => {
@@ -121,6 +125,7 @@ export async function replay(
           isRunning: (pid) => pid === 1,
           startProxies: async () => ({ ok: true, value: proxies }),
           run: machine.run,
+          output: (number, stage, { kind, text }) => output.push(`#${number} ${stage} ${kind}: ${text}`),
         },
         { repo: { owner: "acme", name: "shop" }, label: "wright", intervalMs: 60_000 },
       );

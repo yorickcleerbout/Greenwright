@@ -21,6 +21,10 @@ async function start(source: Partial<DashboardSource> = {}): Promise<DashboardSe
     source: {
       overview: () => (asked.push("overview"), { ok: true, value: OVERVIEW }),
       issue: (repo, number) => (asked.push(`${repo}#${number}`), { ok: true, value: number === 7 ? { number } : undefined }),
+      output: (repo, number, after) => (
+        asked.push(`${repo}#${number} after ${after}`),
+        { ok: true, value: number === 7 ? { lines: [], last: after } : undefined }
+      ),
       ...source,
     },
   });
@@ -122,6 +126,19 @@ describe("the dashboard's server (ADR-0024)", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("gives what a run said from any line on, to whoever has the token", async () => {
+    const { port, asked } = await start();
+    expect(await ask(port, "/api/issues/acme/shop/7/output?after=41", BEARER)).toMatchObject({ status: 200, body: '{"lines":[],"last":41}' });
+    expect(await ask(port, "/api/issues/acme/shop/7/output", BEARER)).toMatchObject({ status: 200, body: '{"lines":[],"last":0}' });
+    expect(await ask(port, "/api/issues/acme/shop/8/output", BEARER)).toMatchObject({ status: 404 });
+    expect(asked).toEqual(["acme/shop#7 after 41", "acme/shop#7 after 0", "acme/shop#8 after 0"]);
+    expect(await ask(port, "/api/issues/acme/shop/7/output?after=1")).toMatchObject({ status: 401 });
+    for (const after of ["-1", "1.5", "x", "", "9".repeat(17)]) {
+      expect(await ask(port, `/api/issues/acme/shop/7/output?after=${after}`, BEARER)).toMatchObject({ status: 400 });
+    }
+    expect(asked).toHaveLength(3);
+  });
+
   it("hands out the page and everything it uses without the token, since a browser cannot send one, and nothing in it runs inline", async () => {
     const { port, asked } = await start();
     const page = await ask(port, "/");
@@ -180,7 +197,11 @@ describe("the dashboard's server (ADR-0024)", () => {
     const options = {
       port: first.port,
       token: TOKEN,
-      source: { overview: () => ({ ok: true as const, value: {} }), issue: () => ({ ok: true as const, value: {} }) },
+      source: {
+        overview: () => ({ ok: true as const, value: {} }),
+        issue: () => ({ ok: true as const, value: {} }),
+        output: () => ({ ok: true as const, value: {} }),
+      },
     };
     expect(await startDashboardServer(options)).toEqual({ ok: false, error: `port ${first.port} of this machine is in use by another program` });
 

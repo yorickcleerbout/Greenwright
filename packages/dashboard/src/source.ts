@@ -3,7 +3,7 @@
 // lately, and the totals. Numbers and names only; the page builds its links
 // from them. Titles and reasons in it are other people's text, which the page
 // only ever shows as text.
-import type { IssueState, StateChange, Store, StoredIssue, Usage } from "@greenwright/core";
+import type { IssueState, OutputPart, StateChange, Store, StoredIssue, Usage } from "@greenwright/core";
 import type { DashboardSource } from "./server.js";
 
 /** The most finished runs the overview lists, newest first. */
@@ -32,6 +32,8 @@ export interface IssueView {
   readonly pickedUpAtMs?: number;
   readonly finishedAtMs?: number;
   readonly usage: Usage;
+  /** The last thing its agent said or did, while its agents work. */
+  readonly latest?: string;
 }
 
 export interface Overview {
@@ -63,6 +65,11 @@ export interface DashboardSourceOptions {
   readonly host: string;
   readonly repos: () => readonly RepoView[];
   readonly agents: () => Overview["agents"];
+  /** What the runs say while they work; none unless given. */
+  readonly output?: {
+    read(repo: string, number: number, after: number): OutputPart;
+    latest(repo: string, number: number): string | undefined;
+  };
   /** The clock; the real one unless given. */
   readonly now?: () => number;
 }
@@ -87,6 +94,8 @@ const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "stuck"
   cancelled: "recent",
 };
 
+const NOTHING_SAID: OutputPart = { lines: [], last: 0 };
+
 export function createDashboardSource(options: DashboardSourceOptions): DashboardSource {
   const { store, host } = options;
   const now = options.now ?? Date.now;
@@ -94,19 +103,24 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
   /** Repositories by their name in lower case, as the store keeps it. */
   const listed = () => new Map(options.repos().map((repo) => [repo.name.toLowerCase(), repo.name]));
 
-  const viewOf = (issue: StoredIssue, names: ReadonlyMap<string, string>): IssueView => ({
-    repo: names.get(issue.repo) ?? issue.repo,
-    number: issue.number,
-    ...(issue.title === undefined ? {} : { title: issue.title }),
-    state: issue.state,
-    sinceMs: issue.updatedAtMs,
+  const viewOf = (issue: StoredIssue, names: ReadonlyMap<string, string>): IssueView => {
     // The step that runs an agent holds the issue's lease for as long as it takes.
-    working: issue.lease !== undefined && PLACE[issue.state.kind] === "running",
-    ...(issue.pull === undefined ? {} : { pull: issue.pull }),
-    ...(issue.pickedUpAtMs === undefined ? {} : { pickedUpAtMs: issue.pickedUpAtMs }),
-    ...(issue.finishedAtMs === undefined ? {} : { finishedAtMs: issue.finishedAtMs }),
-    usage: issue.usage,
-  });
+    const working = issue.lease !== undefined && PLACE[issue.state.kind] === "running";
+    const latest = working ? options.output?.latest(issue.repo, issue.number) : undefined;
+    return {
+      repo: names.get(issue.repo) ?? issue.repo,
+      number: issue.number,
+      ...(issue.title === undefined ? {} : { title: issue.title }),
+      state: issue.state,
+      sinceMs: issue.updatedAtMs,
+      working,
+      ...(issue.pull === undefined ? {} : { pull: issue.pull }),
+      ...(issue.pickedUpAtMs === undefined ? {} : { pickedUpAtMs: issue.pickedUpAtMs }),
+      ...(issue.finishedAtMs === undefined ? {} : { finishedAtMs: issue.finishedAtMs }),
+      usage: issue.usage,
+      ...(latest === undefined ? {} : { latest }),
+    };
+  };
 
   return {
     overview() {
@@ -151,6 +165,14 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
         totals: { month: { sinceMs, ...month.value }, merged: times.length, ...(median === undefined ? {} : { medianTimeToMergeMs: median }) },
       };
       return { ok: true, value: overview };
+    },
+
+    output(repo, number, after) {
+      const stored = store.get({ repo, number });
+      if (!stored.ok || stored.value === undefined) {
+        return stored;
+      }
+      return { ok: true, value: options.output?.read(repo, number, after) ?? NOTHING_SAID };
     },
 
     issue(repo, number) {

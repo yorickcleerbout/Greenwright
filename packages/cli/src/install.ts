@@ -10,6 +10,8 @@ import { join } from "node:path";
 import { oneLine } from "@greenwright/agents";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
 import type { NodeProject, PackageManager } from "./node-project.js";
+import type { OutputLine } from "@greenwright/core";
+import { lineTeller } from "./stage-output.js";
 
 /** What an install needs: the runtime, the image, and the egress proxy's environment. */
 export interface InstallDeps {
@@ -21,6 +23,8 @@ export interface InstallDeps {
   readonly egressEnv: Readonly<Record<string, string>>;
   /** The random part of the sandbox's name; tests give a fixed one. */
   readonly randomId?: () => string;
+  /** Told what the sandbox does while it runs: each line, cleaned. */
+  readonly onOutput?: (line: OutputLine) => void;
 }
 
 /** Each package manager's install: from the lockfile exactly, without scripts, into /deps. */
@@ -95,7 +99,7 @@ export async function installDependencies(
       dependencies: folders.dependencies,
     },
     deps.run,
-    { timeoutMs: INSTALL_TIMEOUT_MS },
+    { timeoutMs: INSTALL_TIMEOUT_MS, ...lineTeller(deps.onOutput) },
   );
   if (!outcome.ok) {
     return { ok: false, error: outcome.error };

@@ -2,7 +2,7 @@
 // limit, and cleanup that always happens.
 import { containerArgs, type SandboxRequest } from "./container-args.js";
 import { sharedPath } from "./host-paths.js";
-import type { ProcessResult, RunProcess } from "./process.js";
+import type { ProcessOptions, ProcessResult, RunProcess } from "./process.js";
 import type { Runtime } from "./runtime.js";
 
 /** How a sandbox run ended, or why it could not start. */
@@ -19,14 +19,15 @@ const START_RETRY_WAITS_MS = [2000, 5000] as const;
 /**
  * Runs the sandbox described by `request` with a wall-clock limit. When the
  * limit runs out, the runtime's own command is killed, but the container may
- * live on without it, so it is removed by name. A sandbox the runtime could
+ * live on without it, so it is removed by name. `onLine` is told what the
+ * container prints as it prints it, unchecked. A sandbox the runtime could
  * not start is started again, twice at most. Never throws.
  */
 export async function runSandbox(
   runtime: Runtime,
   request: SandboxRequest,
   run: RunProcess,
-  options: { readonly timeoutMs: number; readonly sleep?: (ms: number) => Promise<void> },
+  options: { readonly timeoutMs: number; readonly sleep?: (ms: number) => Promise<void>; readonly onLine?: ProcessOptions["onLine"] },
 ): Promise<SandboxOutcome> {
   // The checkout, the dependencies and the outputs as the runtime sees them: on Windows,
   // through Podman's machine (ADR-0015). Translated paths are checked again
@@ -52,6 +53,7 @@ export async function runSandbox(
     run(runtime.command, ["run", ...args.value], {
       timeoutMs: options.timeoutMs,
       ...(request.input === undefined ? {} : { input: request.input }),
+      ...(options.onLine === undefined ? {} : { onLine: options.onLine }),
     });
   // Exit code 125 is the container runtime's own failure (Podman and Docker
   // alike): the container never started, so its program did nothing, and

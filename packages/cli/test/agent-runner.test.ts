@@ -76,6 +76,28 @@ describe("runAgent", () => {
     expect(await runAgent(deps, agent, ACCESS, REQUEST)).toEqual({ ok: false, error });
   });
 
+  it("tells each step the loop reports while the sandbox runs, cleaned, and no more than 1,000 a run", async () => {
+    const lines: unknown[] = [];
+    let toldBeforeItEnded = 0;
+    const { deps } = fakeRuntime(JSON.stringify({ status: 200, body: FINAL, turns: 3 }));
+    const run: RunProcess = async (command, args, options) => {
+      options.onLine?.('{"tool":"read_file","text":"src/cart.js"}', "stderr");
+      // Only what comes on stderr is a step: stdout is the answer.
+      options.onLine?.('{"tool":"read_file","text":"from stdout"}', "stdout");
+      options.onLine?.("(node:1) Warning: something", "stderr");
+      for (let count = 0; count < 2_000; count += 1) options.onLine?.('{"tool":"search","text":"x"}', "stderr");
+      toldBeforeItEnded = lines.length;
+      return deps.run(command, args, options);
+    };
+    await runAgent({ ...deps, run, onOutput: (line) => lines.push(line) }, agent, ACCESS, REQUEST);
+    expect(lines.slice(0, 2)).toEqual([
+      { kind: "read", text: "read src/cart.js" },
+      { kind: "read", text: "searched for x" },
+    ]);
+    expect(lines).toHaveLength(1_000);
+    expect(toldBeforeItEnded).toBe(1_000);
+  });
+
   it("runs the builder's loop with the writing tools, the code still read-only, and hands back the files it changed", async () => {
     const changes = [{ path: "src/discount.js", mode: "100644", content: "export const SAVE10 = 0.1;\n" }];
     const { deps, calls } = fakeRuntime(JSON.stringify({ status: 200, body: FINAL, turns: 7, changes }));

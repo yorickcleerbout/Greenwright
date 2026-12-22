@@ -10,8 +10,9 @@
 import { randomBytes } from "node:crypto";
 import { describeModelFailure } from "./model-failure.js";
 import { AGENT_LOOP_BOOT, agentLoopInput, type MessagesRequest } from "@greenwright/agents";
-import type { RunAccess } from "@greenwright/core";
+import type { OutputLine, RunAccess } from "@greenwright/core";
 import { runSandbox, type RunProcess, type Runtime } from "@greenwright/sandbox";
+import { agentStep } from "./stage-output.js";
 
 /** What an agent's run needs: the runtime, and the pinned Node.js image the sandbox runs on. */
 export interface AgentRunDeps {
@@ -20,6 +21,8 @@ export interface AgentRunDeps {
   readonly image: string;
   /** The random part of the sandbox's name; tests pass a fixed one. */
   readonly randomId?: () => string;
+  /** Told what the sandbox does while it runs: each line, cleaned. */
+  readonly onOutput?: (line: OutputLine) => void;
 }
 
 /** Which sandbox the loop runs in, the code it reads, and how far it may go. */
@@ -39,6 +42,21 @@ export type AgentOutcome =
 
 /** A run of up to 50 turns of a few minutes each: the sandbox gets 30 minutes before it is stopped. */
 export const AGENT_TIMEOUT_MS = 30 * 60_000;
+
+/** The most steps of one run that are told: far more than its turns need. */
+const MAX_STEPS = 1_000;
+
+/** Tells `tell` the steps the loop reports on stderr. What comes from a sandbox is read as data, cleaned, and never without end. */
+function stepTeller(tell: (line: OutputLine) => void): (line: string, stream: "stdout" | "stderr") => void {
+  let told = 0;
+  return (line, stream) => {
+    if (stream !== "stderr" || told >= MAX_STEPS) return;
+    const step = agentStep(line);
+    if (step === undefined) return;
+    told += 1;
+    tell(step);
+  };
+}
 
 /**
  * Runs the agent loop with `request` in `agent`'s sandbox. Errors are
@@ -66,7 +84,7 @@ export async function runAgent(deps: AgentRunDeps, agent: AgentSandbox, access: 
       input: agentLoopInput({ token: access.token, request, limits: agent.limits, ...(agent.profile === "builder" ? { tools: "build" } : {}) }),
     },
     deps.run,
-    { timeoutMs: AGENT_TIMEOUT_MS },
+    { timeoutMs: AGENT_TIMEOUT_MS, ...(deps.onOutput === undefined ? {} : { onLine: stepTeller(deps.onOutput) }) },
   );
   const sandbox = `the ${agent.profile} sandbox`;
   if (!outcome.ok) {

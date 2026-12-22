@@ -21,12 +21,13 @@ import { writePlan } from "./planner.js";
 import { readSpecComment, renderSpecComment, specText } from "./spec-comment.js";
 import { writeSpec } from "./spec-writer.js";
 import { printable } from "./terminal.js";
+import { stageOutput, type StageDeps } from "./stage-output.js";
 import { prepareWorkspace, type WorkspaceDeps } from "./workspace.js";
 
 type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
 /** What the spec agent needs: the sandboxes, the models, and what it reads and writes on GitHub. */
-export interface SpecAgentDeps {
+export interface SpecAgentDeps extends StageDeps {
   readonly run: RunProcess;
   readonly runtime: Runtime;
   /** The user's home directory: run folders live in ~/.greenwright/runs. */
@@ -45,8 +46,6 @@ export interface SpecAgentDeps {
   readonly readSpecComment: (number: number) => Promise<Result<string | undefined>>;
   /** Writes the issue's spec comment (its text, without the marker). */
   readonly writeSpecComment: (number: number, text: string) => Promise<Result<undefined>>;
-  /** Where progress goes; watch prints it. */
-  readonly print?: (line: string) => void;
   /** Overrides for the clone; tests give a local repository. */
   readonly workspace?: Pick<WorkspaceDeps, "remoteUrl" | "protocols" | "randomId">;
 }
@@ -67,7 +66,7 @@ function sha256(text: string): string {
 /** The spec agent. */
 export function createSpecAgent(deps: SpecAgentDeps): Agents["specAndPlan"] {
   return async (issue: AgentIssue): Promise<SpecAndPlanResult> => {
-    const say = (line: string) => deps.print?.(`    #${issue.number} spec: ${line}`);
+    const { say, onOutput } = stageOutput(deps, issue.number, "spec");
     const access = issue.run;
     if (access === undefined) {
       throw new Error("the spec agent needs a model run, and none was opened");
@@ -82,7 +81,7 @@ export function createSpecAgent(deps: SpecAgentDeps): Agents["specAndPlan"] {
     let plan;
     try {
       say(`cloned ${issue.repo} at ${workspace.commit.slice(0, 7)}`);
-      const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image };
+      const sandbox = { run: deps.run, runtime: deps.runtime, image: deps.image, onOutput };
 
       say(`writing the spec (${printable(deps.models.specWriter)})`);
       spec = valueOf(await writeSpec(sandbox, workspace.workspace, access, read, deps.models.specWriter, revision));

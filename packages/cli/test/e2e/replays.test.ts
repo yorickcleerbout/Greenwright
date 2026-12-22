@@ -72,6 +72,38 @@ describe("an issue, from its label to a reviewed pull request", () => {
   });
 });
 
+describe("what each stage says while it works (ADR-0024)", () => {
+  it("is Greenwright's progress, the agents' steps, and what the install and the tests print; only the progress is printed", async () => {
+    const run = await start(goodRun());
+    run.github.commentBefore(2, 7, "wanda", () => `/wright approve ${run.shownHash()}`);
+    await run.watch(1);
+    await run.watch(1);
+
+    const said = (stage: string) => run.output.filter((line) => line.startsWith(`#7 ${stage} `)).map((line) => line.slice(`#7 ${stage} `.length));
+    expect(said("intake")).toEqual(["note: reading the issue", "note: clear enough to start"]);
+    expect(said("baseline")).toEqual([
+      expect.stringMatching(/^note: cloned acme\/shop at [0-9a-f]{7} \(npm\)$/),
+      "note: installing the dependencies",
+      "print: added 214 packages in 3s",
+      "note: running the tests: npm test",
+      "print: ✓ total adds up the cart",
+      "note: green, 1 test(s)",
+    ]);
+    expect(said("spec")).toContain("read: read src/cart.js for the spec-writer");
+    expect(said("spec")).toContain("read: read src/cart.js for the planner");
+    expect(said("build")).toContain("read: read src/cart.js for the builder");
+    expect(said("build")).toContain("print: added 214 packages in 3s");
+    expect(said("build").filter((line) => line.startsWith("print: ✗"))).not.toEqual([]);
+    expect(said("review")).toContain("read: read src/cart.js for the reviewer");
+    expect(said("review")).toContain("note: correctness: passed");
+
+    // Every progress line of an agent is there, as it was printed.
+    const progress = run.printed.flatMap((line) => /^ {4}#7 (baseline|spec|build|review): (.*)$/.exec(line)?.slice(1).join(" note: ") ?? []);
+    expect(run.output.filter((line) => line.includes(" note: ") && !line.startsWith("#7 intake"))).toEqual(progress.map((line) => `#7 ${line}`));
+    expect(run.printed.join("\n")).not.toMatch(/214 packages|for the builder/);
+  });
+});
+
 describe("a lost store", () => {
   it("is rebuilt from the status comment's record: nothing paid for is done again, no comment is posted twice, and the cost carries on", async () => {
     const run = await start(goodRun());

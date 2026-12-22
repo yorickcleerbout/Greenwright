@@ -44,6 +44,16 @@ describe("runSandbox", () => {
     expect(calls[0]?.args.join(" ")).not.toContain("gwr_secret-run-token");
   });
 
+  it("passes on what the container prints while it runs", async () => {
+    const lines: string[] = [];
+    const run: RunProcess = async (_command, args, options) => {
+      if (args[0] === "run") options.onLine?.("1 passing", "stdout");
+      return finished(0);
+    };
+    await runSandbox(PODMAN, REQUEST, run, { timeoutMs: 600_000, onLine: (line, stream) => lines.push(`${stream}: ${line}`) });
+    expect(lines).toEqual(["stdout: 1 passing"]);
+  });
+
   it("shares a Windows checkout through Podman's machine, under /mnt", async () => {
     const { run, calls } = fakeRuntime(finished(0));
     const windows = {

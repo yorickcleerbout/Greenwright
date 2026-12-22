@@ -45,6 +45,7 @@ The store holds nothing a run depends on that GitHub does not: deleting it is al
 - **The agents' prompts, models' answers and the wording of comments.** Greenwright's instructions to its agents improve from release to release, and the spec, plan and review comments read differently as they do. Their markers and the commands in them stay stable.
 - **The sandbox's inside:** the agent loop, the proxies' scripts, and how they talk to each other.
 - **The layout of the store**, beyond the promise above.
+- **What is in `~/.greenwright/output`:** the output of the last runs, for the dashboard. Delete it whenever you like, while Greenwright is stopped.
 - **The dashboard's pages and its JSON API.** The API is for its own page; scripts should use the command line and the labels.
 - **Experimental features**, which the release notes and the docs mark as such.
 

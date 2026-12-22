@@ -3,18 +3,39 @@
 // anywhere; it is taken out of the address at once, so it is not left in the
 // history or in a screenshot, and kept for this tab alone (sessionStorage).
 // The view and the theme are the person's own, kept for the next time.
+import type { KeptOutputLine, OutputPart } from "@greenwright/core";
 import type { IssueDetailsView, Overview } from "../source.js";
 import { h, render, type Content } from "./tree.js";
-import { board, facts, list, notices, problemPanel, runPanel, staleNote, tokenPage } from "./views.js";
+import { board, facts, list, notices, outputLine, problemPanel, runPanel, stageOf, stageOfOutput, staleNote, tokenPage } from "./views.js";
 
 /** How often the page asks again, while it can be seen. */
 export const REFRESH_MS = 5_000;
+/** How often it asks what the open run says, while its agents work. */
+export const LIVE_MS = 1_000;
 
 const TOKEN_KEY = "greenwright-token";
 /** What the address holds: a token, or a run as #/owner/name/number. Anything else is the board alone. */
 const TOKEN = /^#([A-Za-z0-9_-]{43})$/;
 const RUN = /^#\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/[1-9][0-9]{0,8})$/;
 const EVERY_REPO = "All repositories";
+
+/** The most lines the page holds of a run; the server keeps fewer, but a page can stay open for a day. */
+const MAX_LINES = 5_000;
+/** How close to its end a log counts as being at its end. */
+const NEAR_END_PX = 30;
+
+/** What the page knows of what the open run said, and how a person looks at it. */
+interface Said {
+  readonly run: string;
+  details: IssueDetailsView | undefined;
+  lines: KeptOutputLine[];
+  /** The last line the server gave. */
+  last: number;
+  /** The stages a person opened or closed. */
+  readonly chosen: Map<number, boolean>;
+  /** Where a person left each log they scrolled away from its end. */
+  readonly scrolled: Map<string, number>;
+}
 
 interface Answer {
   readonly status: number;
@@ -48,6 +69,10 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   let answeredAtMs = Date.now();
   /** The run that is open, as in its address. */
   let opened: string | undefined;
+  /** What the open run said; gone when it is closed. */
+  let said: Said | undefined;
+  /** The last line in each log that is in the page. */
+  const filled = new WeakMap<Element, number>();
   /** Counts the refreshes: only the newest one's answers are shown. */
   let newest = 0;
 
@@ -76,6 +101,9 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   window.setInterval(() => {
     if (!document.hidden) void refresh();
   }, REFRESH_MS);
+  window.setInterval(() => {
+    if (!document.hidden) void listen();
+  }, LIVE_MS);
   await refresh();
 
   /** Asks for everything the page shows now, and shows it. */
@@ -93,12 +121,21 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     const wanted = RUN.exec(window.location.hash)?.[1];
     // Closing needs no answer.
     if (wanted === undefined) setOpen(undefined);
+    if (said?.run !== wanted) {
+      said = wanted === undefined ? undefined : { run: wanted, details: undefined, lines: [], last: 0, chosen: new Map(), scrolled: new Map() };
+    }
+    const asking = said;
     const refreshing = (newest += 1);
 
     let everything: Answer;
     let run: Answer | undefined;
+    let output: Answer | undefined;
     try {
-      [everything, run] = await Promise.all([ask("/api/overview", token), wanted === undefined ? undefined : ask(`/api/issues/${wanted}`, token)]);
+      [everything, run, output] = await Promise.all([
+        ask("/api/overview", token),
+        wanted === undefined ? undefined : ask(`/api/issues/${wanted}`, token),
+        asking === undefined ? undefined : askOutput(asking, token),
+      ]);
     } catch {
       // Not running, or stopping: what is shown stays, marked as old.
       if (refreshing === newest) show(notice, [staleNote(answeredAtMs)]);
@@ -127,9 +164,11 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     }
     let title = overview === undefined || overview.waiting.length === 0 ? "Greenwright" : `(${overview.waiting.length}) Greenwright`;
     if (run !== undefined && wanted !== undefined) {
-      if (run.status === 200) {
+      if (run.status === 200 && asking !== undefined) {
         const details = run.body as IssueDetailsView;
-        show(panel, runPanel(details, Date.now()));
+        asking.details = details;
+        take(asking, output);
+        showRun();
         title = `${details.title ?? `Issue #${details.number}`} | Greenwright`;
       } else {
         show(panel, problemPanel(problemOf(run)));
@@ -142,6 +181,95 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   async function ask(path: string, token: string): Promise<Answer> {
     const response = await window.fetch(path, { headers: { authorization: `Bearer ${token}` } });
     return { status: response.status, body: await response.json() };
+  }
+
+  /** What `run` said since the last line the page has; undefined when that cannot be asked now. */
+  async function askOutput(run: Said, token: string): Promise<Answer | undefined> {
+    try {
+      return await ask(`/api/issues/${run.run}/output?after=${run.last}`, token);
+    } catch {
+      // The rest of the page says so when nothing answers.
+      return undefined;
+    }
+  }
+
+  /** Asks what the open run says, while its agents work, and adds it. */
+  async function listen(): Promise<void> {
+    const run = said;
+    const token = window.sessionStorage.getItem(TOKEN_KEY);
+    if (run?.details?.working !== true || token === null) return;
+    const added = take(run, await askOutput(run, token));
+    if (added.length === 0 || said !== run) return;
+    showRun();
+    // The first line of another stage: the run moved on, and the page should too, without waiting for its turn.
+    const { state } = run.details;
+    if (added.some(({ stage }) => stageOfOutput(stage) !== stageOf(state))) await refresh();
+  }
+
+  /** Adds the lines of an answer that are new; two answers can overlap. Returns them. */
+  function take(run: Said, answer: Answer | undefined): readonly KeptOutputLine[] {
+    if (answer?.status !== 200) return [];
+    const { lines, last } = answer.body as OutputPart;
+    if (last < run.last) {
+      // The server's output started over: so does this, with the next answer.
+      run.lines = [];
+      run.last = 0;
+      showRun();
+      return [];
+    }
+    const added = lines.filter(({ seq }) => seq > run.last);
+    run.lines.push(...added);
+    if (run.lines.length > MAX_LINES) run.lines = run.lines.slice(-MAX_LINES / 2);
+    run.last = last;
+    return added;
+  }
+
+  /** Shows the open run, with what it said. */
+  function showRun(): void {
+    const run = said;
+    if (run?.details === undefined) return;
+    const stages = new Set(run.lines.map(({ stage }) => stageOfOutput(stage)));
+    if (show(panel, runPanel(run.details, Date.now(), { stages, chosen: run.chosen }))) {
+      for (const button of panel.querySelectorAll("button")) button.addEventListener("click", () => press(run, button));
+      for (const log of panel.querySelectorAll("pre")) {
+        log.addEventListener("scroll", () => {
+          if (log.scrollHeight - log.scrollTop - log.clientHeight < NEAR_END_PX) run.scrolled.delete(keyOf(log));
+          else run.scrolled.set(keyOf(log), log.scrollTop);
+          markFollowing(run, log);
+        });
+      }
+    }
+    for (const log of panel.querySelectorAll("pre")) fill(run, log);
+  }
+
+  /** Adds to `log` the lines it does not have, and nothing else: a selection in it stays, and so does the place a person reads. */
+  function fill(run: Said, log: HTMLPreElement): void {
+    const at = Number(keyOf(log).replace("log-", ""));
+    const before = filled.get(log);
+    const added = run.lines.filter(({ seq, stage }) => seq > (before ?? 0) && stageOfOutput(stage) === at);
+    log.append(...added.map((line) => render(document, outputLine(line))));
+    filled.set(log, added.at(-1)?.seq ?? before ?? 0);
+    // Where the agents are, or stopped, the news is at the end; a stage that is done is read from its start.
+    if (markFollowing(run, log) && run.details !== undefined && stageOf(run.details.state) === at) log.scrollTop = log.scrollHeight;
+    else if (before === undefined) log.scrollTop = run.scrolled.get(keyOf(log)) ?? 0;
+  }
+
+  /** Says on `log` whether it stays at its end, for its looks, and returns it: until a person scrolls away from there. */
+  function markFollowing(run: Said, log: HTMLPreElement): boolean {
+    const following = !run.scrolled.has(keyOf(log));
+    log.setAttribute("data-following", String(following));
+    return following;
+  }
+
+  /** A click on a stage's bar opens or closes its output; one on "Follow again" goes to the end. */
+  function press(run: Said, button: HTMLButtonElement): void {
+    const [what, stage] = keyOf(button).split("-");
+    if (what === "stage") {
+      run.chosen.set(Number(stage), button.getAttribute("aria-expanded") !== "true");
+    } else {
+      run.scrolled.delete(`log-${stage}`);
+    }
+    showRun();
   }
 
   /** Without a token that works: how to get one, and nothing of what was there. */
@@ -190,29 +318,33 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     panel.inert = run === undefined;
     view.inert = run !== undefined;
     if (run === undefined) {
-      focusLink(view, `#/${left}`);
+      focusOn(view, `#/${left}`);
     } else {
       panel.scrollTop = 0;
       panel.focus();
     }
   }
 
-  /** Puts `content` in `place`, unless it is there already; what was scrolled or had the keyboard's focus stays so. */
-  function show(place: HTMLElement, content: readonly Content[]): void {
+  /** Puts `content` in `place`, unless it is there already; what was scrolled or had the keyboard's focus stays so. Returns whether it did. */
+  function show(place: HTMLElement, content: readonly Content[]): boolean {
     const next = JSON.stringify(content);
-    if ((shown.get(place) ?? "[]") === next) return;
+    if ((shown.get(place) ?? "[]") === next) return false;
     shown.set(place, next);
-    const focused = document.activeElement?.getAttribute("href");
+    const { activeElement } = document;
+    const focused = activeElement?.getAttribute("href") ?? activeElement?.getAttribute("data-key");
     const scrolled = [...place.querySelectorAll("ul")].map((column) => column.scrollTop);
     const choice = place === repo ? repo.value : "";
     place.replaceChildren(...content.map((one) => render(document, one)));
     [...place.querySelectorAll("ul")].forEach((column, index) => (column.scrollTop = scrolled[index] ?? 0));
     if (choice !== "") repo.value = choice;
-    if (focused !== null && focused !== undefined) focusLink(place, focused);
+    if (focused !== null && focused !== undefined) focusOn(place, focused);
+    return true;
   }
 
-  function focusLink(place: HTMLElement, href: string): void {
-    [...place.querySelectorAll("a")].find((link) => link.getAttribute("href") === href)?.focus();
+  /** Gives the keyboard's focus to the link to `key`, or the button or log of that name. */
+  function focusOn(place: HTMLElement, key: string): void {
+    const all: HTMLElement[] = [...place.querySelectorAll("a"), ...place.querySelectorAll("button"), ...place.querySelectorAll("pre")];
+    all.find((one) => (one.getAttribute("href") ?? keyOf(one)) === key)?.focus();
   }
 
   /** A setting kept from another time; undefined in a browser that keeps nothing for the page. */
@@ -233,4 +365,5 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   }
 }
 
+const keyOf = (element: Element): string => element.getAttribute("data-key") ?? "";
 const problemOf = ({ status, body }: Answer): string => (body as { error?: string }).error ?? `The dashboard answered with HTTP ${status}.`;
