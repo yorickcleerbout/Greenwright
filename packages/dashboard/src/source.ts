@@ -94,6 +94,8 @@ const PLACE: Readonly<Record<IssueState["kind"], "waiting" | "running" | "stuck"
   cancelled: "recent",
 };
 
+const NOTHING_SAID: OutputPart = { lines: [], last: 0 };
+
 export function createDashboardSource(options: DashboardSourceOptions): DashboardSource {
   const { store, host } = options;
   const now = options.now ?? Date.now;
@@ -101,19 +103,24 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
   /** Repositories by their name in lower case, as the store keeps it. */
   const listed = () => new Map(options.repos().map((repo) => [repo.name.toLowerCase(), repo.name]));
 
-  const viewOf = (issue: StoredIssue, names: ReadonlyMap<string, string>): IssueView => ({
-    repo: names.get(issue.repo) ?? issue.repo,
-    number: issue.number,
-    ...(issue.title === undefined ? {} : { title: issue.title }),
-    state: issue.state,
-    sinceMs: issue.updatedAtMs,
+  const viewOf = (issue: StoredIssue, names: ReadonlyMap<string, string>): IssueView => {
     // The step that runs an agent holds the issue's lease for as long as it takes.
-    working: issue.lease !== undefined && PLACE[issue.state.kind] === "running",
-    ...(issue.pull === undefined ? {} : { pull: issue.pull }),
-    ...(issue.pickedUpAtMs === undefined ? {} : { pickedUpAtMs: issue.pickedUpAtMs }),
-    ...(issue.finishedAtMs === undefined ? {} : { finishedAtMs: issue.finishedAtMs }),
-    usage: issue.usage,
-  });
+    const working = issue.lease !== undefined && PLACE[issue.state.kind] === "running";
+    const latest = working ? options.output?.latest(issue.repo, issue.number) : undefined;
+    return {
+      repo: names.get(issue.repo) ?? issue.repo,
+      number: issue.number,
+      ...(issue.title === undefined ? {} : { title: issue.title }),
+      state: issue.state,
+      sinceMs: issue.updatedAtMs,
+      working,
+      ...(issue.pull === undefined ? {} : { pull: issue.pull }),
+      ...(issue.pickedUpAtMs === undefined ? {} : { pickedUpAtMs: issue.pickedUpAtMs }),
+      ...(issue.finishedAtMs === undefined ? {} : { finishedAtMs: issue.finishedAtMs }),
+      usage: issue.usage,
+      ...(latest === undefined ? {} : { latest }),
+    };
+  };
 
   return {
     overview() {
@@ -160,7 +167,13 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       return { ok: true, value: overview };
     },
 
-    output: () => ({ ok: true, value: undefined }),
+    output(repo, number, after) {
+      const stored = store.get({ repo, number });
+      if (!stored.ok || stored.value === undefined) {
+        return stored;
+      }
+      return { ok: true, value: options.output?.read(repo, number, after) ?? NOTHING_SAID };
+    },
 
     issue(repo, number) {
       const stored = store.get({ repo, number });
