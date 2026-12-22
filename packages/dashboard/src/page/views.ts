@@ -96,10 +96,17 @@ export function list(overview: Overview, repo?: string): Content[] {
   ];
 }
 
-/** Which stages have output to show, and which of them a person opened or closed; the others follow the run. */
-export interface PanelOutput {
+/** How a person looks at the panel, and what they are asking there. */
+export interface PanelView {
+  /** Which stages have output to show, and which of them a person opened or closed; the others follow the run. */
   readonly stages: ReadonlySet<number>;
   readonly chosen: ReadonlyMap<number, boolean>;
+  /** What is open to fill in or confirm: the notes for a revision, or whether to cancel for good. */
+  readonly open?: "revise" | "cancel" | undefined;
+  /** Whether an action is on its way: nothing else can be asked until its answer. */
+  readonly sending?: boolean;
+  /** Why the last action was not carried out. */
+  readonly problem?: string | undefined;
 }
 
 /** The place on the panel of a stage that has output. */
@@ -119,10 +126,10 @@ export function outputLine({ kind, text, atMs }: KeptOutputLine): Tree {
   return h("span", { class: `line ${kind}${result}` }, h("time", { datetime: at.toISOString() }, at.toLocaleTimeString("en-GB")), " ", text);
 }
 
-const NO_OUTPUT: PanelOutput = { stages: new Set(), chosen: new Map() };
+const AS_IT_IS: PanelView = { stages: new Set(), chosen: new Map() };
 
 /** One run, stage by stage. A stage's output is an empty `pre` here, which the page fills as it comes. */
-export function runPanel(run: IssueDetailsView, nowMs: number, output: PanelOutput = NO_OUTPUT): Content[] {
+export function runPanel(run: IssueDetailsView, nowMs: number, output: PanelView = AS_IT_IS): Content[] {
   const { usage, history } = run;
   return [
     h(
@@ -300,7 +307,7 @@ function wayOf(run: IssueView): Tree | undefined {
 }
 
 /** The seven stages of a run: what is done, where it is, and what is to come. */
-function stagesOf(run: IssueDetailsView, nowMs: number, output: PanelOutput): Tree[] {
+function stagesOf(run: IssueDetailsView, nowMs: number, output: PanelView): Tree[] {
   const { state, history } = run;
   const ended = history.at(-1);
   // Cancelled or declined: it stopped where the last change left from.
