@@ -7,7 +7,7 @@ import { makePrivate } from "@greenwright/platform";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { IssueStateSchema } from "./state-schema.js";
-import { transition, type IssueEvent, type IssueState } from "./state-machine.js";
+import { isFinished, transition, type IssueEvent, type IssueState } from "./state-machine.js";
 
 /** Which issue: "owner/name" and the issue number. */
 export interface IssueKey {
@@ -150,6 +150,16 @@ const MIGRATIONS: readonly string[] = [
   `ALTER TABLE issues ADD COLUMN labels_after_id INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE issues ADD COLUMN labels_since TEXT NOT NULL DEFAULT '';
    UPDATE issues SET labels_since = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');`,
+  // 5 → 6: what the dashboard shows of an issue (ADR-0024). A finished run
+  // never changes again, so it ended when its state last changed; when an
+  // issue was picked up was never kept, and stays unknown. A damaged state is
+  // passed over here: reading that issue reports it.
+  `ALTER TABLE issues ADD COLUMN title TEXT;
+   ALTER TABLE issues ADD COLUMN pull INTEGER;
+   ALTER TABLE issues ADD COLUMN picked_up_at INTEGER;
+   ALTER TABLE issues ADD COLUMN finished_at INTEGER;
+   UPDATE issues SET finished_at = updated_at
+     WHERE CASE WHEN json_valid(state) THEN json_extract(state, '$.kind') END IN ('merged', 'declined', 'cancelled');`,
 ];
 
 /** The layout this code expects, kept in SQLite's user_version: one more than the last migration's start. */
@@ -169,6 +179,10 @@ const IssueRow = z.object({
   labels_since: z.iso.datetime(),
   used_tokens: z.number(),
   used_micro_usd: z.number(),
+  title: z.string().nullable(),
+  pull: z.number().nullable(),
+  picked_up_at: z.number().nullable(),
+  finished_at: z.number().nullable(),
 });
 
 /** A record from GitHub, checked before it becomes a row. */
@@ -293,20 +307,22 @@ async function keepCopy(db: DatabaseSync, backup: string): Promise<{ readonly ok
 
 function createStore(db: DatabaseSync, now: () => number): Store {
   const select = db.prepare(
-    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd FROM issues WHERE repo = ? AND number = ?`,
+    `SELECT repo, number, state, updated_at, lease_holder, lease_expires_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd, title, pull, picked_up_at, finished_at FROM issues WHERE repo = ? AND number = ?`,
   );
   const selectNumbers = db.prepare("SELECT number FROM issues WHERE repo = ? ORDER BY number");
   const insert = db.prepare(
-    "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+    "INSERT INTO issues (repo, number, state, updated_at, comments_since, labels_since, picked_up_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
   // DO NOTHING: an issue the store still tracks keeps its own state.
   const restoreRow = db.prepare(
     "INSERT INTO issues (repo, number, state, updated_at, comments_after_id, comments_since, labels_after_id, labels_since, used_tokens, used_micro_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
   );
-  const update = db.prepare("UPDATE issues SET state = ?, updated_at = ? WHERE repo = ? AND number = ?");
+  const update = db.prepare("UPDATE issues SET state = ?, updated_at = ?, finished_at = ? WHERE repo = ? AND number = ?");
   const setCursor = db.prepare("UPDATE issues SET comments_after_id = ?, comments_since = ? WHERE repo = ? AND number = ?");
   const setLabelCursor = db.prepare("UPDATE issues SET labels_after_id = ?, labels_since = ? WHERE repo = ? AND number = ?");
   const setLease = db.prepare("UPDATE issues SET lease_holder = ?, lease_expires_at = ? WHERE repo = ? AND number = ?");
+  // COALESCE: what is not given (null) stays as it was.
+  const setShown = db.prepare("UPDATE issues SET title = COALESCE(?, title), pull = COALESCE(?, pull) WHERE repo = ? AND number = ?");
   const setUsage = db.prepare("UPDATE issues SET used_tokens = ?, used_micro_usd = ? WHERE repo = ? AND number = ?");
 
   const read = (key: Key): StoreResult<StoredIssue | undefined> => {
@@ -322,7 +338,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       return fail(`the stored state of ${key.repo}#${key.number} is damaged; delete the store to rebuild it from GitHub`);
     }
 
-    const { lease_holder: holder, lease_expires_at: expiresAtMs } = parsed.data;
+    const { lease_holder: holder, lease_expires_at: expiresAtMs, title, pull, picked_up_at: pickedUpAtMs, finished_at: finishedAtMs } = parsed.data;
     // A lease that has run out is no lease at all: anyone may take the issue.
     const lease = holder !== null && expiresAtMs !== null && expiresAtMs > now() ? { holder, expiresAtMs } : undefined;
     return {
@@ -335,6 +351,10 @@ function createStore(db: DatabaseSync, now: () => number): Store {
         commentCursor: { afterId: parsed.data.comments_after_id, since: parsed.data.comments_since },
         labelCursor: { afterId: parsed.data.labels_after_id, since: parsed.data.labels_since },
         usage: { tokens: parsed.data.used_tokens, costUsd: parsed.data.used_micro_usd / MICRO },
+        ...(title === null ? {} : { title }),
+        ...(pull === null ? {} : { pull }),
+        ...(pickedUpAtMs === null ? {} : { pickedUpAtMs }),
+        ...(finishedAtMs === null ? {} : { finishedAtMs }),
         ...(lease === undefined ? {} : { lease }),
       },
     };
@@ -385,7 +405,7 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       return guarded(() => {
         const trackedAt = now();
         const since = new Date(trackedAt).toISOString();
-        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since);
+        insert.run(key.value.repo, key.value.number, JSON.stringify({ kind: "intake" }), trackedAt, since, since, trackedAt);
         const stored = read(key.value);
         if (!stored.ok) {
           return stored;
@@ -447,8 +467,9 @@ function createStore(db: DatabaseSync, now: () => number): Store {
           return fail(next.error);
         }
         const updatedAtMs = now();
-        update.run(JSON.stringify(next.state), updatedAtMs, key.value.repo, key.value.number);
-        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs } };
+        const over = isFinished(next.state);
+        update.run(JSON.stringify(next.state), updatedAtMs, over ? updatedAtMs : null, key.value.repo, key.value.number);
+        return { ok: true, value: { ...stored.value, state: next.state, updatedAtMs, ...(over ? { finishedAtMs: updatedAtMs } : {}) } };
       });
     },
 
@@ -570,8 +591,22 @@ function createStore(db: DatabaseSync, now: () => number): Store {
       });
     },
 
-    setDetails() {
-      return fail("not implemented");
+    setDetails(raw, { title, pull }) {
+      const key = normaliseKey(raw);
+      if (!key.ok) {
+        return key;
+      }
+      if (pull !== undefined && !(Number.isSafeInteger(pull) && pull > 0)) {
+        return fail(`${pull} is not a pull request's number`);
+      }
+      return transaction(db, () => {
+        const stored = readTracked(key.value);
+        if (!stored.ok) {
+          return stored;
+        }
+        setShown.run(title ?? null, pull ?? null, key.value.repo, key.value.number);
+        return { ok: true, value: undefined };
+      });
     },
 
     addUsage(raw, usage) {
