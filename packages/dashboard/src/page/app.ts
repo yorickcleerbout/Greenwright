@@ -9,6 +9,8 @@ import { board, facts, list, notices, problemPanel, runPanel, staleNote, tokenPa
 
 /** How often the page asks again, while it can be seen. */
 export const REFRESH_MS = 5_000;
+/** How often it asks what the open run says, while its agents work. */
+export const LIVE_MS = 1_000;
 
 const TOKEN_KEY = "greenwright-token";
 /** What the address holds: a token, or a run as #/owner/name/number. Anything else is the board alone. */

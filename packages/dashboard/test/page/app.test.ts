@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
-import { REFRESH_MS, startApp } from "../../src/page/app.js";
+import { LIVE_MS, REFRESH_MS, startApp } from "../../src/page/app.js";
 import { FakeDocument, FakeNode } from "./fake-document.js";
 
 const TOKEN = "t".repeat(43);
@@ -59,8 +59,7 @@ function tab(hash: string, stored: { readonly token?: string; readonly kept?: Re
     "/api/issues/acme/shop/7": { status: 200, body: DETAILS },
   };
   const listeners = new Map<string, (event: unknown) => void>();
-  let tick: (() => void) | undefined;
-  let every = 0;
+  const ticks = new Map<number, () => void>();
   const location = { hash };
   const listen = (name: string, listener: (event: unknown) => void) => listeners.set(name, listener);
   /** Lets every answer arrive and be shown. */
@@ -74,7 +73,7 @@ function tab(hash: string, stored: { readonly token?: string; readonly kept?: Re
     localStorage: local,
     matchMedia: () => ({ matches: true }),
     addEventListener: listen,
-    setInterval: (call: () => void, ms: number) => ((tick = call), (every = ms), 1),
+    setInterval: (call: () => void, ms: number) => ticks.set(ms, call).size,
     fetch: async (path: string, init?: RequestInit) => {
       asked.push({ path, authorization: new Headers(init?.headers).get("authorization") });
       const answer = answers[path] ?? { status: 404, body: { error: "Greenwright does not know this issue" } };
@@ -91,14 +90,131 @@ function tab(hash: string, stored: { readonly token?: string; readonly kept?: Re
     kept: local.map,
     asked,
     answers,
-    interval: () => every,
-    refresh: async () => (tick?.(), await settle()),
+    intervals: () => [...ticks.keys()],
+    refresh: async () => (ticks.get(REFRESH_MS)?.(), await settle()),
+    /** A second goes by. */
+    second: async () => (ticks.get(LIVE_MS)?.(), await settle()),
     go,
     press: async (key: string) => (listeners.get("keydown")?.({ key }), await go(location.hash)),
     show: async () => ((document.hidden = false), listeners.get("visibilitychange")?.({}), await settle()),
   };
 }
 const open = (page: ReturnType<typeof tab>) => page.run.getAttribute("data-open");
+
+/** What #7 said: `count` lines of `stage`, the first at `from`. */
+const lines = (from: number, count: number, stage: "spec" | "build" = "build") =>
+  Array.from({ length: count }, (_, index) => ({ seq: from + index, atMs: NOW, stage, kind: "print" as const, text: `line ${from + index}` }));
+const OUTPUT = "/api/issues/acme/shop/7/output?after=";
+
+describe("what an open run says (ADR-0024)", () => {
+  const WORKING: IssueDetailsView = { ...DETAILS, state: { kind: "build", specHash: "3f9c2e1a7b4d" }, working: true };
+  const answer = (said: ReturnType<typeof lines>) => ({ status: 200, body: { lines: said, last: said.at(-1)?.seq ?? 0 } });
+  /** The page on #7, building, having said 3 lines of its spec and 10 of its build. */
+  async function building() {
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: WORKING };
+    page.answers[`${OUTPUT}0`] = answer([...lines(1, 3, "spec"), ...lines(4, 10)]);
+    page.answers[`${OUTPUT}13`] = { status: 200, body: { lines: [], last: 13 } };
+    await page.start();
+    const log = (stage: number) => page.run.querySelectorAll("pre").find((one) => one.getAttribute("data-key") === `log-${stage}`);
+    const button = (key: string) => page.run.querySelectorAll("button").find((one) => one.getAttribute("data-key") === key);
+    return { page, log, button };
+  }
+
+  it("is asked for every second while its agents work, from the last line on, and added without touching what is there", async () => {
+    const { page, log } = await building();
+    expect(log(4)?.children).toHaveLength(10);
+    expect(log(4)?.textContent).toContain("line 13");
+    expect(log(4)?.scrollTop).toBe(200);
+    const [first] = log(4)?.children ?? [];
+    const before = page.asked.length;
+    page.answers[`${OUTPUT}13`] = answer(lines(13, 3));
+    await page.second();
+    expect(page.asked.slice(before).map(({ path }) => path)).toEqual([`${OUTPUT}13`]);
+    // Line 13 came again; it is there once.
+    expect(log(4)?.children).toHaveLength(12);
+    expect(log(4)?.children[0]).toBe(first);
+    expect(log(4)?.scrollTop).toBe(240);
+
+    page.document.hidden = true;
+    await page.second();
+    page.document.hidden = false;
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: { ...WORKING, working: false } };
+    page.answers[`${OUTPUT}15`] = { status: 200, body: { lines: [], last: 15 } };
+    await page.refresh();
+    const asked = page.asked.length;
+    await page.second();
+    expect(page.asked).toHaveLength(asked);
+  });
+
+  it("follows the last line until a person scrolls up, and again when asked to", async () => {
+    const { page, log, button } = await building();
+    const pre = log(4) as FakeNode;
+    expect(pre).toBeDefined();
+    expect(pre.getAttribute("data-following")).toBe("true");
+    pre.scrollTop = 20;
+    pre.fire("scroll");
+    expect(pre.getAttribute("data-following")).toBe("false");
+    page.answers[`${OUTPUT}13`] = answer(lines(14, 2));
+    await page.second();
+    expect(pre.scrollTop).toBe(20);
+    // A redraw of the panel leaves it there too.
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: { ...WORKING, title: "Discount codes, again" } };
+    await page.refresh();
+    expect(log(4)).not.toBe(pre);
+    expect(log(4)?.children).toHaveLength(12);
+    expect(log(4)?.scrollTop).toBe(20);
+    button("follow-4")?.fire("click");
+    expect(log(4)?.scrollTop).toBe(240);
+    expect(log(4)?.getAttribute("data-following")).toBe("true");
+  });
+
+  it("of a stage that is done opens from its start, stays open over a refresh, keeps the keyboard's focus, and is forgotten with the run", async () => {
+    const { page, log, button } = await building();
+    expect(log(2)).toBeUndefined();
+    button("stage-2")?.focus();
+    button("stage-2")?.fire("click");
+    expect(log(2)?.children).toHaveLength(3);
+    expect(log(2)?.scrollTop).toBe(0);
+    expect(page.document.activeElement).toBe(button("stage-2"));
+    await page.refresh();
+    expect(log(2)?.children).toHaveLength(3);
+    button("stage-4")?.fire("click");
+    expect(log(4)).toBeUndefined();
+
+    await page.go("#/");
+    page.answers[`${OUTPUT}0`] = answer(lines(1, 2));
+    await page.go("#/acme/shop/7");
+    expect(log(2)).toBeUndefined();
+    expect(log(4)?.children).toHaveLength(2);
+  });
+
+  it("starts over when the server's output did, and shows the next stage at once when its first line comes", async () => {
+    const { page, log } = await building();
+    page.answers[`${OUTPUT}13`] = { status: 200, body: { lines: [], last: 2 } };
+    page.answers[`${OUTPUT}0`] = answer(lines(1, 2));
+    await page.second();
+    await page.second();
+    expect(log(4)?.children).toHaveLength(2);
+
+    page.answers["/api/issues/acme/shop/7"] = { status: 200, body: { ...WORKING, state: { kind: "review", specHash: "3f9c2e1a7b4d" } } };
+    page.answers[`${OUTPUT}2`] = { status: 200, body: { lines: [{ ...lines(3, 1)[0], stage: "review" }], last: 3 } };
+    page.answers[`${OUTPUT}3`] = { status: 200, body: { lines: [], last: 3 } };
+    await page.second();
+    expect(log(5)?.children).toHaveLength(1);
+    expect(log(4)).toBeUndefined();
+  });
+
+  it("is left as it is when it cannot be read", async () => {
+    const { page, log } = await building();
+    page.answers[`${OUTPUT}13`] = "down";
+    await page.second();
+    page.answers[`${OUTPUT}13`] = { status: 500, body: { error: "x" } };
+    await page.refresh();
+    expect(log(4)?.children).toHaveLength(10);
+    expect(page.notice.textContent).toBe("");
+  });
+});
 
 describe("the page's app (ADR-0024)", () => {
   it("takes the token out of the address at once, keeps it for this tab, and sends it in the header only", async () => {
@@ -144,7 +260,7 @@ describe("the page's app (ADR-0024)", () => {
     await page.start();
     expect(open(page)).toBe("false");
     await page.go("#/acme/shop/7");
-    expect(page.asked.slice(1).map(({ path }) => path)).toEqual(["/api/overview", "/api/issues/acme/shop/7"]);
+    expect(page.asked.slice(1).map(({ path }) => path)).toEqual(["/api/overview", "/api/issues/acme/shop/7", "/api/issues/acme/shop/7/output?after=0"]);
     expect(page.run.querySelectorAll("h1").map((heading) => heading.textContent)).toEqual(["Discount codes"]);
     expect(open(page)).toBe("true");
     expect(page.document.title).toBe("Discount codes | Greenwright");
@@ -209,7 +325,7 @@ describe("the page's app (ADR-0024)", () => {
     const page = tab("#/", { token: TOKEN });
     await page.start();
     expect(REFRESH_MS).toBe(5_000);
-    expect(page.interval()).toBe(REFRESH_MS);
+    expect(page.intervals()).toContain(REFRESH_MS);
     const shown = page.view.children;
     // Only the server's clock moved, by less than the page shows.
     page.answers["/api/overview"] = { status: 200, body: { ...OVERVIEW, nowMs: NOW + 1 } };

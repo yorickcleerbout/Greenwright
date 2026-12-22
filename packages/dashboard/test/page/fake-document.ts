@@ -5,6 +5,7 @@
 export class FakeNode {
   children: FakeNode[] = [];
   scrollTop = 0;
+  clientHeight = 100;
   inert = false;
   /** A select's choice. */
   value = "";
@@ -30,7 +31,11 @@ export class FakeNode {
   addEventListener(name: string, listener: () => void): void {
     this.listeners.set(name, listener);
   }
-  /** What a person does to it: "click", or "change" after choosing. */
+  /** Every line of a log is 20 high. */
+  get scrollHeight(): number {
+    return Math.max(this.clientHeight, this.children.length * 20);
+  }
+  /** What a person does to it: "click", "change" after choosing, or "scroll". */
   fire(name: string): void {
     this.listeners.get(name)?.();
   }
