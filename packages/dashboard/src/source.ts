@@ -191,7 +191,10 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       return name === undefined ? notListed(repo) : ((await options.spec?.(name, number)) ?? { ok: true, value: undefined });
     },
 
-    merge: async () => ({ ok: true, value: undefined }),
+    async merge(repo, number) {
+      const name = listed().get(repo.toLowerCase());
+      return name === undefined ? notListed(repo) : ((await options.merge?.(name, number)) ?? { ok: true, value: undefined });
+    },
 
     act(repo, number, action) {
       const name = listed().get(repo.toLowerCase());
