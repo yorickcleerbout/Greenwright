@@ -177,6 +177,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   let knowsUnchanged = false;
   /** The rules on main, what a merge may be, and what GitHub says of a pull request beyond its branches: a test changes them. */
   const merging = {
+    /** What GitHub refuses to list them with, when it does. */
+    noRules: undefined as string | undefined,
     rules: [] as unknown[],
     settings: { allow_merge_commit: true, allow_rebase_merge: true, allow_squash_merge: true },
     state: "clean",
@@ -228,7 +230,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       });
     }
     if (call === "GET /repos/acme/shop") return reply(200, { default_branch: "main", ...(can(token, "contents", "write") ? merging.settings : {}) });
-    if (call === "GET /repos/acme/shop/rules/branches/main") return reply(200, merging.rules);
+    if (call === "GET /repos/acme/shop/rules/branches/main")
+      return merging.noRules === undefined ? reply(200, merging.rules) : reply(403, { message: merging.noRules });
     const person = /^\/repos\/acme\/shop\/collaborators\/([^/]+)\/permission$/.exec(path);
     if (person !== null && method === "GET") {
       const known = PEOPLE[person[1] ?? ""];

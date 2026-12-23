@@ -24,6 +24,8 @@ export interface BranchRules {
   readonly methods?: readonly ("merge" | "rebase" | "squash")[];
   /** Present when the branch is only merged into through a merge queue. */
   readonly mergeQueue?: true;
+  /** Present when GitHub has no rulesets for this repository: a private one on a free plan. No rule holds there. */
+  readonly unavailable?: true;
 }
 
 /**

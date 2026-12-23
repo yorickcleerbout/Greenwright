@@ -141,6 +141,13 @@ describe("merging from the dashboard (ADR-0025)", () => {
     expect(await merge()).toEqual({ ok: false, error: "no pull request waits to be merged any more" });
   });
 
+  it("merges in a private repository on a free plan too, where GitHub has no rules to ask for", async () => {
+    const { run, watcher, merge } = await ready();
+    run.github.merging.noRules = "Upgrade to GitHub Pro or make this repository public to enable this feature.";
+    expect(await watcher.readMerge(7)).toMatchObject({ ok: true, value: { pull: 31, method: "merge" } });
+    expect(await merge()).toEqual({ ok: true, value: { kind: "merged" } });
+  });
+
   it("does not merge a commit that was pushed after the page showed it", async () => {
     const { run, head, merge } = await ready();
     expect(await merge("c".repeat(40))).toEqual({ ok: false, error: "the pull request has changed since this page showed it: look at it again first" });
