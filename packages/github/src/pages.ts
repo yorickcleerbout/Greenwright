@@ -11,6 +11,8 @@ export interface Pages {
   readonly status: number;
   readonly items: readonly unknown[];
   readonly etag?: string;
+  /** The body of a page GitHub refused, when it has one: it says why. */
+  readonly refusal?: unknown;
 }
 
 /** How many items GitHub gives per page at most. */
@@ -47,7 +49,11 @@ export async function readPages(fetchImpl: typeof fetch, request: GitHubRequest)
     }
     const done = (status: number): Result<Pages> => ({ ok: true, value: { status, items, ...(etag === undefined ? {} : { etag }) } });
     if (response.value.status !== 200) {
-      return done(response.value.status);
+      const { status, body } = response.value;
+      return {
+        ok: true,
+        value: { status, items, ...(etag === undefined ? {} : { etag }), ...(status >= 400 && isMessage(body) ? { refusal: body } : {}) },
+      };
     }
     if (!Array.isArray(response.value.body)) {
       return { ok: false, error: `GitHub's answer at ${request.path} was not a list` };
@@ -59,3 +65,6 @@ export async function readPages(fetchImpl: typeof fetch, request: GitHubRequest)
   }
   return { ok: false, error: `GitHub's list at ${request.path} has more than ${PER_PAGE * MAX_PAGES} items` };
 }
+
+/** Whether `body` is GitHub's usual answer to a request it refuses. */
+const isMessage = (body: unknown): boolean => typeof body === "object" && body !== null && "message" in body;
