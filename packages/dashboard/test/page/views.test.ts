@@ -619,6 +619,33 @@ describe("the agents", () => {
     expect(text(doc ?? "")).toContain("<script>rules</script>");
   });
 
+  it("are shown without the line breaks that only keep their files narrow, and with those that mean something", () => {
+    const long = "word ".repeat(18).trim();
+    const instructions = [
+      `${long}`,
+      "goes on.",
+      "Short.",
+      "Next.",
+      `- ${long}`,
+      "  goes on too.",
+      `- ${long}`,
+      "After the list.",
+      "",
+      `Answer with ${long}:`,
+      '{"verdict": "pass"}',
+      '{"verdict": "no",',
+      ' "why": ""}',
+    ];
+    const [doc] = classed(agentsPage([{ ...(AGENTS[0] as AgentView), instructions: instructions.join("\n") }], undefined), "doc");
+    expect(all(doc ?? "").flatMap((one) => (one.tag === "p" || one.tag === "li" ? [one.children.join("")] : []))).toEqual([
+      `${long} goes on.\nShort.\nNext.`,
+      `${long} goes on too.`,
+      long,
+      "After the list.",
+      `Answer with ${long}:\n{"verdict": "pass"}\n{"verdict": "no",\n "why": ""}`,
+    ]);
+  });
+
   it("start with the first, and say what is not there: a model, or the agent itself", () => {
     expect(facts(read())).toEqual(["Model none yet: set one in ~/.greenwright/config.yml", "One answer at most 1,024 tokens"]);
     expect(text(read("nobody"))).toBe("There is no agent called nobody.");
