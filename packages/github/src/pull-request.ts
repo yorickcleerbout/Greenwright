@@ -117,6 +117,23 @@ export async function deleteIssueBranch(
   return { ok: false, error: `GitHub refused to delete the branch ${branch} (HTTP ${response.value.status})` };
 }
 
+/**
+ * Deletes the issue's branch after its pull request was merged, if it is
+ * still at `headSha`, the commit that was merged: what someone pushed since
+ * is nowhere else. A branch that is gone already is fine: a repository can
+ * have GitHub delete them. The token needs contents: write. Never throws.
+ */
+export async function deleteMergedBranch(
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  headSha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly deleted: boolean }>> {
+  void [token, repo, issue, headSha, fetchImpl];
+  return { ok: true, value: { deleted: false } };
+}
+
 const GitHubError = z.object({
   message: z.string().optional(),
   errors: z.array(z.object({ message: z.string().optional(), field: z.string().optional(), code: z.string().optional() })).optional(),

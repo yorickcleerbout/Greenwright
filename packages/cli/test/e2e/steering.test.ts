@@ -137,8 +137,20 @@ describe("merging from the dashboard (ADR-0025)", () => {
     expect((await run.stored()).history.at(-1)).toMatchObject({ from: "awaiting-pr-approval", to: "merged", source: "dashboard" });
     expect(await watcher.readMerge(7)).toEqual({ ok: true, value: undefined });
     expect(run.github.unknown).toEqual([]);
+    // Greenwright made the branch, and cleans it up.
+    expect(run.github.refs.has("greenwright/issue-7")).toBe(false);
+    expect(run.printed).toContain("    #7: branch greenwright/issue-7 deleted");
     // Over: nothing merges it again.
     expect(await merge()).toEqual({ ok: false, error: "no pull request waits to be merged any more" });
+  });
+
+  it("leaves the branch when someone pushed to it after the merge, and says so: the run is over all the same", async () => {
+    const { run, merge } = await ready();
+    run.github.merging.after = () => void run.github.refs.set("greenwright/issue-7", run.github.base);
+    expect(await merge()).toEqual({ ok: true, value: { kind: "merged" } });
+    await expect.poll(() => run.status(), { timeout: 3_000 }).toMatch(/^### Greenwright: Merged/);
+    expect(run.printed).toContain("! #7: its branch was not deleted: someone pushed to greenwright/issue-7 after it was merged, so it was left there");
+    expect(run.github.refs.has("greenwright/issue-7")).toBe(true);
   });
 
   it("merges in a private repository on a free plan too, where GitHub has no rules to ask for", async () => {
