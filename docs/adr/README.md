@@ -27,7 +27,8 @@ Each ADR records one significant decision: the context, the decision, its conseq
 | [0021](0021-one-package-from-signed-tags.md) | One npm package, built from the workspace and published from signed tags | Accepted |
 | [0022](0022-software-factory-phases.md) | From one repository to a software factory, in nine phases | Accepted, amended by 0023 and 0024 |
 | [0023](0023-one-process-and-labels-to-steer.md) | One process for every repository, and labels to steer by | Accepted (amends Sections 4.1 and 4.2, 0013 and 0022) |
-| [0024](0024-a-local-dashboard.md) | A dashboard on this machine, behind a token | Accepted (amends 0022) |
+| [0024](0024-a-local-dashboard.md) | A dashboard on this machine, behind a token | Accepted, amended by 0025 (amends 0022) |
+| [0025](0025-merging-from-the-dashboard.md) | A person can merge from the dashboard | Accepted (amends 0024) |
 
 ## Template
 

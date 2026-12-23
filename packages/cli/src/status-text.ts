@@ -121,7 +121,7 @@ function statusOfState(state: IssueState): Status {
           "Greenwright's reviewers are reading the pull request; each reports a check run on it, and blocking findings go back to the builder. Nothing is needed from you yet.",
       };
     case "awaiting-pr-approval":
-      // Greenwright never merges: the human approval is the last gate (Section 7.4).
+      // Greenwright never merges on its own: the human approval is the last gate (Section 7.4).
       return {
         headline: "Waiting for pull request approval",
         detail: `The pull request is ready: built test first from spec \`${state.specHash.slice(0, SHOWN_HASH_LENGTH)}\` and passed by Greenwright's reviewers. A maintainer can now review and merge it; Greenwright never merges on its own.`,

@@ -24,7 +24,7 @@ It runs on your own machine, with your own API key, and is built so that a hosti
 - **Agents run in rootless containers** with no network except the AI model, behind a proxy that holds the API key and the budget. They never see a GitHub token or the API key.
 - **The host never runs git on a tree an agent wrote.** Commits are made through GitHub's API from a checked manifest, after a policy check of the diff.
 - **Two opt-ins per repository:** the machine lists it, and a maintainer merges its `.greenwright/config.yml`. A repository can make every limit stricter, never looser.
-- **Humans hold the gates:** only someone with triage access can start a run, only someone with write access can approve a spec (by its hash), and only a human merges.
+- **Humans hold the gates:** only someone with triage access can start a run, only someone with write access can approve a spec (by its hash), and only a human merges, on GitHub or on the dashboard.
 
 Since 1.4 you follow and steer it all from **a dashboard on your own machine**: every run on a board, what each agent does as it does it, and the specs that wait for you, to read and approve there.
 
@@ -105,7 +105,7 @@ A maintainer, `wanda`, reads the spec and adds the `wright:approve` label (or re
 [acme/shop]     status comment updated on #7
 ```
 
-Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge, and the issue's label is `wright:awaiting-approval`. Within a few polls of the merge, Greenwright marks the run as finished and takes its state label off; closing the pull request without merging it cancels the run.
+Pull request #31 closes #7. Its five commits tell the story of the change, and its head carries three check runs: `greenwright / tdd` (every red commit failed on its planned test, every green commit made it pass, nothing else broke) and one per reviewer, `greenwright / review: correctness` and `greenwright / review: tests`. A ruleset can require all three. The status comment on the issue now says the pull request is ready for a maintainer to review and merge, and the issue's label is `wright:awaiting-approval`. You can merge it on GitHub or, once every check passed, on the dashboard. Within a few polls of a merge on GitHub, Greenwright marks the run as finished and takes its state label off; closing the pull request without merging it cancels the run.
 
 If anything goes wrong on the way (the existing tests fail, the budget runs out, a reviewer keeps finding problems), the issue stops with the reason in its status comment and the label `wright:blocked` or `wright:failed`, and the `wright:retry` label, or *Retry* on the dashboard, resumes it where it stopped.
 
