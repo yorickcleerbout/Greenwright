@@ -41,6 +41,7 @@ import {
   createLabels,
   CHECK_PERMISSIONS,
   deleteIssueBranch,
+  deleteMergedBranch,
   findIssuePull,
   findMarkedComment,
   findStatusRecord,
@@ -360,7 +361,15 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       lastActions.set(number, `merged from the dashboard on ${host}`);
       // The merge closed the issue, which no poll looks at then: its end is written now, and again later if GitHub does not take it.
       ended.add(number);
-      reporting = reporting.then(() => reportEnded()).catch(() => {});
+      reporting = reporting
+        .then(async () => {
+          // Greenwright made the branch. That it stays is no reason to say the merge failed.
+          const cleaned = await deleteMergedBranch(token, repo, number, headSha, deps.fetch);
+          if (!cleaned.ok) print(`! #${number}: its branch was not deleted: ${cleaned.error}`);
+          else if (cleaned.value.deleted) print(`    #${number}: branch greenwright/issue-${number} deleted`);
+          await reportEnded();
+        })
+        .catch(() => {});
       return { ok: true, value: now.value.state };
     } finally {
       merging.delete(number);

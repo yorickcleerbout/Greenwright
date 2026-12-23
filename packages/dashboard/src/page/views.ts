@@ -567,7 +567,7 @@ function mergeOf(run: IssueView, view: PanelView): Content[] {
         h("code", {}, headSha.slice(0, 7)),
         " into ",
         h("code", {}, base),
-        ` ${HOW[method]}, and closes the issue. It cannot be undone here.`,
+        ` ${HOW[method]}, closes the issue and deletes its branch. It cannot be undone here.`,
       ),
       row(action("act-merge", `Merge pull request #${merge.pull}`, view), action("close", "Not yet", view, "quiet")),
     ];
