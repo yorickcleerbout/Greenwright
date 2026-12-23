@@ -68,6 +68,18 @@ describe("the dashboard's overview (ADR-0024)", () => {
     expect(shown).toMatchObject({ host: "build-box", nowMs: time, repos: LISTED, agents: { working: 1, max: 2 } });
   });
 
+  it("asks how a pull request stands under the repository's own name, and only for one this machine serves", async () => {
+    const value = { pull: 31, headSha: "a".repeat(40), base: "main", commits: 6, files: 4, additions: 120, deletions: 8, checks: [], method: "merge" } as const;
+    const asked: string[] = [];
+    const merge = async (repo: string, number: number) => (asked.push(`${repo}#${number}`), { ok: true as const, value });
+    const base = { store, host: "build-box", repos: () => LISTED, agents: () => ({ working: 0, max: 2 }) };
+    const given = createDashboardSource({ ...base, merge });
+    expect(await given.merge("acme/shop", 7)).toEqual({ ok: true, value });
+    expect(asked).toEqual(["Acme/Shop#7"]);
+    expect(await given.merge("acme/other", 7)).toEqual({ ok: false, error: "acme/other is not in this machine's host config" });
+    expect(await createDashboardSource(base).merge("acme/shop", 7)).toEqual({ ok: true, value: undefined });
+  });
+
   it("lists the labelled issues that no run was started for, in the order they will be picked up", () => {
     const ready = [
       { repo: "acme/blog", number: 3, title: "Tags" },

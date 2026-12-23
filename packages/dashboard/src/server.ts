@@ -26,7 +26,9 @@ export interface DashboardSource {
   /** The spec and plan an issue's run waits on or is built from, or undefined when it has none. */
   spec(repo: string, number: number): Promise<StoreResult<unknown>>;
   /** Carries out what a person asked for an issue's run; why not, in words for them, when it cannot be done. */
-  act(repo: string, number: number, action: RunAction): StoreResult<unknown>;
+  act(repo: string, number: number, action: RunAction): StoreResult<unknown> | Promise<StoreResult<unknown>>;
+  /** How the pull request an issue's run waits on stands on GitHub, or undefined when it waits on none. */
+  merge(repo: string, number: number): Promise<StoreResult<unknown>>;
 }
 
 export interface DashboardServerOptions {
@@ -188,7 +190,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (action === undefined) {
         return refusal(400, "this is not an action the dashboard knows");
       }
-      const done = source.act(repo, Number(number), action);
+      const done = await source.act(repo, Number(number), action);
       return done.ok ? { status: 200, body: { json: done.value } } : refusal(409, done.error);
     }
     const after = url.searchParams.get("after") ?? "0";

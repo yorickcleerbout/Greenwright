@@ -323,12 +323,17 @@ describe("runStart", () => {
       };
       const answers: unknown[] = [];
       const specs: unknown[] = [];
+      const merges: unknown[] = [];
       const github = fakeGitHub({
         scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7)], etag: '"s1"' }] },
         configs: { "acme/web": null },
         onPoll: async (repo, polls) => {
           if (repo !== "acme/shop" || polls !== 1) return;
           specs.push(await api("acme/shop/7/spec").catch(String), await api("acme/web/7/spec").catch(String));
+          merges.push(await api("acme/web/7/merge").catch(String), await api("acme/shop/7/merge").catch(String));
+          for (const path of ["acme/web/7", "acme/shop/7"]) {
+            merges.push(await api(`${path}/actions`, { kind: "merge", headSha: "a".repeat(40) }).catch(String));
+          }
           const { body } = await api("acme/shop/7").catch(() => ({ body: { state: undefined } }));
           for (const path of ["acme/web/7", "acme/shop/7"]) {
             answers.push(await api(`${path}/actions`, { kind: "approve", specHash: body.state?.specHash ?? "" }).catch(String));
@@ -341,6 +346,13 @@ describe("runStart", () => {
       expect(answers).toEqual([
         { status: 409, body: { error: "acme/web is not watched now, so nothing can be done there" } },
         { status: 200, body: { kind: "build", specHash: expect.any(String) } },
+      ]);
+      // Before its approval there is no pull request to merge.
+      expect(merges).toEqual([
+        { status: 500, body: { error: "acme/web is not watched now, so its pull requests cannot be read" } },
+        { status: 404, body: { error: "Greenwright does not know this issue" } },
+        { status: 409, body: { error: "acme/web is not watched now, so nothing can be done there" } },
+        { status: 409, body: { error: "no pull request waits to be merged any more" } },
       ]);
       // The stand-in agents write no spec comment; that GitHub was asked is what counts here.
       expect(specs).toEqual([
