@@ -134,8 +134,12 @@ export interface WatchProcess {
 /** The states in which agents work on an issue: only these need a run slot. */
 const WORKING: ReadonlySet<IssueState["kind"]> = new Set(["intake", "baseline", "spec-and-plan", "build", "review"]);
 
-/** How old the list of labelled issues may get while agents work and someone looks at the dashboard. */
-export const LIST_AGE_MS = 20_000;
+/**
+ * How old the list of labelled issues may get while someone looks at the
+ * dashboard, which asks every five seconds. An unchanged list costs nothing
+ * of GitHub's rate limit.
+ */
+export const LIST_AGE_MS = 4_000;
 
 /** One repository, watched. */
 export interface RepoWatcher {
@@ -176,8 +180,9 @@ export interface RepoWatcher {
   readSpec(number: number): Promise<StoreResult<SpecText | undefined>>;
   /**
    * The labelled issues that wait to be picked up, oldest first, for the
-   * dashboard. While agents work, no poll reads the list; asking for it here
-   * does, in the background, when the last one is LIST_AGE_MS old.
+   * dashboard. Asking for it here also reads it again, in the background,
+   * when the last one is LIST_AGE_MS old: polls are a minute apart, and
+   * there is none while agents work. A new issue makes a poll due now.
    */
   ready(): readonly { readonly number: number; readonly title: string }[];
   /** Waits `ms` with `sleep`, or until an action makes a poll due. */
@@ -208,6 +213,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   // a person acts on the dashboard meanwhile.
   let onList: ReadonlySet<number> | undefined;
   let newest: readonly LabelledIssue[] = [];
+  let newestEtag: string | undefined;
   let readAtMs = 0;
   let listing = false;
   let etag: string | undefined;
@@ -236,7 +242,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   const specs = new Map<number, SpecText>();
   // The issues whose agents work now, and how to stop them.
   const atWork = new Map<number, AbortController>();
-  // Whether something was asked on the dashboard since the last poll began, and what ends the wait for the next one.
+  // Whether something was asked on the dashboard, or a new issue was seen, since the last poll began, and what ends the wait for the next one.
   let acted = false;
   // The status an action writes right away; settled when there is none.
   let reporting: Promise<unknown> = Promise.resolve();
@@ -267,7 +273,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     readMerge,
     merge,
     ready() {
-      if (atWork.size > 0 && !listing && Date.now() - readAtMs >= LIST_AGE_MS) {
+      if (!listing && Date.now() - readAtMs >= LIST_AGE_MS) {
         listing = true;
         void readAhead().finally(() => (listing = false));
       }
@@ -383,19 +389,26 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   }
 
   /** Keeps the list of labelled issues as it is on GitHub now. */
-  function keepList(issues: readonly LabelledIssue[]): void {
+  function keepList(issues: readonly LabelledIssue[], itsEtag: string | undefined): void {
     onList = new Set(issues.map((issue) => issue.number));
     newest = issues;
+    newestEtag = itsEtag;
     readAtMs = Date.now();
   }
 
-  /** Reads the list while a poll works through its own. One that cannot be read is left to the next poll, which says why. */
+  /** Reads the list between polls, or while one works through its own. One that cannot be read is left to the next poll, which says why. */
   async function readAhead(): Promise<void> {
     readAtMs = Date.now();
     const token = await tokens.get(repo, { issues: "read" });
-    const list = token.ok ? await listLabelledIssues(token.value.token, repo, label, undefined, deps.fetch) : token;
+    const list = token.ok ? await listLabelledIssues(token.value.token, repo, label, newestEtag, deps.fetch) : token;
     if (list.ok && list.value.changed) {
-      keepList(list.value.issues);
+      const known = onList;
+      keepList(list.value.issues, list.value.etag);
+      // Only for an issue that was not there before: one that is left alone, for want of permission, say, would make polls without end.
+      if (known !== undefined && list.value.issues.some(({ number }) => !known.has(number))) {
+        acted = true;
+        due.abort();
+      }
     }
   }
 
@@ -854,7 +867,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return undefined;
     }
 
-    keepList(list.value.issues);
+    keepList(list.value.issues, list.value.etag);
     const first = current === undefined;
     const changes = compareIssues(current ?? [], list.value.issues);
     if (first) {
