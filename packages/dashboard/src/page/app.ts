@@ -3,7 +3,7 @@
 // anywhere; it is taken out of the address at once, so it is not left in the
 // history or in a screenshot, and kept for this tab alone (sessionStorage).
 // The view and the theme are the person's own, kept for the next time.
-import type { KeptOutputLine, OutputPart, RunAction, SpecText } from "@greenwright/core";
+import type { KeptOutputLine, MergeView, OutputPart, RunAction, SpecText } from "@greenwright/core";
 import type { IssueDetailsView, Overview } from "../source.js";
 import { h, render, type Content } from "./tree.js";
 import { board, facts, list, notices, outputLine, problemPanel, runPanel, specShown, stageOf, stageOfOutput, staleNote, tokenPage } from "./views.js";
@@ -41,8 +41,10 @@ interface Said {
   readonly scrolled: Map<string, number>;
   /** The spec that was asked for, by its hash, and what came: the text, why there is none, or nothing yet. */
   spec: { readonly hash: string; readonly came: SpecText | { readonly problem: string } | undefined } | undefined;
+  /** How its pull request stands, or why that is not known, and when it was asked last. */
+  merge: { readonly came: MergeView | { readonly problem: string } | undefined; readonly askedAtMs: number } | undefined;
   /** What a person is asking of it, and the notes they wrote for that so far. */
-  open: "revise" | "cancel" | undefined;
+  open: "revise" | "cancel" | "merge" | undefined;
   notes: string;
   sending: boolean;
   problem: string | undefined;
@@ -144,6 +146,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
               chosen: new Map(),
               scrolled: new Map(),
               spec: undefined,
+              merge: undefined,
               open: undefined,
               notes: "",
               sending: false,
@@ -255,7 +258,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     const run = said;
     if (run?.details === undefined) return;
     const stages = new Set(run.lines.map(({ stage }) => stageOfOutput(stage)));
-    if (show(panel, runPanel(run.details, Date.now(), { ...run, stages, spec: run.spec?.came }))) {
+    if (show(panel, runPanel(run.details, Date.now(), { ...run, stages, spec: run.spec?.came, merge: run.merge?.came }))) {
       for (const button of panel.querySelectorAll("button")) button.addEventListener("click", () => press(run, button));
       for (const log of panel.querySelectorAll("pre")) {
         log.addEventListener("scroll", () => {
@@ -268,6 +271,36 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     }
     for (const log of panel.querySelectorAll("pre")) fill(run, log);
     void readSpec(run);
+    void readMerge(run);
+  }
+
+  /** Asks how the pull request the run waits on stands, when what is known of it is MERGE_MS old: checks finish, and people push. */
+  async function readMerge(run: Said): Promise<void> {
+    const token = window.sessionStorage.getItem(TOKEN_KEY);
+    const known = run.merge;
+    if (run.details?.state.kind !== "awaiting-pr-approval" || token === null || run.sending) return;
+    if (known !== undefined && Date.now() - known.askedAtMs < MERGE_MS) return;
+    const asking = (run.merge = { came: known?.came, askedAtMs: Date.now() });
+    let came: MergeView | { readonly problem: string };
+    try {
+      const answer = await ask(`/api/issues/${run.run}/merge`, token);
+      came =
+        answer.status === 200
+          ? (answer.body as MergeView)
+          : { problem: answer.status === 404 ? "the issue has no open pull request any more" : problemOf(answer) };
+    } catch {
+      came = { problem: "Greenwright did not answer" };
+    }
+    // Closed, or asked again, in the meantime.
+    if (said !== run || run.merge !== asking) return;
+    const before = asking.came;
+    run.merge = { ...asking, came };
+    // A person agreed to merge what they saw, not what was pushed since.
+    if (run.open === "merge" && before !== undefined && "headSha" in before && "headSha" in came && before.headSha !== came.headSha) {
+      run.open = undefined;
+      run.problem = "Someone pushed to the pull request: look at it again.";
+    }
+    showRun();
   }
 
   /** Reads the spec the panel shows now, unless it was asked for already: it comes from GitHub, and its hash says it cannot change. */
@@ -325,17 +358,28 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
       case "act-retry":
         void act(run, { kind: "retry" });
         return;
+      case "act-merge": {
+        const pull = run.merge?.came;
+        // The commit the page shows; the server refuses when it is another by then.
+        if (pull !== undefined && "headSha" in pull) void act(run, { kind: "merge", headSha: pull.headSha });
+        return;
+      }
       case "act-cancel":
         void act(run, { kind: "cancel" });
         return;
       case "open-revise":
       case "open-cancel":
-        run.open = key === "open-revise" ? "revise" : "cancel";
+      case "open-merge":
+        run.open = key === "open-revise" ? "revise" : key === "open-merge" ? "merge" : "cancel";
+        run.problem = undefined;
         showRun();
         focusOn(panel, key === "open-revise" ? NOTES : "close");
         return;
       case "close":
         run.open = undefined;
+        break;
+      case "again-merge":
+        run.merge = undefined;
         break;
       case "again-spec":
         run.spec = undefined;
@@ -371,6 +415,8 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
       run.problem = "Greenwright did not answer, so it is not known whether this was done. See where the run is before you try again.";
     }
     run.sending = false;
+    // What kept it from being merged shows in how it stands now.
+    if (action.kind === "merge" && run.merge !== undefined) run.merge = { ...run.merge, askedAtMs: 0 };
     showRun();
     await refresh();
   }

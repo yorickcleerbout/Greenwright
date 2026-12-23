@@ -444,7 +444,8 @@ function doneNote(history: readonly StateChange[], stage: number): string | unde
     if (approved !== undefined) return approved.actor === undefined ? undefined : `by ${approved.actor}`;
     return history.some((change) => change.from === "spec-and-plan" && change.to === "build") ? "not asked for" : undefined;
   }
-  return stage === MERGE ? "merged on GitHub" : undefined;
+  if (stage !== MERGE) return undefined;
+  return history.at(-1)?.source === "dashboard" ? "merged from the dashboard" : "merged on GitHub";
 }
 
 /** How long a run was in a stage, every time it was there added up; undefined when that is not known. */
@@ -488,12 +489,7 @@ function bodyOf(run: IssueView, view: PanelView): Content[] {
       );
     }
     case "awaiting-pr-approval":
-      return ask(
-        h("p", {}, "Greenwright's reviewers passed it. Greenwright never merges: that is yours to do."),
-        run.pull === undefined
-          ? issue("Open the issue on GitHub")
-          : h("a", { class: "button", href: pullAddress(run, run.pull) }, `Open pull request #${run.pull}`),
-      );
+      return ask(h("p", {}, "Greenwright's reviewers passed it. Only a person merges: read the changes first."), ...mergeOf(run, view));
     case "failed":
       return [h("p", { class: "reason" }, state.reason), row(action("act-retry", "Retry", view), h("span", {}, "It goes on where it stopped."))];
     case "blocked":
@@ -503,6 +499,80 @@ function bodyOf(run: IssueView, view: PanelView): Content[] {
     default:
       return [];
   }
+}
+
+/** How each way of merging brings the commits onto the branch. */
+const HOW: Readonly<Record<NonNullable<MergeView["method"]>, string>> = {
+  merge: "with a merge commit",
+  rebase: "commit by commit",
+  squash: "as one commit",
+};
+const CHECK: Readonly<Record<MergeView["checks"][number]["state"], { readonly mark: string; readonly said: string }>> = {
+  passed: { mark: "✓", said: "" },
+  failed: { mark: "✗", said: " failed" },
+  running: { mark: "○", said: " still runs" },
+};
+
+/** The pull request a run waits on: what it would bring, and a way to merge it, asked about twice. */
+function mergeOf(run: IssueView, view: PanelView): Content[] {
+  const { merge } = view;
+  const pull = merge !== undefined && "headSha" in merge ? merge.pull : run.pull;
+  const changes = (look: string): Tree =>
+    pull === undefined
+      ? h("a", { class: look, href: issueAddress(run) }, "Open the issue on GitHub")
+      : h("a", { class: look, href: `${pullAddress(run, pull)}/files` }, "Read the changes on GitHub");
+  if (merge === undefined) {
+    return [h("p", { class: "empty" }, "Asking GitHub how the pull request stands…"), row(changes("button"))];
+  }
+  if (!("headSha" in merge)) {
+    return [
+      h("p", { class: "problem", role: "alert" }, `How the pull request stands cannot be shown here: ${merge.problem}.`),
+      row(changes("button"), h("button", { class: "quiet", type: "button", "data-key": "again-merge" }, "Try again")),
+    ];
+  }
+  const { base, headSha, checks, method, problem } = merge;
+  const facts: Content[] = [
+    h(
+      "p",
+      {},
+      `${plural(merge.commits, "commit")} in ${plural(merge.files, "file")}, +${count(merge.additions)} −${count(merge.deletions)}, into `,
+      h("code", {}, base),
+    ),
+    ...(checks.length === 0
+      ? []
+      : [
+          h(
+            "ul",
+            { class: "checks" },
+            ...checks.map(({ name, state }) =>
+              h("li", { class: `check ${state}` }, h("span", { class: "mark" }, CHECK[state].mark), ` ${name}${CHECK[state].said}`),
+            ),
+          ),
+        ]),
+  ];
+  if (problem !== undefined || method === undefined) {
+    return [
+      ...facts,
+      h("p", {}, `It cannot be merged from here now: ${problem ?? "no way to merge it is allowed"}.`),
+      row(h("a", { class: "button", href: pullAddress(run, merge.pull) }, `Open pull request #${merge.pull}`)),
+    ];
+  }
+  if (view.open === "merge") {
+    return [
+      ...facts,
+      h(
+        "p",
+        {},
+        "This merges commit ",
+        h("code", {}, headSha.slice(0, 7)),
+        " into ",
+        h("code", {}, base),
+        ` ${HOW[method]}, and closes the issue. It cannot be undone here.`,
+      ),
+      row(action("act-merge", `Merge pull request #${merge.pull}`, view), action("close", "Not yet", view, "quiet")),
+    ];
+  }
+  return [...facts, row(changes("button"), action("open-merge", "Merge", view, "button other"))];
 }
 
 /** The most the notes for a revision may hold; the server says so too. */
