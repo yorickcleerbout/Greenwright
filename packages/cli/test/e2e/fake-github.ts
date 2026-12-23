@@ -175,6 +175,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   let maxPolls = 1;
   /** Whether a poll that sends the ETag of the list as it still is gets a 304: for tests in which only Greenwright changes anything. */
   let knowsUnchanged = false;
+  /** How often the list was asked for, and how often it was the one the asker had: those cost nothing of GitHub's rate limit. */
+  const lists = { asked: 0, unchanged: 0 };
   /** The rules on main, what a merge may be, and what GitHub says of a pull request beyond its branches: a test changes them. */
   const merging = {
     /** What GitHub refuses to list them with, when it does. */
@@ -259,7 +261,10 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       }));
       if (knowsUnchanged) {
         const etag = `"list-${open.map((issue) => issue.number).join("-")}"`;
-        return new Headers(init?.headers).get("if-none-match") === etag ? reply(304, null) : reply(200, listed, { etag });
+        const unchanged = new Headers(init?.headers).get("if-none-match") === etag;
+        lists.asked += 1;
+        if (unchanged) lists.unchanged += 1;
+        return unchanged ? reply(304, null) : reply(200, listed, { etag });
       }
       return reply(200, listed, { etag: `"poll-${polls}"` });
     }
@@ -630,6 +635,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     /** A maintainer merges pull request `number`: as on GitHub, that closes the issues its body says it closes. */
     mergePull: (number: number): void => mergePull(number, "wanda"),
     merging,
+    lists,
     /** Someone closes issue `number`: it is off the list. */
     closeIssue(number: number): void {
       closedIssues.add(number);
