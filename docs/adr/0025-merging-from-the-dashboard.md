@@ -30,6 +30,7 @@ Until now the documentation could say that Greenwright never merges, without a w
 - **It is asked twice,** and the way to the changes on GitHub comes first. The page does not show the diff: reading code is what GitHub's page is made for.
 - **A merge commit when that is allowed,** because it keeps the red and green commits as they were built; otherwise a rebase, then a squash, by the repository's settings and the branch's rules.
 - **It is recorded** in the status comment ("merged from the dashboard on build-box") and in the run's history. The run ends at once, without waiting to see the merge on GitHub.
+- **The issue's branch is deleted after the merge,** since Greenwright made it, and only while it is still at the commit that was merged: what someone pushed later exists nowhere else. When it cannot be deleted, the log says why; the merge stands. After a merge on GitHub the branch is left to GitHub, which has a button and a repository setting for it.
 - **No new permission.** The App has `contents: write` already, which is what GitHub asks for a merge. The token for it is minted when the page asks how the pull request stands, or for the merge, and never leaves the host.
 
 ## Consequences

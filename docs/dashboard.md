@@ -86,7 +86,7 @@ Answering an issue's questions stays on GitHub; the page links there.
 
 ## Merging
 
-When a run is at **Your merge**, its page shows how the pull request stands on GitHub: how much it changes, every check on its newest commit, and whether it can be merged. **Read the changes on GitHub** opens the diff. **Merge** asks once more, names the commit, and merges it. The run is over then, and GitHub closes the issue.
+When a run is at **Your merge**, its page shows how the pull request stands on GitHub: how much it changes, every check on its newest commit, and whether it can be merged. **Read the changes on GitHub** opens the diff. **Merge** asks once more, names the commit, and merges it. The run is over then, GitHub closes the issue, and Greenwright deletes the branch it built on, unless someone pushed to it after the merge.
 
 Greenwright never merges on its own: only this button does, and only when
 
