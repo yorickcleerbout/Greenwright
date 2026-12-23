@@ -1,3 +1,4 @@
+import type { MergeView } from "@greenwright/core";
 import { describe, expect, it } from "vitest";
 import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
 import type { Content, Tree } from "../../src/page/tree.js";
@@ -262,8 +263,8 @@ describe("the panel of one run", () => {
     const spec = open(GATE);
     expect(spec.said).toMatch(/Nothing is built until you approve/);
     const merge = open(PULL, { pull: 44 });
-    expect(merge.said).toContain("Greenwright never merges");
-    expect(merge.links).toEqual(["https://github.com/acme/shop/pull/44"]);
+    expect(merge.said).toContain("Only a person merges");
+    expect(merge.links).toEqual(["https://github.com/acme/shop/pull/44/files"]);
     expect(open({ kind: "needs-info", questions: ["Which page?", "Which <b>browser</b>?"] }).said).toMatch(/Which page\? Which <b>browser<\/b>\?/);
     expect(open({ kind: "failed", from: BUILD, reason: "the budget is spent" }).said).toMatch(/the budget is spent.*Retry/);
     expect(open({ kind: "blocked", reason: "2 tests fail" }).said).toMatch(/2 tests fail.*default branch.*Retry/);
@@ -413,6 +414,73 @@ describe("the panel of one run", () => {
       const [problem] = classed(shown(GATE, { problem: "the spec <b>changed</b>" }), "problem");
       expect([problem?.attributes.role, text(problem ?? "")]).toEqual(["alert", "the spec <b>changed</b>"]);
       expect(classed(shown(GATE), "problem")).toEqual([]);
+    });
+
+    describe("merging (ADR-0025)", () => {
+      const HEAD = "7f3a2c91".padEnd(40, "0");
+      const READY: MergeView = {
+        pull: 44,
+        headSha: HEAD,
+        base: "main",
+        commits: 6,
+        files: 1,
+        additions: 1_120,
+        deletions: 8,
+        checks: [
+          { name: "greenwright / tdd", state: "passed" },
+          { name: "<b>build</b>", state: "passed" },
+        ],
+        method: "merge",
+      };
+      const cancel = ["open-cancel", "Cancel this run"];
+      const gate = (view: Partial<View>) => runPanel(details(PULL, TO_BUILD, { pull: 44 }), NOW, { ...VIEW, ...view });
+
+      it("shows what would be merged and every check, sends a person to the changes first, and asks twice", () => {
+        const panel = gate({ merge: READY });
+        expect(text(panel)).toContain("6 commits in 1 file, +1,120 −8, into main");
+        expect(classed(panel, "check").map((one) => text(one))).toEqual(["✓ greenwright / tdd", "✓ <b>build</b>"]);
+        expect(links(panel)).toContain("https://github.com/acme/shop/pull/44/files");
+        expect(buttons(panel)).toEqual([["open-merge", "Merge"], cancel]);
+
+        const sure = gate({ merge: READY, open: "merge" });
+        expect(text(sure)).toContain("This merges commit 7f3a2c9 into main with a merge commit, and closes the issue. It cannot be undone here.");
+        expect(buttons(sure)).toEqual([["act-merge", "Merge pull request #44"], ["close", "Not yet"], cancel]);
+        expect(text(gate({ merge: { ...READY, method: "squash" }, open: "merge" }))).toContain("into main as one commit,");
+        expect(text(gate({ merge: { ...READY, method: "rebase" }, open: "merge" }))).toContain("into main commit by commit,");
+        expect(buttons(gate({ merge: READY, open: "merge", sending: true })).every((button) => button.includes("disabled"))).toBe(true);
+      });
+
+      it("says why it cannot be merged from here, and has no button for it then, not even one left open", () => {
+        const checks = [
+          { name: "lint", state: "failed" },
+          { name: "e2e", state: "running" },
+        ] as const;
+        const panel = gate({ merge: { ...READY, checks, problem: "this check <b>failed</b>: lint" }, open: "merge" });
+        expect(text(panel)).toContain("It cannot be merged from here now: this check <b>failed</b>: lint.");
+        expect(classed(panel, "check").map((one) => [one.attributes.class, text(one)])).toEqual([
+          ["check failed", "✗ lint failed"],
+          ["check running", "○ e2e still runs"],
+        ]);
+        expect(buttons(panel)).toEqual([cancel]);
+        expect(links(panel)).toContain("https://github.com/acme/shop/pull/44");
+      });
+
+      it("says so while GitHub is asked, and when it cannot be, with the pull request to open there", () => {
+        const asking = gate({});
+        expect(text(asking)).toContain("Asking GitHub how the pull request stands…");
+        expect(buttons(asking)).toEqual([cancel]);
+        const unread = gate({ merge: { problem: "GitHub does not answer" } });
+        expect(text(unread)).toContain("How the pull request stands cannot be shown here: GitHub does not answer.");
+        expect(buttons(unread)).toEqual([["again-merge", "Try again"], cancel]);
+        for (const panel of [asking, unread]) expect(links(panel)).toContain("https://github.com/acme/shop/pull/44/files");
+      });
+
+      it("shows in the run's stages where it was merged", () => {
+        const merged = (source: "dashboard" | "pull-request") =>
+          stages(details({ kind: "merged" }, [...TO_BUILD, { from: "awaiting-pr-approval", to: "merged", atMs: T + 90 * MINUTE, source }])).at(-1)?.[1];
+        expect(merged("dashboard")).toContain("merged from the dashboard");
+        expect(merged("pull-request")).toContain("merged on GitHub");
+      });
     });
 
     it("shows in the run's stages when the spec was approved there", () => {

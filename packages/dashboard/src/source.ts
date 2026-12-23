@@ -3,7 +3,7 @@
 // lately, and the totals. Numbers and names only; the page builds its links
 // from them. Titles and reasons in it are other people's text, which the page
 // only ever shows as text.
-import type { IssueState, OutputPart, SpecText, StateChange, Store, StoreResult, StoredIssue, Usage } from "@greenwright/core";
+import type { IssueState, MergeView, OutputPart, SpecText, StateChange, Store, StoreResult, StoredIssue, Usage } from "@greenwright/core";
 import type { DashboardSource } from "./server.js";
 
 /** The most finished runs the overview lists, newest first. */
@@ -83,6 +83,8 @@ export interface DashboardSourceOptions {
   };
   /** Reads an issue's spec from GitHub; none is shown unless given. */
   readonly spec?: (repo: string, number: number) => Promise<StoreResult<SpecText | undefined>>;
+  /** Reads from GitHub how an issue's pull request stands; none is shown unless given. */
+  readonly merge?: (repo: string, number: number) => Promise<StoreResult<MergeView | undefined>>;
   /** Carries out what a person asked for an issue's run; nothing can be asked unless given. */
   readonly act?: DashboardSource["act"];
   /** The clock; the real one unless given. */
@@ -187,6 +189,11 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
     async spec(repo, number) {
       const name = listed().get(repo.toLowerCase());
       return name === undefined ? notListed(repo) : ((await options.spec?.(name, number)) ?? { ok: true, value: undefined });
+    },
+
+    async merge(repo, number) {
+      const name = listed().get(repo.toLowerCase());
+      return name === undefined ? notListed(repo) : ((await options.merge?.(name, number)) ?? { ok: true, value: undefined });
     },
 
     act(repo, number, action) {

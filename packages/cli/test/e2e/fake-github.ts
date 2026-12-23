@@ -51,6 +51,8 @@ export interface Pull {
   body: string;
   state: "open" | "closed";
   merged_at: string | null;
+  /** Who merged it. */
+  merged_by?: string;
   closed_at: string | null;
   readonly reviews: { readonly commit_id: string; readonly body: string; readonly comments: readonly unknown[] }[];
 }
@@ -173,6 +175,25 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   let maxPolls = 1;
   /** Whether a poll that sends the ETag of the list as it still is gets a 304: for tests in which only Greenwright changes anything. */
   let knowsUnchanged = false;
+  /** The rules on main, what a merge may be, and what GitHub says of a pull request beyond its branches: a test changes them. */
+  const merging = {
+    rules: [] as unknown[],
+    settings: { allow_merge_commit: true, allow_rebase_merge: true, allow_squash_merge: true },
+    state: "clean",
+    /** Set to have GitHub refuse a merge, with these words. */
+    refuses: undefined as string | undefined,
+    /** Run while GitHub merges, before it answers. */
+    meanwhile: undefined as (() => void) | undefined,
+  };
+  const mergePull = (number: number, by: string) => {
+    const pull = pulls.find((one) => one.number === number);
+    if (pull === undefined) throw new Error(`there is no pull request #${number}`);
+    pull.state = "closed";
+    pull.merged_at = new Date().toISOString();
+    pull.merged_by = by;
+    pull.closed_at = pull.merged_at;
+    for (const closes of pull.body.matchAll(/Closes #(\d+)/g)) closedIssues.add(Number(closes[1]));
+  };
 
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -206,7 +227,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         repositories: [{ name: "shop" }],
       });
     }
-    if (call === "GET /repos/acme/shop") return reply(200, { default_branch: "main" });
+    if (call === "GET /repos/acme/shop") return reply(200, { default_branch: "main", ...(can(token, "contents", "write") ? merging.settings : {}) });
+    if (call === "GET /repos/acme/shop/rules/branches/main") return reply(200, merging.rules);
     const person = /^\/repos\/acme\/shop\/collaborators\/([^/]+)\/permission$/.exec(path);
     if (person !== null && method === "GET") {
       const known = PEOPLE[person[1] ?? ""];
@@ -455,6 +477,39 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         return reply(201, { number: pull.number, html_url: `https://github.com/acme/shop/pull/${pull.number}` });
       }
     }
+    const oneMatch = /^\/repos\/acme\/shop\/pulls\/(\d+)(\/merge)?$/.exec(path);
+    if (oneMatch !== null && (method === "GET" || method === "PUT")) {
+      const denied = method === "GET" ? needs("pull_requests", "read") : needs("contents", "write");
+      if (denied !== undefined) return denied;
+      const pull = pulls.find((one) => one.number === Number(oneMatch[1]));
+      const head = refs.get(pull?.head ?? "");
+      if (pull === undefined || head === undefined) return reply(404, { message: "Not Found" });
+      if (method === "PUT") {
+        merging.meanwhile?.();
+        if (merging.refuses !== undefined) return refuse(405, merging.refuses);
+        if (pull.state !== "open") return refuse(405, "Pull Request is not mergeable");
+        if (body?.sha !== refs.get(pull.head)) return refuse(409, "Head branch was modified. Review and try the merge again.");
+        mergePull(pull.number, `${BOT} (${String(body?.merge_method)})`);
+        return reply(200, { merged: true, sha: head });
+      }
+      const chain = between(refs.get(pull.base) ?? "", head) ?? [];
+      const [before, after] = [filesAt(pull.base), filesAt(head)];
+      const files = [...(after?.keys() ?? [])].filter((file) => before?.get(file) !== after?.get(file));
+      return reply(200, {
+        number: pull.number,
+        state: pull.state,
+        merged: pull.merged_at !== null,
+        draft: false,
+        head: { sha: head },
+        base: { ref: pull.base },
+        commits: chain.length,
+        changed_files: files.length,
+        additions: 12,
+        deletions: 3,
+        mergeable: merging.state === "unknown" ? null : merging.state !== "dirty",
+        mergeable_state: merging.state,
+      });
+    }
     const pullMatch = /^\/repos\/acme\/shop\/pulls\/(\d+)(\/reviews)?$/.exec(path);
     if (pullMatch !== null) {
       const denied = needs("pull_requests", "write");
@@ -512,7 +567,13 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       for (const run of checkRuns.filter((found) => found.head_sha === listedRuns[1])) latest.set(run.name, run);
       return reply(200, {
         total_count: latest.size,
-        check_runs: [...latest.values()].map((run) => ({ id: run.id, name: run.name, conclusion: run.conclusion, app: { slug: APP.slug } })),
+        check_runs: [...latest.values()].map((run) => ({
+          id: run.id,
+          name: run.name,
+          status: "completed",
+          conclusion: run.conclusion,
+          app: { slug: APP.slug },
+        })),
       });
     }
 
@@ -561,14 +622,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       });
     },
     /** A maintainer merges pull request `number`: as on GitHub, that closes the issues its body says it closes. */
-    mergePull(number: number): void {
-      const pull = pulls.find((one) => one.number === number);
-      if (pull === undefined) throw new Error(`there is no pull request #${number}`);
-      pull.state = "closed";
-      pull.merged_at = new Date().toISOString();
-      pull.closed_at = pull.merged_at;
-      for (const closes of pull.body.matchAll(/Closes #(\d+)/g)) closedIssues.add(Number(closes[1]));
-    },
+    mergePull: (number: number): void => mergePull(number, "wanda"),
+    merging,
     /** Someone closes issue `number`: it is off the list. */
     closeIssue(number: number): void {
       closedIssues.add(number);

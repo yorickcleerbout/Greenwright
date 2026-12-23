@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import type { MergeView } from "@greenwright/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
-import { LIVE_MS, REFRESH_MS, startApp } from "../../src/page/app.js";
+import { LIVE_MS, MERGE_MS, REFRESH_MS, startApp } from "../../src/page/app.js";
 import { FakeDocument, FakeNode } from "./fake-document.js";
 
 const TOKEN = "t".repeat(43);
@@ -373,6 +374,88 @@ describe("steering a run from its panel (ADR-0024)", () => {
     page.answers["/api/overview"] = { status: 401, body: { error: "the token is missing or wrong" } };
     await click("act-approve");
     expect(page.view.textContent).toContain("greenwright dashboard");
+  });
+});
+
+describe("merging a run's pull request from its panel (ADR-0025)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const RUN_7 = "/api/issues/acme/shop/7";
+  const HEADS = ["a", "b"].map((letter) => letter.repeat(40)) as [string, string];
+  const pull = (headSha: string, more: Partial<MergeView> = {}): { status: number; body: MergeView } => ({
+    status: 200,
+    body: { pull: 31, headSha, base: "main", commits: 6, files: 4, additions: 120, deletions: 8, checks: [], method: "merge", ...more },
+  });
+  async function gate() {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const page = tab("#/acme/shop/7", { token: TOKEN });
+    page.answers[RUN_7] = { status: 200, body: { ...DETAILS, state: { kind: "awaiting-pr-approval", specHash: "3f9c2e1a7b4d" }, pull: 31 } };
+    page.answers[`${RUN_7}/merge`] = pull(HEADS[0]);
+    page.answers[`${RUN_7}/actions`] = { status: 200, body: { kind: "merged" } };
+    await page.start();
+    const find = (key: string) => page.run.querySelectorAll("button").find((one) => one.getAttribute("data-key") === key);
+    const click = async (key: string) => (find(key)?.fire("click"), await new Promise((resolve) => setTimeout(resolve, 10)));
+    const reads = () => page.asked.filter(({ path }) => path === `${RUN_7}/merge`).length;
+    // GitHub's answer comes after the run itself is there.
+    await click("nothing");
+    const later = async (ms: number) => ((now += ms), await page.refresh());
+    return { page, find, click, reads, later };
+  }
+
+  it("merges the commit it shows, after a second click, and shows at once that the run is over", async () => {
+    const { page, find, click } = await gate();
+    await click("open-merge");
+    expect(page.sent).toEqual([]);
+    // Enter, pressed once too often, does not merge.
+    expect(page.document.activeElement).toBe(find("close"));
+    page.answers[RUN_7] = { status: 200, body: { ...DETAILS, state: { kind: "merged" }, pull: 31 } };
+    await click("act-merge");
+    expect(page.sent).toEqual([{ path: `${RUN_7}/actions`, type: "application/json", body: { kind: "merge", headSha: HEADS[0] } }]);
+    expect(find("open-merge")).toBeUndefined();
+    expect(page.run.textContent).toContain("{✓}Your merge");
+  });
+
+  it("asks GitHub again now and then, and asks a person again when there is another commit than they were about to merge", async () => {
+    const { page, find, click, reads, later } = await gate();
+    await later(REFRESH_MS);
+    expect(reads()).toBe(1);
+    await click("open-merge");
+    page.answers[`${RUN_7}/merge`] = pull(HEADS[0], { commits: 6, checks: [{ name: "late", state: "passed" }] });
+    await later(MERGE_MS);
+    expect(reads()).toBe(2);
+    expect(page.run.textContent).toContain("late");
+    expect(find("act-merge")).toBeDefined();
+    page.answers[`${RUN_7}/merge`] = pull(HEADS[1], { commits: 7 });
+    await later(MERGE_MS);
+    expect(find("act-merge")).toBeUndefined();
+    expect(page.run.textContent).toContain("Someone pushed to the pull request: look at it again.");
+    expect(page.run.textContent).toContain("7\u00a0commits");
+    await click("open-merge");
+    await click("act-merge");
+    expect(page.sent.map(({ body }) => body)).toEqual([{ kind: "merge", headSha: HEADS[1] }]);
+  });
+
+  it("says why it was not merged, and reads again how it stands", async () => {
+    const { page, click, reads } = await gate();
+    page.answers[`${RUN_7}/actions`] = { status: 409, body: { error: "it cannot be merged from here now: this check failed: build" } };
+    page.answers[`${RUN_7}/merge`] = pull(HEADS[0], { problem: "this check failed: build" });
+    await click("open-merge");
+    await click("act-merge");
+    expect(page.run.textContent).toContain("it cannot be merged from here now: this check failed: build");
+    expect(reads()).toBe(2);
+    expect(page.sent).toHaveLength(1);
+  });
+
+  it("says when that cannot be read, without asking over and over, and tries again when asked to", async () => {
+    const { page, click, reads, later } = await gate();
+    page.answers[`${RUN_7}/merge`] = "down";
+    await later(MERGE_MS);
+    expect(page.run.textContent).toContain("Greenwright did not answer");
+    await later(REFRESH_MS);
+    expect(reads()).toBe(2);
+    page.answers[`${RUN_7}/merge`] = pull(HEADS[0]);
+    await click("again-merge");
+    expect(page.run.textContent).toContain("into main");
   });
 });
 

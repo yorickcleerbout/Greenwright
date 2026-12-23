@@ -128,7 +128,7 @@ const GitHubError = z.object({
  * control characters, cut to 300 characters: it goes to the terminal and the
  * status comment, where it tells a maintainer what to fix.
  */
-function githubSays(body: unknown): string | undefined {
+export function githubSays(body: unknown): string | undefined {
   const parsed = GitHubError.safeParse(body);
   if (!parsed.success) {
     return undefined;

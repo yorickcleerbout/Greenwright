@@ -1,6 +1,6 @@
 # The dashboard
 
-Since 1.4, `greenwright start` serves a dashboard on the machine it runs on. It shows every run in every repository, what each agent is doing right now, and what waits for you, and you can do from there what the action labels do: approve a spec, ask for changes, retry and cancel.
+Since 1.4, `greenwright start` serves a dashboard on the machine it runs on. It shows every run in every repository, what each agent is doing right now, and what waits for you, and you can do from there what the action labels do: approve a spec, ask for changes, retry and cancel. You can merge the pull request there too.
 
 <p align="center">
   <picture>
@@ -73,6 +73,7 @@ The output is kept in `~/.greenwright/output`, readable by you alone, so a run t
 | **Approve this spec** | the spec waits for approval | Starts the build of exactly the spec and plan on the page |
 | **Ask for changes** | the spec waits for approval | Has the spec and plan rewritten with the notes you type, at most 4,000 characters |
 | **Retry** | the run failed or is blocked | Goes on where it stopped |
+| **Merge** | the pull request can be merged | Asks once more, then merges exactly the commit on the page; see [Merging](#merging) |
 | **Cancel this run** | the run is not over | Asks once more, then stops the run for good |
 
 - **You approve what you read.** The spec and plan are on the page, above the buttons, read from Greenwright's comment on the issue and checked against the hash of the spec that waits. If the spec changed in the meantime, the approval is refused. After the approval, click *Your approval* to read them again.
@@ -81,7 +82,21 @@ The output is kept in `~/.greenwright/output`, readable by you alone, so a run t
 - **The issue on GitHub follows at once:** its state label changes, and its status comment says what was done, such as "approved from the dashboard on build-box", with this machine's name, and the start of your notes when you asked for changes. In a public repository, everyone can read that.
 - **An issue that is closed, or has lost its `wright` label, can only be cancelled,** because Greenwright no longer works on it. Open it, or add the label, first.
 
-Answering an issue's questions and merging the pull request stay on GitHub; the page links to both. Greenwright never merges.
+Answering an issue's questions stays on GitHub; the page links there.
+
+## Merging
+
+When a run is at **Your merge**, its page shows how the pull request stands on GitHub: how much it changes, every check on its newest commit, and whether it can be merged. **Read the changes on GitHub** opens the diff. **Merge** asks once more, names the commit, and merges it. The run is over then, and GitHub closes the issue.
+
+Greenwright never merges on its own: only this button does, and only when
+
+- every check on the newest commit passed, also those the branch does not require, and Greenwright itself checked that commit;
+- there is no conflict with the default branch, and the rules of that branch are met, such as a required review;
+- nobody pushed since the page showed it. If someone does while you are asked, the question goes away and you see the new state.
+
+Otherwise the page says what is in the way, and links to the pull request. You can always merge on GitHub instead: the run ends just the same.
+
+It becomes a merge commit when the repository allows that, which keeps the red and green commits as they were built; otherwise a rebase, or a squash. GitHub shows your App as the one who merged, and the issue's status comment says "merged from the dashboard on build-box". For the reasons behind all this, see [ADR-0025](adr/0025-merging-from-the-dashboard.md).
 
 There is no sign-in: whoever has the token is the operator of this machine, who can do all of this anyway. So the write access that the labels and commands need on GitHub is not asked for here.
 
@@ -122,4 +137,4 @@ Run `greenwright dashboard` on `build-box`, and open the address it prints on yo
 
 ## How it is kept safe
 
-The dashboard shows text that strangers and AI models wrote, and it can act. So every request needs the token, in a header that no other website can send; text is only ever shown as text; and the page loads nothing from anywhere else. The decisions are in [ADR-0024](adr/0024-a-local-dashboard.md), the threats in the [threat model](threat-model.md) (T35 to T37), and the argument in the [assurance case](assurance-case.md). The page and its API are not an interface for scripts ([what stays stable](compatibility.md#not-covered)); use the command line and the labels.
+The dashboard shows text that strangers and AI models wrote, and it can act. So every request needs the token, in a header that no other website can send; text is only ever shown as text; and the page loads nothing from anywhere else. The decisions are in [ADR-0024](adr/0024-a-local-dashboard.md), the threats in the [threat model](threat-model.md) (T35 to T38), and the argument in the [assurance case](assurance-case.md). The page and its API are not an interface for scripts ([what stays stable](compatibility.md#not-covered)); use the command line and the labels.

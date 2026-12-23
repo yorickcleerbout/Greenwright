@@ -26,6 +26,10 @@ async function start(source: Partial<DashboardSource> = {}): Promise<DashboardSe
         { ok: true, value: number === 7 ? { lines: [], last: after } : undefined }
       ),
       spec: async (repo, number) => (asked.push(`${repo}#${number} spec`), { ok: true, value: number === 7 ? { spec: "# A" } : undefined }),
+      merge: async (repo, number) => (
+        asked.push(`${repo}#${number} merge`),
+        number === 9 ? { ok: false, error: "GitHub does not answer" } : { ok: true, value: number === 7 ? { pull: 31 } : undefined }
+      ),
       act: (repo, number, action) => (
         asked.push(`${repo}#${number} ${JSON.stringify(action)}`),
         number === 7 ? { ok: true, value: { kind: "cancelled" } } : { ok: false, error: "the run is over already" }
@@ -154,7 +158,21 @@ describe("the dashboard's server (ADR-0024)", () => {
     expect(await ask(failing.port, "/api/issues/acme/shop/7/spec", BEARER)).toMatchObject({ status: 500, body: '{"error":"GitHub does not answer"}' });
   });
 
+  it("gives how the pull request of a run stands, to whoever has the token, and says when it waits on none or cannot be read", async () => {
+    const { port, asked } = await start();
+    expect(await ask(port, "/api/issues/acme/shop/7/merge", BEARER)).toMatchObject({ status: 200, body: '{"pull":31}' });
+    expect(await ask(port, "/api/issues/acme/shop/8/merge", BEARER)).toMatchObject({ status: 404 });
+    expect(await ask(port, "/api/issues/acme/shop/9/merge", BEARER)).toMatchObject({ status: 500, body: '{"error":"GitHub does not answer"}' });
+    expect(asked).toEqual(["acme/shop#7 merge", "acme/shop#8 merge", "acme/shop#9 merge"]);
+    // Reading it never merges, and asking for that takes an action.
+    expect(await ask(port, "/api/issues/acme/shop/7/merge")).toMatchObject({ status: 401 });
+    const headers = { ...BEARER, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" };
+    expect(await ask(port, "/api/issues/acme/shop/7/merge", headers, "PUT", "{}")).toMatchObject({ status: 405 });
+    expect(asked).toHaveLength(3);
+  });
+
   describe("an action", () => {
+    const HEAD = "a".repeat(40);
     const HASH = "3f9c2e1a7b4d".padEnd(64, "0");
     const PATH = "/api/issues/acme/shop/7/actions";
     const own = (port: number) => ({ ...BEARER, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" });
@@ -166,6 +184,7 @@ describe("the dashboard's server (ADR-0024)", () => {
         { kind: "revise", specHash: HASH, notes: "Also cover <b>SAVE20</b>" },
         { kind: "retry" },
         { kind: "cancel" },
+        { kind: "merge", headSha: HEAD },
       ];
       for (const action of actions) {
         expect(await ask(port, PATH, own(port), "POST", JSON.stringify(action))).toMatchObject({ status: 200, body: '{"kind":"cancelled"}' });
@@ -199,7 +218,7 @@ describe("the dashboard's server (ADR-0024)", () => {
       expect(asked).toEqual([]);
     });
 
-    it("is refused when it is not one of the four, says too little or too much, or is too long", async () => {
+    it("is refused when it is not one of the five, says too little or too much, or is too long", async () => {
       const { port, asked } = await start();
       for (const body of [
         "",
@@ -207,6 +226,10 @@ describe("the dashboard's server (ADR-0024)", () => {
         "null",
         "[]",
         '{"kind":"merge"}',
+        `{"kind":"merge","headSha":"${HEAD.slice(0, 7)}"}`,
+        `{"kind":"merge","headSha":"${HEAD}","method":"squash"}`,
+        `{"kind":"merge","headSha":"${HEAD}","specHash":"${HASH}"}`,
+        `{"kind":"cancel","headSha":"${HEAD}"}`,
         '{"kind":"constructor"}',
         '{"kind":"approve"}',
         '{"kind":"approve","specHash":"3f9c2e1a7b4d"}',
@@ -289,6 +312,7 @@ describe("the dashboard's server (ADR-0024)", () => {
         output: () => ({ ok: true as const, value: {} }),
         act: () => ({ ok: true as const, value: {} }),
         spec: async () => ({ ok: true as const, value: {} }),
+        merge: async () => ({ ok: true as const, value: {} }),
       },
     };
     expect(await startDashboardServer(options)).toEqual({ ok: false, error: `port ${first.port} of this machine is in use by another program` });

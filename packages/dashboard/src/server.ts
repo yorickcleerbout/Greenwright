@@ -4,7 +4,7 @@
 // Each request is therefore checked in this order, and the first check that
 // fails ends it: the host name it was sent to (DNS rebinding), the site it
 // comes from, the method, and the token. An action (approve, ask for changes,
-// retry, cancel) must come from the page itself: it names its site, which a
+// retry, cancel, merge) must come from the page itself: it names its site, which a
 // browser never lets another page do, and sends JSON, which no form can.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -26,7 +26,9 @@ export interface DashboardSource {
   /** The spec and plan an issue's run waits on or is built from, or undefined when it has none. */
   spec(repo: string, number: number): Promise<StoreResult<unknown>>;
   /** Carries out what a person asked for an issue's run; why not, in words for them, when it cannot be done. */
-  act(repo: string, number: number, action: RunAction): StoreResult<unknown>;
+  act(repo: string, number: number, action: RunAction): StoreResult<unknown> | Promise<StoreResult<unknown>>;
+  /** How the pull request an issue's run waits on stands on GitHub, or undefined when it waits on none. */
+  merge(repo: string, number: number): Promise<StoreResult<unknown>>;
 }
 
 export interface DashboardServerOptions {
@@ -57,7 +59,7 @@ const HEADERS = {
 } as const;
 
 /** /api/issues/<owner>/<name>/<number>, in the characters GitHub allows. */
-const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output|\/spec|\/actions)?$/;
+const ISSUE_PATH = /^\/api\/issues\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/([1-9][0-9]{0,8})(\/output|\/spec|\/merge|\/actions)?$/;
 /** A line's place in a run's output. */
 const PLACE = /^[0-9]{1,15}$/;
 
@@ -176,6 +178,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     if (part === "/spec") {
       return found(await source.spec(repo, Number(number)));
     }
+    if (part === "/merge") {
+      return found(await source.merge(repo, Number(number)));
+    }
     if (acts) {
       if (request.headers["content-type"] !== "application/json") {
         return refusal(415, "an action is sent as application/json");
@@ -188,7 +193,7 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
       if (action === undefined) {
         return refusal(400, "this is not an action the dashboard knows");
       }
-      const done = source.act(repo, Number(number), action);
+      const done = await source.act(repo, Number(number), action);
       return done.ok ? { status: 200, body: { json: done.value } } : refusal(409, done.error);
     }
     const after = url.searchParams.get("after") ?? "0";

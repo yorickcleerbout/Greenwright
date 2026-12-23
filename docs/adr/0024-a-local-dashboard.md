@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-22
+- Amended by: [ADR-0025](0025-merging-from-the-dashboard.md), which adds merging
 - Amends: F2 in [ADR-0022](0022-software-factory-phases.md), and settles the question [ADR-0023](0023-one-process-and-labels-to-steer.md) left open about signing in
 
 ## Context
@@ -76,7 +77,7 @@ It is Greenwright's first network listener, and its pages show text that strange
 - Greenwright listens on a port for the first time. The threat model gains a trust boundary (B6, browser → dashboard) and three threats: another local user or a web page using the dashboard (T35), strangers' text run as script in it (T36), and an action from the dashboard that does something its operator did not see (T37).
 - The run of an issue ends when its pull request is merged or closed, so `awaiting-pr-approval` no longer stays forever, and the state label goes away on merge as Section 4.1 always said.
 - The store moves to layout 7, with a copy of the store as it was kept as before.
-- F2 had nine parts at first: this ADR, merge detection, the store, the server, the pages, live output, the actions, the spec on the page, and the docs. A tenth followed from the first trial: the Ready column, and an issue on GitHub that follows every step. Merging from the page, the navigation and the Agents tab come next, before 1.4 is released.
+- F2 had nine parts at first: this ADR, merge detection, the store, the server, the pages, live output, the actions, the spec on the page, and the docs. A tenth followed from the first trial: the Ready column, and an issue on GitHub that follows every step. Merging from the page was the eleventh ([ADR-0025](0025-merging-from-the-dashboard.md)); the navigation and the Agents tab come next, before 1.4 is released.
 
 ## Alternatives considered
 

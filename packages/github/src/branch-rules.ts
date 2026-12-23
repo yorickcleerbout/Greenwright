@@ -20,17 +20,25 @@ export interface BranchRules {
   readonly requiredChecks: readonly RequiredCheck[];
   /** The most approving reviews any ruleset requires; 0 when none does. */
   readonly requiredApprovals: number;
+  /** The merge methods the rules leave, when they limit them. */
+  readonly methods?: readonly ("merge" | "rebase" | "squash")[];
+  /** Present when the branch is only merged into through a merge queue. */
+  readonly mergeQueue?: true;
 }
 
 /**
- * One rule as GitHub lists it. Only the two kinds this reads are checked
- * closely; every other kind (deletion, linear history, …) is passed over.
+ * One rule as GitHub lists it. Only the kinds whose parameters this reads are checked
+ * closely; every other kind (deletion, signatures, …) is passed over.
  */
 const Rule = z.object({ type: z.string(), parameters: z.unknown().optional() });
 const ChecksParameters = z.object({
   required_status_checks: z.array(z.object({ context: z.string().min(1), integration_id: z.number().int().positive().optional() })),
 });
-const PullRequestParameters = z.object({ required_approving_review_count: z.number().int().nonnegative() });
+const PullRequestParameters = z.object({
+  required_approving_review_count: z.number().int().nonnegative(),
+  allowed_merge_methods: z.array(z.string()).optional(),
+});
+const METHODS = ["merge", "rebase", "squash"] as const;
 
 /**
  * The rules on `branch` of `repo`, from GitHub's rules for a branch: every
@@ -51,6 +59,8 @@ export async function readBranchRules(token: string, repo: RepoRef, branch: stri
 
   const requiredChecks: RequiredCheck[] = [];
   let requiredApprovals = 0;
+  let methods: readonly (typeof METHODS)[number][] = METHODS;
+  let mergeQueue = false;
   for (const rule of rules.data) {
     if (rule.type === "required_status_checks") {
       const parameters = ChecksParameters.safeParse(rule.parameters);
@@ -63,7 +73,21 @@ export async function readBranchRules(token: string, repo: RepoRef, branch: stri
       if (!parameters.success) return notRules;
       // Several rulesets on one branch: the strictest one is what a merge meets.
       requiredApprovals = Math.max(requiredApprovals, parameters.data.required_approving_review_count);
+      const allowed = parameters.data.allowed_merge_methods;
+      if (allowed !== undefined) methods = methods.filter((method) => allowed.includes(method));
+    } else if (rule.type === "required_linear_history") {
+      methods = methods.filter((method) => method !== "merge");
+    } else if (rule.type === "merge_queue") {
+      mergeQueue = true;
     }
   }
-  return { ok: true, value: { requiredChecks, requiredApprovals } };
+  return {
+    ok: true,
+    value: {
+      requiredChecks,
+      requiredApprovals,
+      ...(methods.length === METHODS.length ? {} : { methods }),
+      ...(mergeQueue ? { mergeQueue } : {}),
+    },
+  };
 }

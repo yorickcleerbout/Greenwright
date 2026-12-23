@@ -11,7 +11,7 @@ What Greenwright intends to do over the next year (2027), and what it does not i
 
 F1 is done: 1.3 serves every listed repository from one `greenwright start`, sets it up as a service with `greenwright service install`, shows each issue's state as a label, and lets a maintainer steer a run with four action labels ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)).
 
-F2 is almost done: 1.4 adds [a dashboard](dashboard.md) on your own machine, with every run on a board, the agents' and the tests' output live, and the spec to read and approve there. It also finishes a run when its pull request is merged or closed ([ADR-0024](adr/0024-a-local-dashboard.md)). 1.4 is released when the three parts below are in it too; F3 is next.
+F2 is almost done: 1.4 adds [a dashboard](dashboard.md) on your own machine, with every run on a board, the agents' and the tests' output live, the spec to read and approve there, and the pull request to merge once every check passed ([ADR-0025](adr/0025-merging-from-the-dashboard.md)). It also finishes a run when its pull request is merged or closed ([ADR-0024](adr/0024-a-local-dashboard.md)). 1.4 is released when the two parts below are in it too; F3 is next.
 
 ## Next: from one repository to a software factory
 
@@ -20,7 +20,7 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 | Phase | What | Release |
 |---|---|---|
 | **F1** (done) | **One process for every listed repository:** `greenwright start`, and `greenwright service install` for systemd, launchd and Task Scheduler. Issue state as `wright:<state>` labels, so a repository's board shows where each issue stands, and action labels (`wright:approve`, `wright:revise`, `wright:retry`, `wright:cancel`) to steer a run without typing commands ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)). | 1.3 |
-| **F2** | **[A dashboard](dashboard.md)** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can read, approve, revise, retry or cancel from there ([ADR-0024](adr/0024-a-local-dashboard.md)). | 1.4 |
+| **F2** | **[A dashboard](dashboard.md)** in the browser, on localhost: runs and their live output, cost per issue, time to merge, and the approvals waiting for you, which you can read, approve, revise, retry, cancel or merge from there ([ADR-0024](adr/0024-a-local-dashboard.md)). | 1.4 |
 | **F3** | **Pipelines as code** in `.greenwright/pipelines/`: agent steps, check steps in the sandbox, and gates. Config presets (`extends`), and scheduled and chained jobs. | 1.5 |
 | **F4** | **Other model providers:** OpenAI, Gemini and OpenAI-compatible endpoints, with fallback models, and the two reviewers on different providers to reduce shared blind spots. | 1.6 |
 | **F5** | **CLI builder engines** (Claude Code, Codex CLI, Gemini CLI) beside the built-in agent loop, in the same sandbox, reaching models only through the proxy. | 1.7 |
@@ -31,7 +31,6 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 
 Still to come in F2, before 1.4 is released:
 
-- **Merging from the dashboard:** a person merges the pull request there, once its required checks passed, and only the commits they saw. Greenwright still never merges on its own. It needs a decision of its own first.
 - **A navigation bar at the side, with a tab for each part:** the runs, the agents, and what later phases add, such as pipelines.
 - **An Agents tab:** each agent's Markdown definition, which you can read, edit, and give a name of your own. The security model says today that agents are Greenwright's own files, read from its package only ([ADR-0019](adr/0019-agents-defined-in-markdown-files.md), T29 in the [threat model](threat-model.md)), so editing them needs a decision of its own first: where an edited agent is kept, which parts of it can never be changed, and what happens to it at an upgrade. Reading them and naming them need no such decision.
 
