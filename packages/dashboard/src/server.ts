@@ -19,6 +19,8 @@ export const DASHBOARD_ADDRESS = "127.0.0.1";
 /** Where the data comes from: read anew for every request. */
 export interface DashboardSource {
   overview(): StoreResult<unknown>;
+  /** Greenwright's agents. */
+  agents(): StoreResult<unknown>;
   /** One issue, or undefined when it is not tracked. */
   issue(repo: string, number: number): StoreResult<unknown>;
   /** What an issue's run said after its line at `after`, or undefined when the issue is not tracked. */

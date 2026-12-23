@@ -284,10 +284,12 @@ describe("runStart", () => {
       };
       let seen: unknown;
       let ready: unknown;
+      let agents: unknown;
       const github = fakeGitHub({
         scripts: { "acme/shop": [{ status: 200, body: [issue("acme/shop", 7), issue("acme/shop", 8)], etag: '"s1"' }] },
         onPoll: async (_repo, polls) => {
           if (polls === 0 || seen !== undefined) return;
+          agents = await ask("agents");
           seen = await ask("issues/acme/shop/7/output");
         },
         until: () => seen !== undefined,
@@ -299,6 +301,8 @@ describe("runStart", () => {
         return github.deps.fetch(input, init);
       };
       expect(await runStart({ ...github.deps, fetch: fetchImpl, env, run, startProxies: async () => ({ ok: true, value: fakeProxies() }) }, OPTIONS)).toBe(0);
+      expect(agents).toHaveLength(5);
+      expect(agents).toContainEqual(expect.objectContaining({ name: "spec-writer", model: { name: expect.any(String), provider: "anthropic" } }));
       expect(ready).toEqual([{ repo: "acme/shop", number: 8, title: "Issue 8" }]);
       expect(seen).toMatchObject({ last: 1, lines: [{ seq: 1, stage: "intake", kind: "note", text: "reading the issue" }] });
       expect(await readFile(join(home, ".greenwright", "output", "acme_shop_7.jsonl"), "utf8")).toContain("reading the issue");
