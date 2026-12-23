@@ -31,7 +31,7 @@ const OVERVIEW: Overview = {
   totals: { month: { sinceMs: NOW, tokens: 0, costUsd: 0 }, merged: 0 },
 };
 const DETAILS: IssueDetailsView = { ...RUN, history: [] };
-const IDS = ["notice", "facts", "view", "run", "shade", "repo", "as-board", "as-list", "theme"] as const;
+const IDS = ["notice", "facts", "view", "run", "shade", "repo", "as-board", "as-list", "theme", "to-runs", "to-agents", "waits"] as const;
 
 /** A browser tab at `hash`, on a server that answers with `answers`; "down" for one that does not. */
 function tab(hash: string, stored: { readonly token?: string; readonly kept?: Record<string, string>; readonly blocked?: boolean } = {}) {
@@ -456,6 +456,78 @@ describe("merging a run's pull request from its panel (ADR-0025)", () => {
     page.answers[`${RUN_7}/merge`] = pull(HEADS[0]);
     await click("again-merge");
     expect(page.run.textContent).toContain("into main");
+  });
+});
+
+describe("the tabs at the side", () => {
+  const AGENTS = ["intake", "builder"].map((name) => ({ name, description: `What ${name} does.`, instructions: `You are the ${name}.`, maxTokens: 1024 }));
+  const here = (page: ReturnType<typeof tab>) => [page["to-runs"].getAttribute("aria-current"), page["to-agents"].getAttribute("aria-current")];
+  async function agents(hash: string) {
+    const page = tab(hash, { token: TOKEN });
+    page.answers["/api/agents"] = { status: 200, body: AGENTS };
+    await page.start();
+    return page;
+  }
+
+  it("are the runs and the agents, each with an address, and the runs' own controls only beside the runs", async () => {
+    const page = await agents("#/");
+    expect(here(page)).toEqual(["page", null]);
+    expect(page.document.documentElement.getAttribute("data-tab")).toBe("runs");
+    expect(page.waits.textContent).toBe("2");
+    // Not asked for before someone looks.
+    expect(page.asked.some(({ path }) => path === "/api/agents")).toBe(false);
+
+    await page.go("#/agents");
+    expect(here(page)).toEqual([null, "page"]);
+    expect(page.document.documentElement.getAttribute("data-tab")).toBe("agents");
+    expect(page.view.getAttribute("class")).toBe("agents-page");
+    expect(page.view.textContent).toContain("You are the intake.");
+    expect(page.view.textContent).not.toContain("Discount codes");
+    expect(page.document.title).toBe("(2) Agents | Greenwright");
+    // What waits is still counted there.
+    page.answers["/api/overview"] = { status: 200, body: { ...OVERVIEW, waiting: [RUN] } };
+    await page.refresh();
+    expect(page.waits.textContent).toBe("1");
+    expect(page.view.textContent).toContain("You are the intake.");
+    expect(page.asked.at(-1)?.authorization).toBe(`Bearer ${TOKEN}`);
+
+    await page.go("#/");
+    expect(here(page)).toEqual(["page", null]);
+    expect(page.view.getAttribute("class")).toBe("board");
+    expect(page.view.textContent).toContain("Discount codes");
+  });
+
+  it("open an agent at its own address, from its first moment, and keep the view of the runs for later", async () => {
+    const page = await agents("#/agents/builder");
+    expect(page.view.textContent).toContain("You are the builder.");
+    page["as-list"].fire("click");
+    expect(page.view.textContent).toContain("You are the builder.");
+    await page.go("#/agents/intake");
+    expect(page.view.textContent).toContain("You are the intake.");
+    expect(page.view.scrollTop).toBe(0);
+    await page.go("#/acme/shop/7");
+    // A run opens beside the runs.
+    expect(here(page)).toEqual(["page", null]);
+    expect(page.view.getAttribute("class")).toBe("list");
+    expect(open(page)).toBe("true");
+    await page.go("#/agents");
+    expect(open(page)).toBe("false");
+    expect(page.view.inert).toBe(false);
+  });
+
+  it("say why the agents cannot be shown, and show them when they can; without the token nothing stays", async () => {
+    const page = tab("#/agents", { token: TOKEN });
+    page.answers["/api/agents"] = { status: 500, body: { error: "the dashboard failed" } };
+    await page.start();
+    expect(page.view.textContent).toContain("The agents cannot be shown: the dashboard failed.");
+    page.answers["/api/agents"] = { status: 200, body: AGENTS };
+    await page.refresh();
+    expect(page.view.textContent).toContain("You are the intake.");
+    page.answers["/api/overview"] = { status: 401, body: { error: "the token is missing or wrong" } };
+    await page.refresh();
+    expect(page.view.textContent).toContain("greenwright dashboard");
+    expect(page.view.textContent).not.toContain("You are the intake.");
+    expect(page.waits.textContent).toBe("");
   });
 });
 

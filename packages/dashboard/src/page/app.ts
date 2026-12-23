@@ -4,9 +4,25 @@
 // history or in a screenshot, and kept for this tab alone (sessionStorage).
 // The view and the theme are the person's own, kept for the next time.
 import type { KeptOutputLine, MergeView, OutputPart, RunAction, SpecText } from "@greenwright/core";
-import type { IssueDetailsView, Overview } from "../source.js";
+import type { AgentView, IssueDetailsView, Overview } from "../source.js";
 import { h, render, type Content } from "./tree.js";
-import { board, facts, list, notices, outputLine, problemPanel, runPanel, specShown, stageOf, stageOfOutput, staleNote, tokenPage } from "./views.js";
+import {
+  agentsPage,
+  agentsProblem,
+  board,
+  facts,
+  list,
+  notices,
+  outputLine,
+  problemPanel,
+  runPanel,
+  specShown,
+  stageOf,
+  stageOfOutput,
+  staleNote,
+  tokenPage,
+  waits,
+} from "./views.js";
 
 /** How often the page asks again, while it can be seen. */
 export const REFRESH_MS = 5_000;
@@ -16,9 +32,10 @@ export const LIVE_MS = 1_000;
 export const MERGE_MS = 15_000;
 
 const TOKEN_KEY = "greenwright-token";
-/** What the address holds: a token, or a run as #/owner/name/number. Anything else is the board alone. */
+/** What the address holds: a token, a run as #/owner/name/number, or the agents, with the one to read. Anything else is the runs alone. */
 const TOKEN = /^#([A-Za-z0-9_-]{43})$/;
 const RUN = /^#\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/[1-9][0-9]{0,8})$/;
+const AGENTS = /^#\/agents(?:\/([a-z-]{1,40}))?$/;
 const EVERY_REPO = "All repositories";
 
 /** The most lines the page holds of a run; the server keeps fewer, but a page can stay open for a day. */
@@ -63,7 +80,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     if (found === null) throw new Error(`the page has no #${id}`);
     return found;
   };
-  const [notice, figures, view, panel, shade, asBoard, asList, theme] = [
+  const [notice, figures, view, panel, shade, asBoard, asList, theme, toRuns, toAgents, waiting] = [
     part("notice"),
     part("facts"),
     part("view"),
@@ -72,6 +89,9 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     part("as-board"),
     part("as-list"),
     part("theme"),
+    part("to-runs"),
+    part("to-agents"),
+    part("waits"),
   ];
   const repo = part("repo") as HTMLSelectElement;
 
@@ -80,6 +100,10 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   /** The last good answer about everything, and when it came. */
   let overview: Overview | undefined;
   let answeredAtMs = Date.now();
+  /** The agents, once someone looked at them, or why there are none. */
+  let agents: readonly AgentView[] | { readonly problem: string } | undefined;
+  /** The tab that is open: the runs, or the agents and which of them. */
+  let tab: { readonly agents: false } | { readonly agents: true; readonly chosen: string | undefined } = { agents: false };
   /** The run that is open, as in its address. */
   let opened: string | undefined;
   /** What the open run said; gone when it is closed. */
@@ -102,7 +126,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   });
   asBoard.addEventListener("click", () => choose("board"));
   asList.addEventListener("click", () => choose("list"));
-  repo.addEventListener("change", showRuns);
+  repo.addEventListener("change", showView);
   shade.addEventListener("click", closeRun);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && opened !== undefined) closeRun();
@@ -132,6 +156,7 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
       return;
     }
     const wanted = RUN.exec(window.location.hash)?.[1];
+    openTab(window.location.hash);
     // Closing needs no answer.
     if (wanted === undefined) setOpen(undefined);
     if (said?.run !== wanted) {
@@ -159,9 +184,11 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     let everything: Answer;
     let run: Answer | undefined;
     let output: Answer | undefined;
+    let who: Answer | undefined;
     try {
-      [everything, run, output] = await Promise.all([
+      [everything, who, run, output] = await Promise.all([
         ask("/api/overview", token),
+        tab.agents ? ask("/api/agents", token) : undefined,
         wanted === undefined ? undefined : ask(`/api/issues/${wanted}`, token),
         asking === undefined ? undefined : askOutput(asking, token),
       ]);
@@ -187,11 +214,19 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
         repo,
         [EVERY_REPO, ...overview.repos.map(({ name }) => name)].map((name) => h("option", {}, name)),
       );
-      showRuns();
+      show(waiting, waits(overview));
+      showView();
     } else {
       show(notice, [h("p", { class: "stale" }, problemOf(everything))]);
     }
-    let title = overview === undefined || overview.waiting.length === 0 ? "Greenwright" : `(${overview.waiting.length}) Greenwright`;
+    if (who !== undefined) {
+      // What was read once stays: the agents only change with a restart.
+      if (who.status === 200) agents = who.body as readonly AgentView[];
+      else if (!Array.isArray(agents)) agents = { problem: problemOf(who) };
+      showView();
+    }
+    const page = tab.agents ? "Agents | Greenwright" : "Greenwright";
+    let title = overview === undefined || overview.waiting.length === 0 ? page : `(${overview.waiting.length}) ${page}`;
     if (run !== undefined && wanted !== undefined) {
       if (run.status === 200 && asking !== undefined) {
         const details = run.body as IssueDetailsView;
@@ -424,9 +459,10 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
   /** Without a token that works: how to get one, and nothing of what was there. */
   function shutOut(): void {
     overview = undefined;
+    agents = undefined;
     newest += 1;
     setOpen(undefined);
-    for (const each of [notice, figures, panel]) show(each, []);
+    for (const each of [notice, figures, panel, waiting]) show(each, []);
     show(view, tokenPage());
     document.title = "Greenwright";
   }
@@ -435,16 +471,42 @@ export async function startApp(window: Window & typeof globalThis): Promise<void
     asked = choice;
     remember("view", choice);
     showChoice();
-    showRuns();
+    showView();
+  }
+
+  /** Turns to the tab that `address` is in. */
+  function openTab(address: string): void {
+    const found = AGENTS.exec(address);
+    const next: typeof tab = found === null ? { agents: false } : { agents: true, chosen: found[1] };
+    const moved = next.agents !== tab.agents || (next.agents && tab.agents && next.chosen !== tab.chosen);
+    tab = next;
+    for (const [link, open] of [
+      [toRuns, !tab.agents],
+      [toAgents, tab.agents],
+    ] as const) {
+      if (open) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    document.documentElement.setAttribute("data-tab", tab.agents ? "agents" : "runs");
+    showChoice();
+    if (moved) {
+      showView();
+      view.scrollTop = 0;
+    }
   }
 
   function showChoice(): void {
     asBoard.setAttribute("aria-pressed", String(asked === "board"));
     asList.setAttribute("aria-pressed", String(asked === "list"));
-    view.setAttribute("class", asked);
+    view.setAttribute("class", tab.agents ? "agents-page" : asked);
   }
 
-  function showRuns(): void {
+  /** Shows what the open tab has to show, as far as it is known. */
+  function showView(): void {
+    if (tab.agents) {
+      if (agents !== undefined) show(view, "problem" in agents ? agentsProblem(agents.problem) : agentsPage(agents, tab.chosen));
+      return;
+    }
     if (overview === undefined) return;
     // The name for all of them has no "/", which every repository's has.
     const only = repo.value.includes("/") ? repo.value : undefined;

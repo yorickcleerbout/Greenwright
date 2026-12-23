@@ -20,6 +20,7 @@ async function start(source: Partial<DashboardSource> = {}): Promise<DashboardSe
     token: TOKEN,
     source: {
       overview: () => (asked.push("overview"), { ok: true, value: OVERVIEW }),
+      agents: () => (asked.push("agents"), { ok: true, value: [{ name: "builder" }] }),
       issue: (repo, number) => (asked.push(`${repo}#${number}`), { ok: true, value: number === 7 ? { number } : undefined }),
       output: (repo, number, after) => (
         asked.push(`${repo}#${number} after ${after}`),
@@ -148,6 +149,16 @@ describe("the dashboard's server (ADR-0024)", () => {
     expect(asked).toHaveLength(3);
   });
 
+  it("gives the agents to whoever has the token, to read and no more", async () => {
+    const { port, asked } = await start();
+    expect(await ask(port, "/api/agents", BEARER)).toMatchObject({ status: 200, body: '[{"name":"builder"}]' });
+    expect(asked).toEqual(["agents"]);
+    expect(await ask(port, "/api/agents")).toMatchObject({ status: 401 });
+    const headers = { ...BEARER, origin: `http://127.0.0.1:${port}`, "content-type": "application/json" };
+    expect(await ask(port, "/api/agents", headers, "PUT", "[]")).toMatchObject({ status: 405 });
+    expect(asked).toEqual(["agents"]);
+  });
+
   it("gives the spec of a run, to whoever has the token, and says when it has none or cannot be read", async () => {
     const { port, asked } = await start();
     expect(await ask(port, "/api/issues/acme/shop/7/spec")).toMatchObject({ status: 401 });
@@ -271,6 +282,13 @@ describe("the dashboard's server (ADR-0024)", () => {
         for (const match of file.body.matchAll(/from "([^"]+)"/g)) waiting.push(new URL(match[1] ?? "", `http://x${path}`).pathname);
       }
     }
+    // Every part the page's code looks for, the tabs at the side among them.
+    const { body: html } = await ask(port, "/");
+    const { body: code } = await ask(port, "/app.js");
+    const parts = [...code.matchAll(/part\("([a-z-]+)"\)/g)].map(([, id]) => id);
+    expect(parts).toEqual(expect.arrayContaining(["view", "to-runs", "to-agents"]));
+    expect(parts.filter((id) => !html.includes(`id="${id}"`))).toEqual([]);
+    expect(html).toMatch(/<nav [^>]*aria-label="Dashboard"/);
     expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/markdown.js", "/style.css", "/tree.js", "/views.js"]);
     expect(asked).toEqual([]);
 
@@ -308,6 +326,7 @@ describe("the dashboard's server (ADR-0024)", () => {
       token: TOKEN,
       source: {
         overview: () => ({ ok: true as const, value: {} }),
+        agents: () => ({ ok: true as const, value: [] }),
         issue: () => ({ ok: true as const, value: {} }),
         output: () => ({ ok: true as const, value: {} }),
         act: () => ({ ok: true as const, value: {} }),

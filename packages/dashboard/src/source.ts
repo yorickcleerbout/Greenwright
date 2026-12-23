@@ -36,6 +36,22 @@ export interface IssueView {
   readonly latest?: string;
 }
 
+/** One of Greenwright's agents, as its file defines it and the host config runs it. */
+export interface AgentView {
+  /** Its file's name, such as "spec-writer". */
+  readonly name: string;
+  readonly description: string;
+  /** What every run of it starts with, as written: Markdown. */
+  readonly instructions: string;
+  /** The most tokens of one answer. */
+  readonly maxTokens: number;
+  /** For one that reads the repository: how many turns a run may take, and how many characters it may read. */
+  readonly maxTurns?: number;
+  readonly readBudget?: number;
+  /** The model the host config gives it, and who serves it; absent while it has none. */
+  readonly model?: { readonly name: string; readonly provider: string };
+}
+
 /** An issue that carries the label and that no run was started for yet. */
 export interface ReadyIssue {
   readonly repo: string;
@@ -74,6 +90,8 @@ export interface DashboardSourceOptions {
   readonly host: string;
   readonly repos: () => readonly RepoView[];
   readonly agents: () => Overview["agents"];
+  /** Greenwright's agents, in the order they work; none unless given. */
+  readonly definitions?: () => readonly AgentView[];
   /** The labelled issues that wait to be picked up; none unless given. */
   readonly ready?: () => readonly ReadyIssue[];
   /** What the runs say while they work; none unless given. */
@@ -185,6 +203,8 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       };
       return { ok: true, value: overview };
     },
+
+    agents: () => ({ ok: true, value: options.definitions?.() ?? [] }),
 
     async spec(repo, number) {
       const name = listed().get(repo.toLowerCase());

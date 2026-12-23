@@ -28,6 +28,10 @@ Open that address. The page takes the token out of the address bar and keeps it 
 
 The command prints the address and does not open it, because a program's arguments can be read by every user of the machine. It also checks first that it is Greenwright that answers on the port, so your token never goes to another program.
 
+## Find your way
+
+The bar at the side has a tab for each part: **Runs**, with how many of them wait for you, and **Agents**. Each tab, run and agent has an address of its own, so the back button works and you can bookmark them. On a narrower screen the bar shows icons only; on a phone it is at the top.
+
 ## The board
 
 Each run is a card, in the column for the part of its way it is in:
@@ -44,6 +48,17 @@ Each run is a card, in the column for the part of its way it is in:
 A card with an outline waits for a person, and says for what. A failed or blocked run stays in the column where it stopped, in red. A card whose agent is at work shows the last thing it did. An issue that is not picked up yet has no run to open: its card opens the issue on GitHub. While the dashboard is open, a label you add shows here within about ten seconds. If nothing else is at work in that repository, Greenwright starts on the issue right after, and the next ones wait here; without the dashboard open, it looks for new issues once a minute. An issue whose label was added by someone who may not start runs does not show at all.
 
 At the top are the agents at work and how many may be at once, what the runs have cost this month, the median time from picked up to merged, and this machine's name. *List* shows the same runs as a table, and the menu beside it narrows both to one repository. A repository that cannot be watched is named above the board, with the reason. The tab's title counts the runs that wait for you.
+
+## The agents
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-agents-dark.png">
+    <img src="images/dashboard-agents-light.png" alt="The Agents tab: the five agents at the left, and the spec writer's model, limits and instructions">
+  </picture>
+</p>
+
+*Agents* lists the five agents that do the work, in the order they work, with the stage each works in. Open one to read what it is for, which model your host config gives it, how long its answers and its runs may be, and its instructions: every run of it starts with those. They are Greenwright's own, from its package, and can only be read here.
 
 ## One run
 

@@ -2,7 +2,7 @@
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
 import type { IssueState, MergeView, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
-import type { IssueDetailsView, IssueView, Overview, ReadyIssue } from "../source.js";
+import type { AgentView, IssueDetailsView, IssueView, Overview, ReadyIssue } from "../source.js";
 import { markdown } from "./markdown.js";
 import { h, type Content, type Tree } from "./tree.js";
 
@@ -245,6 +245,90 @@ export function tokenPage(): Content[] {
       h("p", {}, "Then open the address it prints. Each new tab needs that address again."),
     ),
   ];
+}
+
+/** The agents: all of them at the side, and `chosen`, or the first, to read. */
+export function agentsPage(agents: readonly AgentView[], chosen: string | undefined): Content[] {
+  const agent = chosen === undefined ? agents[0] : agents.find(({ name }) => name === chosen);
+  const side = h(
+    "ul",
+    { class: "agents" },
+    ...agents.map(({ name }) =>
+      h(
+        "li",
+        {},
+        h(
+          "a",
+          { href: `#/agents/${name}`, ...(name === agent?.name ? { "aria-current": "true" } : {}) },
+          h("span", { class: "title" }, agentTitle(name)),
+          h("span", { class: "name" }, STAGES[WORKS_IN[name] ?? -1]?.name ?? ""),
+        ),
+      ),
+    ),
+  );
+  if (agent === undefined) {
+    return [side, h("article", { class: "agent" }, h("p", {}, chosen === undefined ? "There are no agents." : `There is no agent called ${chosen}.`))];
+  }
+  const { maxTurns, readBudget, model } = agent;
+  const fact = (name: string, said: string): Tree => h("div", { class: "fact" }, h("dt", {}, name), h("dd", {}, said));
+  return [
+    side,
+    h(
+      "article",
+      { class: "agent" },
+      h("h1", {}, agentTitle(agent.name)),
+      h("p", { class: "about" }, agent.description),
+      h(
+        "dl",
+        { class: "facts" },
+        fact("Model", model === undefined ? "none yet: set one in ~/.greenwright/config.yml" : `${model.name}, by ${model.provider}`),
+        fact("One answer", `at most ${count(agent.maxTokens)} tokens`),
+        ...(maxTurns === undefined || readBudget === undefined
+          ? []
+          : [fact("One run", `at most ${plural(maxTurns, "turn")}, reading at most ${count(readBudget)} characters`)]),
+      ),
+      h("h2", {}, "Instructions"),
+      h("p", { class: "about" }, "Every run of this agent starts with these. The issue and the repository's files come after them, as data."),
+      h("div", { class: "doc" }, ...markdown(unwrapped(agent.instructions))),
+    ),
+  ];
+}
+
+/**
+ * `text` without the line breaks that only keep its file narrow: after a
+ * long line, before one that goes on with words. Other breaks mean
+ * something: a new item, the end of a list, a line of an answer's JSON.
+ */
+function unwrapped(text: string): string {
+  const lines: string[] = [];
+  let before = "";
+  for (const line of text.split("\n")) {
+    const inItem = /^(?:-|\d+\.| ) ?/.test(before);
+    const goesOn = (inItem ? /^ {2}[A-Za-z0-9(`]/ : /^[A-Za-z0-9(`]/).test(line);
+    if (before.length >= WRAPPED_AT && goesOn) lines.push(`${lines.pop() ?? ""} ${line.trimStart()}`);
+    else lines.push(line);
+    before = line;
+  }
+  return lines.join("\n");
+}
+/** A line at least this long was broken for want of room. */
+const WRAPPED_AT = 80;
+
+/** Why the agents cannot be shown. */
+export function agentsProblem(problem: string): Content[] {
+  return [h("p", { class: "problem", role: "alert" }, `The agents cannot be shown: ${problem}.`)];
+}
+
+/** The stage each agent works in; the existing tests are run without one. */
+const WORKS_IN: Readonly<Record<string, number>> = { intake: 0, "spec-writer": 2, planner: 2, builder: 4, reviewer: 5 };
+
+/** An agent's name as a person writes it: "spec-writer" is the Spec writer. */
+const agentTitle = (name: string): string => (name.charAt(0).toUpperCase() + name.slice(1)).replaceAll("-", " ");
+
+/** How many runs wait for a person, on the tab of the runs; nothing when none does. */
+export function waits({ waiting }: Overview): Content[] {
+  const { length } = waiting;
+  return length === 0 ? [] : [h("span", { class: "badge", title: `${plural(length, "run")} ${length === 1 ? "waits" : "wait"} for you` }, String(length))];
 }
 
 /** Above a page that is no longer up to date, because nothing answers. */

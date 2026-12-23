@@ -80,6 +80,13 @@ describe("the dashboard's overview (ADR-0024)", () => {
     expect(await createDashboardSource(base).merge("acme/shop", 7)).toEqual({ ok: true, value: undefined });
   });
 
+  it("gives the agents it is told of, and none otherwise", () => {
+    const definitions = [{ name: "intake", description: "Decides", instructions: "You are the intake step.", maxTokens: 1024 }];
+    const base = { store, host: "build-box", repos: () => LISTED, agents: () => ({ working: 0, max: 2 }) };
+    expect(createDashboardSource({ ...base, definitions: () => definitions }).agents()).toEqual({ ok: true, value: definitions });
+    expect(createDashboardSource(base).agents()).toEqual({ ok: true, value: [] });
+  });
+
   it("lists the labelled issues that no run was started for, in the order they will be picked up", () => {
     const ready = [
       { repo: "acme/blog", number: 3, title: "Tags" },
