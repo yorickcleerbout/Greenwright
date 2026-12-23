@@ -95,6 +95,50 @@ describe("the issues that wait to be picked up", () => {
     await watcher.poll();
     expect(watcher.ready()).toEqual([]);
   });
+
+  it("show within seconds while nothing is at work and someone looks, and are picked up then, not at the next poll", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const { run, watcher } = await start();
+    await watcher.poll();
+    /** Waits as start does between two polls; whether something ended that. */
+    const between = () => {
+      const wait = { over: false };
+      const sleep = (_ms: number, signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      void watcher.pause(sleep, 60_000, new AbortController().signal).then(() => (wait.over = true));
+      return wait;
+    };
+    const wait = between();
+    const asked = run.github.lists.asked;
+    for (let look = 0; look < 3; look += 1) {
+      now += LIST_AGE_MS;
+      watcher.ready();
+      await expect.poll(() => run.github.lists.asked, { timeout: 3_000 }).toBe(asked + look + 1);
+    }
+    // Nothing new: nothing to do, and nothing spent of the rate limit.
+    expect(run.github.lists.unchanged).toBe(3);
+    expect(wait.over).toBe(false);
+
+    for (const [number, title] of [
+      [8, "Refunds"],
+      [9, "Wish list"],
+    ] as const) {
+      run.github.openIssue({ number, title, body: "", author: "dana", labelledBy: "tara" });
+    }
+    now += LIST_AGE_MS;
+    watcher.ready();
+    await expect.poll(() => watcher.ready().map(({ number }) => number), { timeout: 3_000 }).toEqual([8, 9]);
+    await expect.poll(() => wait.over, { timeout: 3_000 }).toBe(true);
+
+    // Looked at, and not begun: it does not make one poll after another.
+    run.github.openIssue({ number: 10, title: "Mine first", body: "", author: "eve", labelledBy: "eve" });
+    await watcher.poll();
+    const next = between();
+    now += LIST_AGE_MS;
+    watcher.ready();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(next.over).toBe(false);
+  });
 });
 
 describe("merging from the dashboard (ADR-0025)", () => {

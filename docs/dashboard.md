@@ -41,7 +41,7 @@ Each run is a card, in the column for the part of its way it is in:
 | **Merge: you** | has a pull request that is ready for a person to review and merge |
 | **Done** | is over: merged, cancelled or declined; the newest 50 |
 
-A card with an outline waits for a person, and says for what. A failed or blocked run stays in the column where it stopped, in red. A card whose agent is at work shows the last thing it did. An issue that is not picked up yet has no run to open: its card opens the issue on GitHub. One labelled while an agent works shows up within half a minute, and one whose label was added by someone who may not start runs does not show at all.
+A card with an outline waits for a person, and says for what. A failed or blocked run stays in the column where it stopped, in red. A card whose agent is at work shows the last thing it did. An issue that is not picked up yet has no run to open: its card opens the issue on GitHub. While the dashboard is open, a label you add shows here within about ten seconds. If nothing else is at work in that repository, Greenwright starts on the issue right after, and the next ones wait here; without the dashboard open, it looks for new issues once a minute. An issue whose label was added by someone who may not start runs does not show at all.
 
 At the top are the agents at work and how many may be at once, what the runs have cost this month, the median time from picked up to merged, and this machine's name. *List* shows the same runs as a table, and the menu beside it narrows both to one repository. A repository that cannot be watched is named above the board, with the reason. The tab's title counts the runs that wait for you.
 
