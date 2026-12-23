@@ -34,6 +34,9 @@ import {
   type Usage,
 } from "@greenwright/core";
 import {
+  MERGE_PERMISSIONS,
+  mergePull,
+  readMergeFacts,
   checkLabelTrust,
   createLabels,
   CHECK_PERMISSIONS,
@@ -73,6 +76,7 @@ import { runProcess } from "@greenwright/sandbox";
 import { plainMarkdown, type IntakeIssue } from "@greenwright/agents";
 import { hashOfSpec } from "./approved-build.js";
 import { compareIssues } from "./changes.js";
+import { mergeViewOf } from "./merge-view.js";
 import { readSpecComment as parseSpecComment } from "./spec-comment.js";
 import { createBaselineAgent } from "./baseline-agent.js";
 import { createBuildAgent } from "./build-agent.js";
@@ -235,6 +239,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
   let acted = false;
   // The status an action writes right away; settled when there is none.
   let reporting: Promise<unknown> = Promise.resolve();
+  // The issues whose pull request is being merged from the dashboard.
+  const merging = new Set<number>();
   let due = new AbortController();
 
   return {
@@ -257,8 +263,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     checkPulls,
     act,
     readSpec,
-    readMerge: async () => ({ ok: true, value: undefined }),
-    merge: async () => ({ ok: false, error: "not built yet" }),
+    readMerge,
+    merge,
     ready() {
       if (atWork.size > 0 && !listing && Date.now() - readAtMs >= LIST_AGE_MS) {
         listing = true;
@@ -270,6 +276,96 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       await sleep(ms, AbortSignal.any([signal, due.signal]));
     },
   };
+
+  /** Why nothing is done for an issue that is not on the newest list; undefined is a list that was never read. */
+  function notListed(listed: false | undefined): string {
+    return listed === undefined
+      ? "Greenwright has not read this repository's issues yet: try again in a moment"
+      : `the issue is closed, or has no ${printable(label)} label any more, so Greenwright does not work on it: open it, or add the label, first`;
+  }
+
+  /** How the issue's pull request stands on GitHub now, and a token that can merge it; undefined when none is open. */
+  async function lookAtPull(number: number): Promise<StoreResult<{ readonly token: string; readonly view: MergeView } | undefined>> {
+    const token = await tokens.get(repo, MERGE_PERMISSIONS);
+    if (!token.ok) {
+      return token;
+    }
+    const facts = await readMergeFacts(token.value.token, repo, number, appSlug, { fetch: deps.fetch, sleep: (ms) => deps.sleep(ms, deps.signal) });
+    if (!facts.ok) {
+      return facts;
+    }
+    return { ok: true, value: facts.value === undefined ? undefined : { token: token.value.token, view: mergeViewOf(facts.value) } };
+  }
+
+  async function readMerge(number: number): Promise<StoreResult<MergeView | undefined>> {
+    const stored = store.get({ repo: fullName, number });
+    if (!stored.ok) {
+      return stored;
+    }
+    if (stored.value?.state.kind !== "awaiting-pr-approval") {
+      return { ok: true, value: undefined };
+    }
+    const pull = await lookAtPull(number);
+    return pull.ok ? { ok: true, value: pull.value?.view } : pull;
+  }
+
+  async function merge(number: number, headSha: string, host: string): Promise<StoreResult<IssueState>> {
+    const refuse = (error: string) => ({ ok: false as const, error });
+    const key = { repo: fullName, number };
+    const stored = store.get(key);
+    if (!stored.ok) {
+      return stored;
+    }
+    if (stored.value === undefined) {
+      return refuse("Greenwright does not know this issue");
+    }
+    if (stored.value.state.kind !== "awaiting-pr-approval") {
+      return refuse("no pull request waits to be merged any more");
+    }
+    if (merging.has(number)) {
+      return refuse("it is being merged already");
+    }
+    const listed = onList?.has(number);
+    if (listed !== true) {
+      return refuse(notListed(listed));
+    }
+    merging.add(number);
+    try {
+      // Not what the page was told, but how it stands now.
+      const pull = await lookAtPull(number);
+      if (!pull.ok) {
+        return pull;
+      }
+      if (pull.value === undefined) {
+        return refuse("the issue has no open pull request any more");
+      }
+      const { token, view } = pull.value;
+      if (view.headSha !== headSha) {
+        return refuse("the pull request has changed since this page showed it: look at it again first");
+      }
+      if (view.problem !== undefined || view.method === undefined) {
+        return refuse(`it cannot be merged from here now: ${view.problem ?? "no way to merge it is allowed"}`);
+      }
+      const done = await mergePull(token, repo, { number: view.pull, headSha, method: view.method }, deps.fetch);
+      if (!done.ok) {
+        return done;
+      }
+      const applied = store.apply(key, { type: "pr.merged" }, { source: "dashboard" });
+      // A check of the pull requests can have seen the merge first.
+      const now = applied.ok ? applied : store.get(key);
+      if (!now.ok || now.value?.state.kind !== "merged") {
+        return applied.ok ? refuse("it was merged, but the run could not be ended") : applied;
+      }
+      print(`  #${number}: pull request #${view.pull} merged from the dashboard [merged]`);
+      lastActions.set(number, `merged from the dashboard on ${host}`);
+      // The merge closed the issue, which no poll looks at then: its end is written now, and again later if GitHub does not take it.
+      ended.add(number);
+      reporting = reporting.then(() => reportEnded()).catch(() => {});
+      return { ok: true, value: now.value.state };
+    } finally {
+      merging.delete(number);
+    }
+  }
 
   /** Whether the store knows nothing of the issue yet. */
   function isNew(number: number): boolean {
@@ -342,14 +438,13 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
       return refuse("Greenwright does not know this issue");
     }
     const { state } = stored.value;
+    if (merging.has(number)) {
+      return refuse("its pull request is being merged: wait for that first");
+    }
     const listed = onList?.has(number);
     // A cancel leaves nothing to work on; anything else would wait for a poll that never looks at the issue.
     if (action.kind !== "cancel" && listed !== true) {
-      return refuse(
-        listed === undefined
-          ? "Greenwright has not read this repository's issues yet: try again in a moment"
-          : `the issue is closed, or has no ${printable(label)} label any more, so Greenwright does not work on it: open it, or add the label, first`,
-      );
+      return refuse(notListed(listed));
     }
     let event: IssueEvent;
     let said: string;
