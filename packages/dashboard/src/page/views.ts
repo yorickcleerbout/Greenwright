@@ -289,10 +289,30 @@ export function agentsPage(agents: readonly AgentView[], chosen: string | undefi
       ),
       h("h2", {}, "Instructions"),
       h("p", { class: "about" }, "Every run of this agent starts with these. The issue and the repository's files come after them, as data."),
-      h("div", { class: "doc" }, ...markdown(agent.instructions)),
+      h("div", { class: "doc" }, ...markdown(unwrapped(agent.instructions))),
     ),
   ];
 }
+
+/**
+ * `text` without the line breaks that only keep its file narrow: after a
+ * long line, before one that goes on with words. Other breaks mean
+ * something: a new item, the end of a list, a line of an answer's JSON.
+ */
+function unwrapped(text: string): string {
+  const lines: string[] = [];
+  let before = "";
+  for (const line of text.split("\n")) {
+    const inItem = /^(?:-|\d+\.| ) ?/.test(before);
+    const goesOn = (inItem ? /^ {2}[A-Za-z0-9(`]/ : /^[A-Za-z0-9(`]/).test(line);
+    if (before.length >= WRAPPED_AT && goesOn) lines.push(`${lines.pop() ?? ""} ${line.trimStart()}`);
+    else lines.push(line);
+    before = line;
+  }
+  return lines.join("\n");
+}
+/** A line at least this long was broken for want of room. */
+const WRAPPED_AT = 80;
 
 /** Why the agents cannot be shown. */
 export function agentsProblem(problem: string): Content[] {
