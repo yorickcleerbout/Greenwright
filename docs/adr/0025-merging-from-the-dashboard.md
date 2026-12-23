@@ -30,6 +30,7 @@ Until now the documentation could say that Greenwright never merges, without a w
 - **It is asked twice,** and the way to the changes on GitHub comes first. The page does not show the diff: reading code is what GitHub's page is made for.
 - **A merge commit when that is allowed,** because it keeps the red and green commits as they were built; otherwise a rebase, then a squash, by the repository's settings and the branch's rules.
 - **It is recorded** in the status comment ("merged from the dashboard on build-box") and in the run's history. The run ends at once, without waiting to see the merge on GitHub.
+- **The issue's branch is deleted after the merge,** since Greenwright made it, and only while it is still at the commit that was merged: what someone pushed later exists nowhere else. When it cannot be deleted, the log says why; the merge stands. After a merge on GitHub the branch is left to GitHub, which has a button and a repository setting for it.
 - **No new permission.** The App has `contents: write` already, which is what GitHub asks for a merge. The token for it is minted when the page asks how the pull request stands, or for the merge, and never leaves the host.
 
 ## Consequences
@@ -37,6 +38,7 @@ Until now the documentation could say that Greenwright never merges, without a w
 - A run can be followed from label to merge without leaving the dashboard, except to read the changes.
 - "Greenwright never merges" becomes "Greenwright never merges on its own" wherever it is said, and the threat model gains T38: a merge from the dashboard of something nobody read, or that was not checked.
 - Whoever has the dashboard's token can merge what passed every check. They have the App's key already (T22), so this gives nobody a power they lacked. A repository that wants a second person asks for an approving review in its ruleset: GitHub then refuses until it is there.
+- A private repository on a free plan has no rulesets, and GitHub refuses to list any. That one answer is read as "no rules", and what Greenwright asks itself still holds; any other refusal keeps the merge away, since it could hide rules that do hold.
 - Where the rules ask for a review, the App opened the pull request, so its operator can approve it on GitHub as any other maintainer can.
 - A repository where an optional check often fails is merged on GitHub: there a person can decide that it does not matter.
 - Commit statuses, the older kind of check, cannot be listed with the permissions the App has. They still count, through what GitHub says of the pull request as a whole; the page then says only that a check failed or still runs.

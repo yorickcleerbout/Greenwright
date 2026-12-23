@@ -40,6 +40,8 @@ export interface IssuePull {
 
 const Pull = z.object({ number: z.number().int().positive(), html_url: z.url() });
 
+const BranchHead = z.object({ object: z.object({ sha: z.string() }) });
+
 /** What GitHub's list says of a pull request that may be over. */
 const EndedPull = z.object({
   number: z.number().int().positive(),
@@ -115,6 +117,37 @@ export async function deleteIssueBranch(
     return { ok: true, value: { deleted: false } };
   }
   return { ok: false, error: `GitHub refused to delete the branch ${branch} (HTTP ${response.value.status})` };
+}
+
+/**
+ * Deletes the issue's branch after its pull request was merged, if it is
+ * still at `headSha`, the commit that was merged: what someone pushed since
+ * is nowhere else. A branch that is gone already is fine: a repository can
+ * have GitHub delete them. The token needs contents: write. Never throws.
+ */
+export async function deleteMergedBranch(
+  token: string,
+  repo: RepoRef,
+  issue: number,
+  headSha: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Result<{ readonly deleted: boolean }>> {
+  const branch = branchFor(issue);
+  const ref = await callGitHub(fetchImpl, { method: "GET", path: `/repos/${repo.owner}/${repo.name}/git/ref/heads/${branch}`, token });
+  if (!ref.ok) {
+    return ref;
+  }
+  if (ref.value.status === 404) {
+    return { ok: true, value: { deleted: false } };
+  }
+  const found = ref.value.status === 200 ? BranchHead.safeParse(ref.value.body) : undefined;
+  if (found === undefined || !found.success) {
+    return { ok: false, error: `GitHub answered the lookup of ${branch} with HTTP ${ref.value.status}` };
+  }
+  if (found.data.object.sha !== headSha) {
+    return { ok: false, error: `someone pushed to ${branch} after it was merged, so it was left there` };
+  }
+  return deleteIssueBranch(token, repo, issue, fetchImpl);
 }
 
 const GitHubError = z.object({

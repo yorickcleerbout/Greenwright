@@ -5,6 +5,7 @@
 // The endpoint needs only metadata: read, which every token has.
 import { z } from "zod";
 import { readPages } from "./pages.js";
+import { githubSays } from "./pull-request.js";
 import type { RepoRef } from "./repo.js";
 import type { Result } from "./result.js";
 
@@ -24,6 +25,8 @@ export interface BranchRules {
   readonly methods?: readonly ("merge" | "rebase" | "squash")[];
   /** Present when the branch is only merged into through a merge queue. */
   readonly mergeQueue?: true;
+  /** Present when GitHub has no rulesets for this repository: a private one on a free plan. No rule holds there. */
+  readonly unavailable?: true;
 }
 
 /**
@@ -38,6 +41,8 @@ const PullRequestParameters = z.object({
   required_approving_review_count: z.number().int().nonnegative(),
   allowed_merge_methods: z.array(z.string()).optional(),
 });
+/** "Upgrade to GitHub Pro or make this repository public to enable this feature." */
+const NEEDS_PLAN = /^upgrade to github\b/i;
 const METHODS = ["merge", "rebase", "squash"] as const;
 
 /**
@@ -51,7 +56,14 @@ export async function readBranchRules(token: string, repo: RepoRef, branch: stri
   const response = await readPages(fetchImpl, { method: "GET", path: `/repos/${repo.owner}/${repo.name}/rules/branches/${branch}`, token });
   if (!response.ok) return response;
   if (response.value.status !== 200) {
-    return { ok: false, error: `GitHub answered the rules of ${where} with HTTP ${response.value.status}` };
+    const { status, refusal } = response.value;
+    const said = githubSays(refusal);
+    // GitHub has no rulesets for a private repository on a free plan, and says
+    // so with a refusal. Any other refusal could hide rules that do hold.
+    if (status === 403 && said !== undefined && NEEDS_PLAN.test(said)) {
+      return { ok: true, value: { requiredChecks: [], requiredApprovals: 0, unavailable: true } };
+    }
+    return { ok: false, error: `GitHub answered the rules of ${where} with HTTP ${status}${said === undefined ? "" : `: ${said}`}` };
   }
   const rules = z.array(Rule).safeParse(response.value.items);
   const notRules = { ok: false as const, error: `GitHub's answer for the rules of ${where} was not a list of rules` };

@@ -177,6 +177,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
   let knowsUnchanged = false;
   /** The rules on main, what a merge may be, and what GitHub says of a pull request beyond its branches: a test changes them. */
   const merging = {
+    /** What GitHub refuses to list them with, when it does. */
+    noRules: undefined as string | undefined,
     rules: [] as unknown[],
     settings: { allow_merge_commit: true, allow_rebase_merge: true, allow_squash_merge: true },
     state: "clean",
@@ -184,6 +186,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
     refuses: undefined as string | undefined,
     /** Run while GitHub merges, before it answers. */
     meanwhile: undefined as (() => void) | undefined,
+    /** Run once GitHub has merged. */
+    after: undefined as (() => void) | undefined,
   };
   const mergePull = (number: number, by: string) => {
     const pull = pulls.find((one) => one.number === number);
@@ -228,7 +232,8 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       });
     }
     if (call === "GET /repos/acme/shop") return reply(200, { default_branch: "main", ...(can(token, "contents", "write") ? merging.settings : {}) });
-    if (call === "GET /repos/acme/shop/rules/branches/main") return reply(200, merging.rules);
+    if (call === "GET /repos/acme/shop/rules/branches/main")
+      return merging.noRules === undefined ? reply(200, merging.rules) : reply(403, { message: merging.noRules });
     const person = /^\/repos\/acme\/shop\/collaborators\/([^/]+)\/permission$/.exec(path);
     if (person !== null && method === "GET") {
       const known = PEOPLE[person[1] ?? ""];
@@ -361,7 +366,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
       if (method === "DELETE") {
         if (at === undefined) return reply(422, { message: "Reference does not exist" });
         refs.delete(name);
-        for (const pull of pulls.filter((open) => open.head === name)) pulls.splice(pulls.indexOf(pull), 1);
+        for (const pull of pulls.filter((one) => one.head === name && one.state === "open")) pulls.splice(pulls.indexOf(pull), 1);
         return reply(204, null);
       }
       if (method === "PATCH") {
@@ -490,6 +495,7 @@ export function createFakeGitHub(files: Readonly<Record<string, string>>) {
         if (pull.state !== "open") return refuse(405, "Pull Request is not mergeable");
         if (body?.sha !== refs.get(pull.head)) return refuse(409, "Head branch was modified. Review and try the merge again.");
         mergePull(pull.number, `${BOT} (${String(body?.merge_method)})`);
+        merging.after?.();
         return reply(200, { merged: true, sha: head });
       }
       const chain = between(refs.get(pull.base) ?? "", head) ?? [];

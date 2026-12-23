@@ -103,6 +103,11 @@ const REVIEW_CHECK = "greenwright / review: ";
 
 /** What `branch`'s rules mean for Greenwright's pull requests, one line each: ✓ when they hold, ! when not. */
 function describeRules(branch: string, rules: BranchRules, appId: number): string[] {
+  if (rules.unavailable === true) {
+    return [
+      `! ${branch} has no rules: GitHub has none for a private repository on a free plan, so anyone with write access can merge without Greenwright's checks or a review`,
+    ];
+  }
   const lines: string[] = [];
   // From this App: a check whose source is not fixed can be passed by anyone
   // who can write a commit status, which defeats its purpose.

@@ -48,7 +48,7 @@ interface FakeOptions {
   /** Whether the App is installed on acme/shop. */
   installed?: boolean;
   /** The rules GitHub lists for acme/shop's default branch, main. */
-  rules?: unknown[];
+  rules?: unknown[] | { readonly message: string };
 }
 
 /**
@@ -81,7 +81,7 @@ function fakeGitHub({ appStatus = 200, installed = true, rules = [] }: FakeOptio
       }
       // Its default branch's rules, with the same token: metadata: read is enough.
       if (url === "https://api.github.com/repos/acme/shop/rules/branches/main?per_page=100") {
-        return bearer === TOKEN ? reply(200, rules) : reply(401, { message: "Bad credentials" });
+        return bearer === TOKEN ? (Array.isArray(rules) ? reply(200, rules) : reply(403, rules)) : reply(401, { message: "Bad credentials" });
       }
 
       const [header = "", payload = "", signature = ""] = bearer.split(".");
@@ -202,6 +202,15 @@ describe("runCheck", () => {
         "✓ main requires the reviewers' checks from this App: correctness, tests",
         "✓ main requires 1 approving review before a merge",
       ]);
+    });
+
+    it("says that no rule can stop a merge in a private repository on a free plan, instead of what to add", async () => {
+      const github = fakeGitHub({ rules: { message: "Upgrade to GitHub Pro or make this repository public to enable this feature." } });
+      expect(await runCheck(github.deps, { repo: SHOP })).toBe(0);
+      expect(github.printed.at(-1)).toBe(
+        "! main has no rules: GitHub has none for a private repository on a free plan, so anyone with write access can merge without Greenwright's checks or a review",
+      );
+      expect(github.printed.join("\n")).not.toContain("Add a ruleset");
     });
 
     it("warns, without failing, when main does not stop a merge past Greenwright's checks", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, findIssuePull, openPullRequest, readPullOutcome } from "../src/index.js";
+import { PULL_REQUEST_PERMISSIONS, deleteIssueBranch, deleteMergedBranch, findIssuePull, openPullRequest, readPullOutcome } from "../src/index.js";
 
 const SHOP = { owner: "acme", name: "shop" };
 const API = "https://api.github.com/repos/acme/shop";
@@ -104,6 +104,40 @@ describe("deleteIssueBranch", () => {
       ok: false,
       error: "GitHub refused to delete the branch greenwright/issue-12 (HTTP 403)",
     });
+  });
+});
+
+describe("deleteMergedBranch", () => {
+  const HEAD = "a".repeat(40);
+  const REF = `GET ${API}/git/ref/heads/greenwright/issue-12`;
+  const DELETE = `DELETE ${API}/git/refs/heads/greenwright/issue-12`;
+  const at = (sha: string) => ({ status: 200, body: { ref: "refs/heads/greenwright/issue-12", object: { sha, type: "commit" } } });
+
+  it("deletes the issue's branch while it is at the commit that was merged", async () => {
+    const github = fakeGitHub({ [REF]: at(HEAD), [DELETE]: { status: 204 } });
+    expect(await deleteMergedBranch("token", SHOP, 12, HEAD, github.fetchImpl)).toEqual({ ok: true, value: { deleted: true } });
+    expect(github.requests.map((request) => request.call)).toEqual([REF, DELETE]);
+  });
+
+  it("leaves it when someone pushed after the merge", async () => {
+    const github = fakeGitHub({ [REF]: at("b".repeat(40)), [DELETE]: { status: 204 } });
+    expect(await deleteMergedBranch("token", SHOP, 12, HEAD, github.fetchImpl)).toEqual({
+      ok: false,
+      error: "someone pushed to greenwright/issue-12 after it was merged, so it was left there",
+    });
+    expect(github.requests.map((request) => request.call)).toEqual([REF]);
+  });
+
+  it("is content when GitHub deleted it already, and says when it cannot tell or is refused", async () => {
+    const gone = fakeGitHub({ [REF]: { status: 404, body: { message: "Not Found" } } });
+    expect(await deleteMergedBranch("token", SHOP, 12, HEAD, gone.fetchImpl)).toEqual({ ok: true, value: { deleted: false } });
+    expect(gone.requests).toHaveLength(1);
+    expect(await deleteMergedBranch("token", SHOP, 12, HEAD, fakeGitHub({ [REF]: { status: 500 } }).fetchImpl)).toEqual({
+      ok: false,
+      error: "GitHub answered the lookup of greenwright/issue-12 with HTTP 500",
+    });
+    const refused = fakeGitHub({ [REF]: at(HEAD), [DELETE]: { status: 403 } });
+    expect(await deleteMergedBranch("token", SHOP, 12, HEAD, refused.fetchImpl)).toMatchObject({ ok: false, error: expect.stringContaining("HTTP 403") });
   });
 });
 

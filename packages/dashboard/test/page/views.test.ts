@@ -443,7 +443,9 @@ describe("the panel of one run", () => {
         expect(buttons(panel)).toEqual([["open-merge", "Merge"], cancel]);
 
         const sure = gate({ merge: READY, open: "merge" });
-        expect(text(sure)).toContain("This merges commit 7f3a2c9 into main with a merge commit, and closes the issue. It cannot be undone here.");
+        expect(text(sure)).toContain(
+          "This merges commit 7f3a2c9 into main with a merge commit, closes the issue and deletes its branch. It cannot be undone here.",
+        );
         expect(buttons(sure)).toEqual([["act-merge", "Merge pull request #44"], ["close", "Not yet"], cancel]);
         expect(text(gate({ merge: { ...READY, method: "squash" }, open: "merge" }))).toContain("into main as one commit,");
         expect(text(gate({ merge: { ...READY, method: "rebase" }, open: "merge" }))).toContain("into main commit by commit,");

@@ -86,7 +86,7 @@ Answering an issue's questions stays on GitHub; the page links there.
 
 ## Merging
 
-When a run is at **Your merge**, its page shows how the pull request stands on GitHub: how much it changes, every check on its newest commit, and whether it can be merged. **Read the changes on GitHub** opens the diff. **Merge** asks once more, names the commit, and merges it. The run is over then, and GitHub closes the issue.
+When a run is at **Your merge**, its page shows how the pull request stands on GitHub: how much it changes, every check on its newest commit, and whether it can be merged. **Read the changes on GitHub** opens the diff. **Merge** asks once more, names the commit, and merges it. The run is over then, GitHub closes the issue, and Greenwright deletes the branch it built on, unless someone pushed to it after the merge.
 
 Greenwright never merges on its own: only this button does, and only when
 
@@ -94,7 +94,7 @@ Greenwright never merges on its own: only this button does, and only when
 - there is no conflict with the default branch, and the rules of that branch are met, such as a required review;
 - nobody pushed since the page showed it. If someone does while you are asked, the question goes away and you see the new state.
 
-Otherwise the page says what is in the way, and links to the pull request. You can always merge on GitHub instead: the run ends just the same.
+Otherwise the page says what is in the way, and links to the pull request. In a private repository on a free plan GitHub has no branch rules at all, so there only the checks and the conflicts count. You can always merge on GitHub instead: the run ends just the same.
 
 It becomes a merge commit when the repository allows that, which keeps the red and green commits as they were built; otherwise a rebase, or a squash. GitHub shows your App as the one who merged, and the issue's status comment says "merged from the dashboard on build-box". For the reasons behind all this, see [ADR-0025](adr/0025-merging-from-the-dashboard.md).
 

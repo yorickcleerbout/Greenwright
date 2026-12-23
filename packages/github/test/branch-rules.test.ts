@@ -54,10 +54,22 @@ describe("readBranchRules", () => {
     expect(github.asked[0]).toBe("https://api.github.com/repos/acme/shop/rules/branches/release/1.x?per_page=100");
   });
 
+  it("knows a private repository on a free plan, where GitHub has no rulesets, from any other refusal, whose reason it passes on", async () => {
+    const plan = { message: "Upgrade to GitHub Pro or make this repository public to enable this feature." };
+    expect(await readBranchRules("t", SHOP, "main", answering(403, plan).fetchImpl)).toEqual({
+      ok: true,
+      value: { requiredChecks: [], requiredApprovals: 0, unavailable: true },
+    });
+    expect(await readBranchRules("t", SHOP, "main", answering(403, { message: "Resource not accessible\n by integration" }).fetchImpl)).toEqual({
+      ok: false,
+      error: "GitHub answered the rules of acme/shop's branch main with HTTP 403: Resource not accessible by integration",
+    });
+  });
+
   it("says why when GitHub refuses, or answers with something that is not a list of rules", async () => {
     expect(await readBranchRules("t", SHOP, "main", answering(404, { message: "Not Found" }).fetchImpl)).toEqual({
       ok: false,
-      error: "GitHub answered the rules of acme/shop's branch main with HTTP 404",
+      error: "GitHub answered the rules of acme/shop's branch main with HTTP 404: Not Found",
     });
     expect(await readBranchRules("t", SHOP, "main", answering(200, [{ type: "pull_request", parameters: {} }]).fetchImpl)).toEqual({
       ok: false,
