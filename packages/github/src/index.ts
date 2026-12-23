@@ -59,6 +59,8 @@ export { readFilesAt, readIssueBranch } from "./issue-branch.js";
 export type { CommittedFile, IssueBranch } from "./issue-branch.js";
 export { CHECK_PERMISSIONS, publishCheckRun, readReviewFindings } from "./check-run.js";
 export type { CheckAnnotation, CheckRunText, PublishedFinding } from "./check-run.js";
+export { MERGE_PERMISSIONS, mergePull, readMergeFacts } from "./merge.js";
+export type { MergeDeps, MergeFacts, MergeMethod, PullCheck } from "./merge.js";
 export { postPullReview } from "./pull-review.js";
 export type { PullReviewText, ReviewComment } from "./pull-review.js";
 export { GITHUB_RETRIES, withGitHubRetries } from "./retry.js";

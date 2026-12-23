@@ -20,6 +20,10 @@ export interface BranchRules {
   readonly requiredChecks: readonly RequiredCheck[];
   /** The most approving reviews any ruleset requires; 0 when none does. */
   readonly requiredApprovals: number;
+  /** The merge methods the rules leave, when they limit them. */
+  readonly methods?: readonly ("merge" | "rebase" | "squash")[];
+  /** Present when the branch is only merged into through a merge queue. */
+  readonly mergeQueue?: true;
 }
 
 /**
