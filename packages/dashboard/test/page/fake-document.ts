@@ -34,6 +34,9 @@ export class FakeNode {
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null;
   }
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
   addEventListener(name: string, listener: () => void): void {
     this.listeners.set(name, listener);
   }

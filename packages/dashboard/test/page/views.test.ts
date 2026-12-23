@@ -1,8 +1,9 @@
 import type { MergeView } from "@greenwright/core";
 import { describe, expect, it } from "vitest";
-import type { IssueDetailsView, IssueView, Overview } from "../../src/index.js";
+import type { AgentView, IssueDetailsView, IssueView, Overview } from "../../src/index.js";
 import type { Content, Tree } from "../../src/page/tree.js";
 import {
+  agentsPage,
   board,
   duration,
   facts,
@@ -16,6 +17,7 @@ import {
   stageOfOutput,
   staleNote,
   tokenPage,
+  waits,
 } from "../../src/page/views.js";
 
 const MINUTE = 60_000;
@@ -575,5 +577,58 @@ describe("durations and money", () => {
     ]);
     expect(duration(200 * MINUTE)).toBe("3\u00a0h 20\u00a0min");
     expect([0, 0.002, 0.43, 1234.5].map(money)).toEqual(["$0.00", "less than $0.01", "$0.43", "$1,234.50"]);
+  });
+});
+
+describe("the agents", () => {
+  const AGENTS: AgentView[] = [
+    { name: "intake", description: "Decides whether an issue is ready.", instructions: "You are the intake step.", maxTokens: 1024 },
+    {
+      name: "spec-writer",
+      description: "Writes the <b>spec</b>.",
+      instructions: "You are the **spec writer**.\n\n- problem: what is `wrong`\n- constraints: <script>rules</script>",
+      maxTokens: 8192,
+      maxTurns: 25,
+      readBudget: 400_000,
+      model: { name: "claude-sonnet-5-6", provider: "anthropic" },
+    },
+  ];
+  const read = (chosen?: string) => classed(agentsPage(AGENTS, chosen), "agent")[0] ?? "";
+  const facts = (tree: Content) => all(tree).flatMap((one) => (one.tag === "div" && one.attributes.class === "fact" ? [text(one)] : []));
+
+  it("are listed in the order they work, each at an address of its own, with the one that is open marked", () => {
+    const [side] = classed(agentsPage(AGENTS, "spec-writer"), "agents");
+    expect(links(side ?? "")).toEqual(["#/agents/intake", "#/agents/spec-writer"]);
+    expect(all(side ?? "").flatMap((one) => (one.tag === "a" ? [[text(one), one.attributes["aria-current"]]] : []))).toEqual([
+      ["Intake Read the issue", undefined],
+      ["Spec writer Spec and plan", "true"],
+    ]);
+  });
+
+  it("each show what they are told, formatted, with their model and how far they may go", () => {
+    const agent = read("spec-writer");
+    expect(all(agent).find((one) => one.tag === "h1")?.children).toEqual(["Spec writer"]);
+    expect(text(agent)).toContain("Writes the <b>spec</b>.");
+    expect(facts(agent)).toEqual([
+      "Model claude-sonnet-5-6, by anthropic",
+      "One answer at most 8,192 tokens",
+      "One run at most 25 turns, reading at most 400,000 characters",
+    ]);
+    const [doc] = classed(agent, "doc");
+    expect(all(doc ?? "").map((one) => one.tag)).toEqual(["div", "p", "strong", "ul", "li", "code", "li"]);
+    expect(text(doc ?? "")).toContain("<script>rules</script>");
+  });
+
+  it("start with the first, and say what is not there: a model, or the agent itself", () => {
+    expect(facts(read())).toEqual(["Model none yet: set one in ~/.greenwright/config.yml", "One answer at most 1,024 tokens"]);
+    expect(text(read("nobody"))).toBe("There is no agent called nobody.");
+  });
+
+  it("leave room for how many runs wait for a person, on the tab of the runs", () => {
+    expect(text(waits(FULL))).toBe(String(FULL.waiting.length));
+    expect(all(waits(FULL))[0]?.attributes.title).toBe(`${FULL.waiting.length}\u00a0runs wait for you`);
+    expect(text(waits({ ...FULL, waiting: FULL.waiting.slice(0, 1) }))).toBe("1");
+    expect(all(waits({ ...FULL, waiting: FULL.waiting.slice(0, 1) }))[0]?.attributes.title).toBe("1\u00a0run waits for you");
+    expect(waits(overview())).toEqual([]);
   });
 });

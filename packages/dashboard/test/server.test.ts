@@ -282,6 +282,13 @@ describe("the dashboard's server (ADR-0024)", () => {
         for (const match of file.body.matchAll(/from "([^"]+)"/g)) waiting.push(new URL(match[1] ?? "", `http://x${path}`).pathname);
       }
     }
+    // Every part the page's code looks for, the tabs at the side among them.
+    const { body: html } = await ask(port, "/");
+    const { body: code } = await ask(port, "/app.js");
+    const parts = [...code.matchAll(/part\("([a-z-]+)"\)/g)].map(([, id]) => id);
+    expect(parts).toEqual(expect.arrayContaining(["view", "to-runs", "to-agents"]));
+    expect(parts.filter((id) => !html.includes(`id="${id}"`))).toEqual([]);
+    expect(html).toMatch(/<nav [^>]*aria-label="Dashboard"/);
     expect([...seen].sort()).toEqual(["/app.js", "/icon.svg", "/main.js", "/markdown.js", "/style.css", "/tree.js", "/views.js"]);
     expect(asked).toEqual([]);
 

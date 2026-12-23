@@ -2,7 +2,7 @@
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
 import type { IssueState, MergeView, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
-import type { IssueDetailsView, IssueView, Overview, ReadyIssue } from "../source.js";
+import type { AgentView, IssueDetailsView, IssueView, Overview, ReadyIssue } from "../source.js";
 import { markdown } from "./markdown.js";
 import { h, type Content, type Tree } from "./tree.js";
 
@@ -245,6 +245,18 @@ export function tokenPage(): Content[] {
       h("p", {}, "Then open the address it prints. Each new tab needs that address again."),
     ),
   ];
+}
+
+/** The agents: all of them at the side, and `chosen`, or the first, to read. */
+export function agentsPage(agents: readonly AgentView[], chosen: string | undefined): Content[] {
+  void [agents, chosen];
+  return [];
+}
+
+/** How many runs wait for a person, on the tab of the runs; nothing when none does. */
+export function waits({ waiting }: Overview): Content[] {
+  void waiting;
+  return [];
 }
 
 /** Above a page that is no longer up to date, because nothing answers. */
