@@ -12,7 +12,14 @@ export type RunAction =
   | { readonly kind: "approve"; readonly specHash: string }
   | { readonly kind: "revise"; readonly specHash: string; readonly notes: string }
   | { readonly kind: "retry" }
-  | { readonly kind: "cancel" };
+  | { readonly kind: "cancel" }
+  | MergeAction;
+
+/** A merge of the issue's pull request (ADR-0025), at the commit the page showed. */
+export interface MergeAction {
+  readonly kind: "merge";
+  readonly headSha: string;
+}
 
 /** The permission a command needs, and the event it becomes (none for status). */
 export interface CommandAction {

@@ -24,6 +24,8 @@ import {
   type IssueEvent,
   type IssueKey,
   type IssueState,
+  type MergeAction,
+  type MergeView,
   type RunAction,
   type SpecText,
   type StepOptions,
@@ -93,7 +95,9 @@ const MAX_REVISE_NOTES = 4_000;
 const MAX_SHOWN_NOTES = 300;
 
 /** What an action from the dashboard did, for the terminal. */
-const DONE: Readonly<Record<RunAction["kind"], string>> = { approve: "approved", revise: "changes asked for", retry: "retried", cancel: "cancelled" };
+/** What `act` carries out by itself: a merge is GitHub's to do, and goes through `merge`. */
+export type StepAction = Exclude<RunAction, MergeAction>;
+const DONE: Readonly<Record<StepAction["kind"], string>> = { approve: "approved", revise: "changes asked for", retry: "retried", cancel: "cancelled" };
 
 /** How long this process holds an issue while it writes the issue's status. */
 const LEASE_MS = 5 * 60_000;
@@ -147,7 +151,19 @@ export interface RepoWatcher {
    * GitHub follow with the next poll, which this makes due now. Returns the
    * issue's new state, or why nothing was done.
    */
-  act(number: number, action: RunAction, host: string): StoreResult<IssueState>;
+  act(number: number, action: StepAction, host: string): StoreResult<IssueState>;
+  /**
+   * How the pull request the issue waits on stands on GitHub, and whether it
+   * can be merged from the dashboard (ADR-0025); undefined when it waits on none.
+   */
+  readMerge(number: number): Promise<StoreResult<MergeView | undefined>>;
+  /**
+   * Merges the issue's pull request because a person asked for it on the
+   * dashboard of machine `host`, if its newest commit is still `headSha` and
+   * everything that is asked of it holds now. The run is over then. Returns
+   * its new state, or why it was not merged.
+   */
+  merge(number: number, headSha: string, host: string): Promise<StoreResult<IssueState>>;
   /**
    * The spec and plan the issue waits on or is built from, read from its spec
    * comment and proved by the hash in its state; undefined while it has none.
@@ -241,6 +257,8 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
     checkPulls,
     act,
     readSpec,
+    readMerge: async () => ({ ok: true, value: undefined }),
+    merge: async () => ({ ok: false, error: "not built yet" }),
     ready() {
       if (atWork.size > 0 && !listing && Date.now() - readAtMs >= LIST_AGE_MS) {
         listing = true;
@@ -313,7 +331,7 @@ export function createRepoWatcher(proc: WatchProcess, repo: RepoRef, label: stri
    * App key (ADR-0024), so there is no permission to look up; what is checked
    * is that the action is about what the person saw.
    */
-  function act(number: number, action: RunAction, host: string): StoreResult<IssueState> {
+  function act(number: number, action: StepAction, host: string): StoreResult<IssueState> {
     const refuse = (error: string) => ({ ok: false as const, error });
     const key = { repo: fullName, number };
     const stored = store.get(key);

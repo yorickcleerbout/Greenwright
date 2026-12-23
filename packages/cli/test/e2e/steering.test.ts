@@ -1,10 +1,10 @@
 // Steering a run from the dashboard (ADR-0024): what a person clicks there
 // reaches the run through the watcher, and shows on GitHub.
 import { createHash } from "node:crypto";
-import type { IssueState, RunAction } from "@greenwright/core";
+import type { IssueState } from "@greenwright/core";
 import type { RunProcess } from "@greenwright/sandbox";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LIST_AGE_MS } from "../../src/repo-watcher.js";
+import { LIST_AGE_MS, type StepAction } from "../../src/repo-watcher.js";
 import { answers } from "./fake-machine.js";
 import { PLAN, SPEC, goodRun } from "./scripts.js";
 import { replay, type Replay } from "./replay.js";
@@ -21,7 +21,7 @@ async function start(script = goodRun(), wrap: (run: RunProcess) => RunProcess =
   closing.push(() => run.cleanUp());
   const { watcher, close } = await run.open(wrap(run.machine.run));
   closing.push(close);
-  const act = (action: RunAction, number = 7) => watcher.act(number, action, "build-box");
+  const act = (action: StepAction, number = 7) => watcher.act(number, action, "build-box");
   return { run, watcher, act };
 }
 /** The whole hash of the spec that waits, as the page has it. */
@@ -94,6 +94,97 @@ describe("the issues that wait to be picked up", () => {
     run.github.openIssue({ number: 10, title: "Mine first", body: "", author: "eve", labelledBy: "eve" });
     await watcher.poll();
     expect(watcher.ready()).toEqual([]);
+  });
+});
+
+describe("merging from the dashboard (ADR-0025)", () => {
+  /** #7 with its pull request #31 ready, and its newest commit. */
+  async function ready() {
+    const { run, watcher, act } = await start();
+    await watcher.poll();
+    act({ kind: "approve", specHash: await hashOf(run) });
+    await watcher.poll();
+    const head = run.github.refs.get("greenwright/issue-7") ?? "";
+    return { run, watcher, act, head, merge: (headSha = head, number = 7) => watcher.merge(number, headSha, "build-box") };
+  }
+
+  it("shows how the pull request stands, merges the commit it showed, and ends the run, on GitHub too", async () => {
+    const { run, watcher, head, merge } = await ready();
+    const view = {
+      pull: 31,
+      headSha: head,
+      base: "main",
+      commits: 5,
+      files: 3,
+      checks: [
+        { name: "greenwright / tdd", state: "passed" },
+        { name: "greenwright / review: correctness", state: "passed" },
+        { name: "greenwright / review: tests", state: "passed" },
+      ],
+      method: "merge",
+    };
+    const shown = await watcher.readMerge(7);
+    expect(shown).toMatchObject({ ok: true, value: view });
+    expect(shown.ok && shown.value).not.toHaveProperty("problem");
+
+    expect(await merge()).toEqual({ ok: true, value: { kind: "merged" } });
+    expect(run.github.pulls[0]).toMatchObject({ state: "closed", merged_by: "greenwright-test[bot] (merge)" });
+    expect(run.printed).toContain("  #7: pull request #31 merged from the dashboard [merged]");
+    // Without waiting for a poll, though the merge closed the issue.
+    await expect.poll(() => run.status(), { timeout: 3_000 }).toMatch(/^### Greenwright: Merged/);
+    expect(run.status()).toContain("Last action: merged from the dashboard on build-box.");
+    await expect.poll(() => run.github.labelsOf(7), { timeout: 3_000 }).toEqual(["wright"]);
+    expect((await run.stored()).history.at(-1)).toMatchObject({ from: "awaiting-pr-approval", to: "merged", source: "dashboard" });
+    expect(await watcher.readMerge(7)).toEqual({ ok: true, value: undefined });
+    expect(run.github.unknown).toEqual([]);
+    // Over: nothing merges it again.
+    expect(await merge()).toEqual({ ok: false, error: "no pull request waits to be merged any more" });
+  });
+
+  it("does not merge a commit that was pushed after the page showed it", async () => {
+    const { run, head, merge } = await ready();
+    expect(await merge("c".repeat(40))).toEqual({ ok: false, error: "the pull request has changed since this page showed it: look at it again first" });
+    // Pushed at the very last moment: GitHub refuses it.
+    run.github.merging.meanwhile = () => void run.github.refs.set("greenwright/issue-7", run.github.base);
+    expect(await merge(head)).toEqual({ ok: false, error: "the pull request has changed since this page showed it: look at it again first" });
+    expect(run.github.pulls[0]?.state).toBe("open");
+    expect((await run.stored()).issue?.state.kind).toBe("awaiting-pr-approval");
+  });
+
+  it("looks again at everything that is asked of it right before, and passes on why GitHub refuses", async () => {
+    const { run, watcher, head, merge } = await ready();
+    run.github.checkRuns.push({ id: 1, name: "build", head_sha: head, conclusion: "failure", title: "", annotations: [] });
+    expect(await watcher.readMerge(7)).toMatchObject({ ok: true, value: { problem: "this check failed: build" } });
+    expect(await merge()).toEqual({ ok: false, error: "it cannot be merged from here now: this check failed: build" });
+    run.github.checkRuns.pop();
+    run.github.merging.refuses = "Changes must be made through a merge queue";
+    expect(await merge()).toEqual({ ok: false, error: "GitHub refused to merge it (HTTP 405: Changes must be made through a merge queue)" });
+    expect(run.github.pulls[0]?.state).toBe("open");
+    expect(run.printed.join("\n")).not.toContain("merged from the dashboard");
+  });
+
+  it("merges once when asked twice, and refuses where there is nothing to merge or Greenwright no longer works on it", async () => {
+    const { run, watcher, act, merge } = await ready();
+    const [first, second] = await Promise.all([merge(), merge()]);
+    expect(first).toEqual({ ok: true, value: { kind: "merged" } });
+    expect(second).toEqual({ ok: false, error: "it is being merged already" });
+    expect(await merge(undefined, 99)).toEqual({ ok: false, error: "Greenwright does not know this issue" });
+
+    const other = await ready();
+    other.run.github.closePull(31);
+    expect(await other.merge()).toEqual({ ok: false, error: "the issue has no open pull request any more" });
+    other.run.github.closeIssue(7);
+    await other.watcher.poll();
+    expect(await other.merge()).toMatchObject({ ok: false, error: expect.stringContaining("the issue is closed") });
+    void [run, watcher, act];
+  });
+
+  it("keeps a run that was merged as merged when a person cancels it meanwhile", async () => {
+    const { run, act, merge } = await ready();
+    const cancelled: unknown[] = [];
+    run.github.merging.meanwhile = () => void cancelled.push(act({ kind: "cancel" }));
+    expect(await merge()).toEqual({ ok: true, value: { kind: "merged" } });
+    expect(cancelled).toEqual([{ ok: false, error: "its pull request is being merged: wait for that first" }]);
   });
 });
 

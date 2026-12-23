@@ -129,7 +129,10 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
       ...(kept.ok ? { output: kept.value } : {}),
       host: hostname(),
       act: (name, number, action) =>
-        watching.get(name)?.watcher.act(number, action, hostname()) ?? { ok: false, error: `${name} is not watched now, so nothing can be done there` },
+        (action.kind === "merge" ? undefined : watching.get(name)?.watcher.act(number, action, hostname())) ?? {
+          ok: false,
+          error: `${name} is not watched now, so nothing can be done there`,
+        },
       spec: async (name, number) =>
         (await watching.get(name)?.watcher.readSpec(number)) ?? { ok: false, error: `${name} is not watched now, so its specs cannot be read` },
       ready: () => [...watching].flatMap(([repo, { watcher }]) => watcher.ready().map(({ number, title }) => ({ repo, number, title }))),
