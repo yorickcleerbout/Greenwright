@@ -17,6 +17,7 @@ import { hostname } from "node:os";
 import { DEFAULT_HOST_CONFIG_PATH, dashboardSettings, ensureDashboardToken, readHostConfig, type HostConfig } from "@greenwright/config";
 import { createDashboardSource, startDashboardServer, type DashboardServer } from "@greenwright/dashboard";
 import { parseRepo } from "@greenwright/github";
+import { agentViews } from "./agent-views.js";
 import { createRepoWatcher, type RepoWatcher } from "./repo-watcher.js";
 import { openRunOutput, type RunOutput } from "./run-output.js";
 import { printable } from "./terminal.js";
@@ -139,6 +140,7 @@ export async function runStart(deps: WatchDeps, options: StartOptions): Promise<
         (await watching.get(name)?.watcher.readMerge(number)) ?? { ok: false, error: `${name} is not watched now, so its pull requests cannot be read` },
       spec: async (name, number) =>
         (await watching.get(name)?.watcher.readSpec(number)) ?? { ok: false, error: `${name} is not watched now, so its specs cannot be read` },
+      definitions: () => agentViews(shared.hostConfig),
       ready: () => [...watching].flatMap(([repo, { watcher }]) => watcher.ready().map(({ number, title }) => ({ repo, number, title }))),
       agents: () => ({ working: shared.slots.inUse(), max: shared.slots.max }),
       repos: () =>

@@ -204,7 +204,7 @@ export function createDashboardSource(options: DashboardSourceOptions): Dashboar
       return { ok: true, value: overview };
     },
 
-    agents: () => ({ ok: true, value: undefined }),
+    agents: () => ({ ok: true, value: options.definitions?.() ?? [] }),
 
     async spec(repo, number) {
       const name = listed().get(repo.toLowerCase());

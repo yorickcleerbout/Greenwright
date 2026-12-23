@@ -170,6 +170,9 @@ export async function startDashboardServer(options: DashboardServerOptions): Pro
     if (url.pathname === "/api/overview") {
       return found(source.overview());
     }
+    if (url.pathname === "/api/agents") {
+      return found(source.agents());
+    }
     if (issue === null) {
       return refusal(404, "there is nothing here");
     }
