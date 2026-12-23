@@ -11,7 +11,7 @@ What Greenwright intends to do over the next year (2027), and what it does not i
 
 F1 is done: 1.3 serves every listed repository from one `greenwright start`, sets it up as a service with `greenwright service install`, shows each issue's state as a label, and lets a maintainer steer a run with four action labels ([ADR-0023](adr/0023-one-process-and-labels-to-steer.md)).
 
-F2 is almost done: 1.4 adds [a dashboard](dashboard.md) on your own machine, with every run on a board, the agents' and the tests' output live, the spec to read and approve there, and the pull request to merge once every check passed ([ADR-0025](adr/0025-merging-from-the-dashboard.md)). It also finishes a run when its pull request is merged or closed ([ADR-0024](adr/0024-a-local-dashboard.md)). 1.4 is released when the two parts below are in it too; F3 is next.
+F2 is almost done: 1.4 adds [a dashboard](dashboard.md) on your own machine, with every run on a board, the agents' and the tests' output live, the spec to read and approve there, and the pull request to merge once every check passed ([ADR-0025](adr/0025-merging-from-the-dashboard.md)). It also finishes a run when its pull request is merged or closed ([ADR-0024](adr/0024-a-local-dashboard.md)). 1.4 is released when the part below is in it too; F3 is next.
 
 ## Next: from one repository to a software factory
 
@@ -31,8 +31,7 @@ The parts of the design that come after 1.0 ([ARCHITECTURE.md, Section 1.4](../A
 
 Still to come in F2, before 1.4 is released:
 
-- **A navigation bar at the side, with a tab for each part:** the runs, the agents, and what later phases add, such as pipelines.
-- **An Agents tab:** each agent's Markdown definition, which you can read, edit, and give a name of your own. The security model says today that agents are Greenwright's own files, read from its package only ([ADR-0019](adr/0019-agents-defined-in-markdown-files.md), T29 in the [threat model](threat-model.md)), so editing them needs a decision of its own first: where an edited agent is kept, which parts of it can never be changed, and what happens to it at an upgrade. Reading them and naming them need no such decision.
+- **Naming and editing the agents:** the Agents tab shows each agent's Markdown definition; you should also be able to edit it, and give the agent a name of your own. The security model says today that agents are Greenwright's own files, read from its package only ([ADR-0019](adr/0019-agents-defined-in-markdown-files.md), T29 in the [threat model](threat-model.md)), so editing them needs a decision of its own first: where an edited agent is kept, which parts of it can never be changed, and what happens to it at an upgrade. Naming them needs no such decision.
 
 The `/wright` comment commands keep working throughout 1.x, deprecated from 1.3 in favour of the labels and the dashboard, and are removed in 2.0.
 
