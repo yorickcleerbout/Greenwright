@@ -1,7 +1,7 @@
 // What each part of the page says (ADR-0024), as descriptions for render.
 // Pure: the same data always gives the same page. Links are built from
 // repository names and numbers, never from text.
-import type { IssueState, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
+import type { IssueState, MergeView, KeptOutputLine, OutputStage, SpecText, StateChange } from "@greenwright/core";
 import type { IssueDetailsView, IssueView, Overview, ReadyIssue } from "../source.js";
 import { markdown } from "./markdown.js";
 import { h, type Content, type Tree } from "./tree.js";
@@ -133,7 +133,9 @@ export interface PanelView {
   /** The spec in the run's state, or why it cannot be shown; undefined while it is still being read. */
   readonly spec?: SpecText | { readonly problem: string } | undefined;
   /** What is open to fill in or confirm: the notes for a revision, or whether to cancel for good. */
-  readonly open?: "revise" | "cancel" | undefined;
+  readonly open?: "revise" | "cancel" | "merge" | undefined;
+  /** How the pull request stands on GitHub, or why that cannot be read; undefined while it is still being asked. */
+  readonly merge?: MergeView | { readonly problem: string } | undefined;
   /** Whether an action is on its way: nothing else can be asked until its answer. */
   readonly sending?: boolean;
   /** Why the last action was not carried out. */

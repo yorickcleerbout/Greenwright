@@ -12,6 +12,8 @@ import { board, facts, list, notices, outputLine, problemPanel, runPanel, specSh
 export const REFRESH_MS = 5_000;
 /** How often it asks what the open run says, while its agents work. */
 export const LIVE_MS = 1_000;
+/** How old what GitHub says of a pull request may get while its run is open. */
+export const MERGE_MS = 15_000;
 
 const TOKEN_KEY = "greenwright-token";
 /** What the address holds: a token, or a run as #/owner/name/number. Anything else is the board alone. */
